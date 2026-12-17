@@ -1,0 +1,540 @@
+# MoneyManager: Product & Technical Spec
+
+| | |
+|---|---|
+| **Status** | Draft v0.2 (planning complete, nothing built yet) |
+| **Last updated** | 2026-12-17 |
+| **Owner** | Project owner (sole user) |
+| **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
+
+> **How to use this document**
+> This is the single source of truth for *what* we are building and *how it is meant to work*.
+> When the plan changes, update this spec **first**, add a line to the [Changelog](#17-changelog),
+> and record the reason in the [Decision log](#15-decision-log). Then change the plan, the design and the code.
+
+---
+
+## 1. Purpose
+
+A personal money manager that replaces two Google Sheets the owner has maintained since 2020:
+
+1. **Monthly cash sheet**: a balance snapshot per bank on the 1st of each month, plus income, investment and deficit figures.
+2. **Portfolio sheet**: stocks and mutual funds, with prices pulled through the `GOOGLEFINANCE` formula.
+
+The aim is to know **exactly where the money goes every month**. Every expense is recorded (mostly captured automatically from bank SMS, emails and statements), and at month end the app reconciles the recorded transactions against the real account balances, so any gap is visible and attributed to a specific account.
+
+## 2. Goals and non-goals
+
+### Goals
+- **G1: Record all money movement**: expenses, income, transfers, credit-card activity, investments, money lent.
+- **G2: Capture automatically, confirm by hand.** Bank SMS, email alerts and statements are parsed automatically. Nothing auto-captured becomes permanent until the owner confirms it.
+- **G3: Month-end tally** that reconciles the ledger with actual balances and shows the *unaccounted* amount per account.
+- **G4: Track investments** (Indian stocks and mutual funds) with current prices fetched automatically.
+- **G5: Handle multiple currencies** (INR, AED, others as needed), converted automatically to a base currency.
+- **G6: Show trends**: spend by category, income vs. expense, savings rate, net worth over time.
+- **G7: Keep the full history** since June 2020, imported from the existing sheets.
+- **G8: Run entirely on free tiers**, with near-zero maintenance.
+
+### Non-goals (explicitly out of scope)
+- ❌ **Live bank or broker APIs**, Account Aggregator, screen-scraping of bank websites.
+- ❌ Any **paid service** (hosting, database, APIs, price data).
+- ❌ **Multiple users** or sharing (single user for now; nothing should make adding users impossible later).
+- ❌ A native iOS or macOS app (a PWA is enough).
+- ❌ Trading, investment advice, tax filing.
+
+## 3. Guiding principles
+
+1. **Free and low-maintenance beats clever.** Prefer managed, always-on, free services with nothing to patch.
+2. **The server is the source of truth; the UI caches everything.** The app reads from a local cache and syncs changes on demand. Expected usage is about 5–10 actions a day.
+3. **Never delete history.** Accounts, categories and instruments are *closed or archived*, never removed. Past records keep pointing to them.
+4. **Every amount has a currency.** Money is stored as **integer minor units** (paise, fils, cents), never as floats.
+5. **Each movement is counted once.** Transfers, card bill payments and investments are *not* expenses (see §6.2).
+6. **Automation proposes, the owner decides.** Parsers fill in as much as they can and leave the decision to the owner.
+7. **No message is lost.** Several capture channels back each other up; deduplication merges the copies.
+8. **Data stays private.** Data lives only in the owner's Cloudflare account, on the owner's devices and in the owner's backups. Statement passwords are never stored. Raw personal files are never committed to git.
+9. **Build incrementally.** One small, verified phase at a time (see [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)); no feature is built before its phase.
+
+## 4. Users and platforms
+
+| Surface | Use |
+|---|---|
+| **Mac (browser / installed PWA)** | Main screen for month-end close, statement import, reports, portfolio |
+| **iPhone 15 Pro Max (home-screen PWA)** | Quick-add expense, confirm pending transactions, glance at balances |
+| **iPhone Shortcuts automation** | Background capture of bank SMS (no UI) |
+| **Mac background helper** | Hourly sweep of the Messages database for missed bank SMS; weekly database backup (no UI) |
+| **Google Apps Script** | Forwards bank email alerts from Gmail (no UI) |
+
+## 5. Feature overview
+
+| # | Feature | Phase (see IMPLEMENTATION_PLAN.md) |
+|---|---|---|
+| F1 | Accounts (banks, cards, wallets, cash, lent) | 1 |
+| F2 | Transactions and ledger with categories | 1 (investment types: 7) |
+| F3 | Multi-currency and automatic conversion | 3 (currency fields exist from 1) |
+| F4 | Month-end close and tally | 4 |
+| F5 | History import from existing sheets | 5 (cash sheet), 7 (portfolio sheet) |
+| F6 | Investments (stocks and mutual funds) | 7–8 |
+| F7 | Auto-capture: SMS and email → pending inbox | 9–10 |
+| F8 | Statement import (per-bank and per-card parsers) | 11–12 |
+| F9 | Reports and trends | 1 (basic), 6, 14 (budgets) |
+| F10 | Backup and export | 2 (backups), 6 (CSV export) |
+
+---
+
+## 6. Functional spec
+
+### 6.1 F1: Accounts
+
+- **Types:** `bank`, `credit_card`, `wallet` (Paytm, Amazon Pay, …), `cash`, `lent` (money owed to the owner), `other`.
+- **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), opening balance and date, status (`active` / `closed`), closed date, notes.
+- **Credit cards are liabilities.** Their balance is negative (amount owed).
+- **Closing an account** hides it from active lists and quick-add. All its past transactions, snapshots and reports stay intact. A closed account can be reopened.
+- Accounts known today: **PNB, HDFC, Axis, SBI, Mashreq (AED)**, Wallets/Other, Lent. Credit cards: *to be listed* (see §14).
+
+### 6.2 F2: Transactions and ledger
+
+Every money movement is a transaction of one of these kinds:
+
+| Kind | Example | Counts as spending? | Effect |
+|---|---|---|---|
+| `expense` | Swiggy ₹450 on the HDFC card | ✅ Yes | Reduces the account (or increases card debt) |
+| `income` | Salary, interest, dividend, cashback | No (income) | Increases the account |
+| `transfer` | HDFC → Axis; Mashreq AED → HDFC INR | ❌ No | Moves value between two own accounts |
+| card payment | HDFC bank pays the HDFC credit card bill | ❌ No | A transfer that reduces card debt |
+| `investment` | SIP ₹10k into a mutual fund; buying shares | ❌ No | Moves cash into an investment (links to F6) |
+| `redemption` | Selling shares or MF units into a bank | ❌ No | Moves an investment back into cash |
+| lend / repay | A friend borrows ₹31,100 / pays it back | ❌ No | Moves value to or from the `lent` account |
+| `refund` | Amazon return | Reduces spending | Reverses (part of) an expense |
+| adjustment | A month-end gap that can't be explained | ✅ Yes, as "Unaccounted" | Recorded during month-end close (§6.4) |
+
+> **Implementation note:** card payments, lending and repayments are stored as `transfer`s between own accounts. The UI offers them as shortcuts and labels them by the account types involved. An adjustment is stored as an `expense` (or `income`, if the gap is the other way) in the system category **"Unaccounted"**, flagged as an adjustment, so gaps stay visible in reports.
+
+**Transaction fields:** date and time, type, account (plus counter-account and counter-amount for transfers), amount in the account's currency, original amount and currency (if different), FX rate, base-currency amount, category (expenses and income), merchant or payee, note, tags, location (optional), reference number (UPI, card, cheque), **source** (`manual`, `sms`, `email`, `statement`, `import`), **status** (`pending`, `confirmed`, `ignored`), links to the raw source records.
+
+**Categories:**
+- Two levels (category → optional sub-category), editable.
+- Archived rather than deleted.
+- A starter set is seeded (Food, Groceries, Transport, Rent, Utilities, Shopping, Health, Travel, Entertainment, Subscriptions, Family, Fees & Charges, …) and refined by the owner. System categories: "Uncategorized" and "Unaccounted".
+
+**Quick-add (mobile first):** amount → category (recent first) → account (last used preselected) → save. Everything else is optional.
+
+### 6.3 F3: Multi-currency
+
+- Every account has a **currency**; a **base currency** is used for reports (**INR**, to be confirmed). Reports can also be viewed in another currency, e.g. AED.
+- Each transaction stores three amounts:
+  1. **Original**: what the merchant charged (e.g. USD 20.00)
+  2. **Account**: what actually left the account (e.g. ₹1,712.40 including forex markup)
+  3. **Base**: converted at that day's rate, for reports
+- **FX rates** are fetched daily by a scheduled job from free sources and stored with their date, so past dates convert correctly. Primary source: the free currency API on jsDelivr (includes AED and INR). Fallback: Frankfurter (ECB rates; AED derived through its fixed USD peg).
+- **Cross-currency transfers** record both sides, so the rate actually obtained is captured.
+- **FX effect:** foreign-currency balances are converted at the month-end rate. The change caused purely by exchange rates (revaluation of foreign balances, plus conversion differences on cross-currency transfers) is shown as its **own line** in the tally, so it never looks like spending or income.
+
+### 6.4 F4: Month-end close and tally
+
+The core feature. Once a month the owner runs **Close Month**:
+
+1. The app shows each active account's **expected closing balance** (opening + all confirmed transactions).
+2. The owner enters the **actual closing balance** for each account (or accepts one filled from an imported statement).
+3. The app computes the tally and flags gaps. The owner adds missing transactions, or records what remains as an adjustment in the "Unaccounted" category.
+4. The owner **locks** the month. Locked months reject silent edits; changing one requires explicitly unlocking it (with a reason).
+
+**Per-account reconciliation**
+```
+Expected closing = Opening + Σ confirmed transactions in the month
+Unaccounted      = Expected closing − Actual closing      → shows which account is "leaking"
+```
+
+**Overall tally (base currency)**
+```
+Total Cash        = Σ (bank + wallet + cash + lent balances) − credit-card debt
+Implied outflow   = Opening Total Cash + Income − Closing Total Cash      (the sheet's "Total Reduction")
+Implied spend     = Implied outflow − Net invested (investments − redemptions) + FX effect
+Counted expense   = Σ confirmed expenses − refunds   (includes gaps recorded as "Unaccounted")
+Unaccounted spend = Implied spend − Counted expense                      → target: close to 0
+```
+
+**Precise definitions** (used by the tally code and its tests)
+- Month M covers transactions whose local calendar date falls from the 1st to the last day of M.
+- *Opening balance* of an account for M = its actual closing snapshot for M−1 if one exists; otherwise its opening balance plus the effect of all confirmed transactions before M.
+- *Expected closing* = opening + effect of M's confirmed transactions. *Unaccounted (account)* = expected − actual, in the account's currency, converted at M's month-end rate.
+- *FX revaluation* of a foreign-currency account = expected closing × M's month-end rate − opening × the previous month-end rate − Σ base amounts of M's transactions on that account (signed by their effect). Base-currency accounts have none.
+- *Conversion difference* of a cross-currency transfer = base amount received − base amount sent.
+- *FX effect* = Σ FX revaluation + Σ conversion differences (positive = gain).
+- Identity, checked by tests: Σ per-account unaccounted (in base currency) = overall unaccounted spend, up to rounding.
+
+**Legacy metrics** are still computed, so the history since June 2020 stays continuous with the old sheet:
+
+| Sheet column | Meaning, as worked out from the sheet |
+|---|---|
+| Total Cash | Σ bank balances + Wallets/Other + Lent Amount |
+| Total Reduction | Previous Total Cash + Fixed Income + Other Income − current Total Cash |
+| Deficit | Invested Last Month − Total Reduction |
+| Asset Value | Running total of amounts invested |
+| CashAsset Eq | Total Cash + Asset Value |
+| Passive Income | Dividends, interest, etc. |
+
+> ⚠️ These formulas were inferred from the first two rows only. The roles of **Extracted Money** and **Counted Expense**, and which month each dated row describes (the row dated 1 July probably holds balances at the end of June), must be confirmed against the full sheet during import (Phase 5, §14 Q4).
+
+### 6.5 F5: History import
+
+- Source: the owner's two Google Sheets, exported as **.xlsx with all tabs**.
+- **Cash sheet** → one monthly snapshot per account since June 2020, plus monthly income, investment and comment rows, and the legacy metrics. Imported months are marked as *snapshot-only* (no transaction detail).
+- **Portfolio sheet** → instruments, holdings and, where the per-stock tabs (e.g. `Eq_Infoedge`) contain buy history, individual trade lots.
+- Import runs as a **repeatable local script** that the owner can re-run until the numbers match the sheet exactly. It writes through `wrangler d1 execute`, not through the Worker.
+- The import stops at the month before the **live start date**; the last imported month's balances must equal the live opening balances.
+- **Acceptance:** for every imported month, the app's legacy metrics equal the sheet's values.
+
+### 6.6 F6: Investments
+
+- **Instruments:** NSE stocks and Indian mutual funds (and later other assets such as FDs or gold). Fields: symbol, name, type (equity / MF / …), sector or fund category, currency, price source. MF scheme codes are mapped from the sheet's custom symbols (e.g. `PARA_PARI_FLEX_17J17OL`) to **AMFI scheme codes**.
+- **Trades / lots:** buy and sell with date, quantity, price and charges, plus split/bonus adjustments. A holding's quantity and **weighted average price** are *calculated* from its trades, never typed by hand. When the exact buy history isn't known, a holding can start from an *opening position* (quantity + average price).
+- **Calculated per holding:** invested amount, current value, net P&L, growth %, share of portfolio (current and invested), realized vs. unrealized P&L, projected dividend.
+- **Portfolio totals:** by equity and MF, by sector and asset type, combined with cash to give **net worth** (the sheet's "Cash Equivalent").
+- **Dividends** are recorded as `income` (category: passive income) and linked to the instrument.
+- **Later (Phase 14):** XIRR, a CDSL/NSDL/CAMS **CAS statement** import to auto-check holdings, tax-lot (FIFO) view.
+
+**Price sources (all free; fetched daily by scheduled jobs):**
+
+| Asset | Primary | Fallback |
+|---|---|---|
+| Mutual funds | mfapi.in, one small request per scheme (data from AMFI) | AMFI daily NAV file (`NAVAll.txt`, official), scanned efficiently |
+| NSE stocks | A small Google Sheet with `GOOGLEFINANCE` formulas, **published as CSV**, read by the Worker | Yahoo Finance unofficial endpoint (`SYMBOL.NS`) |
+
+NSE's own website blocks cloud servers, and Google has no public Finance API, so the published sheet is the most reliable free route. Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per run, and the full AMFI file is around 2 MB.
+
+### 6.7 F7: Auto-capture (SMS and email → pending inbox)
+
+**Capture channels.** All send the **raw message** to `POST /api/inbox`. Each channel is a backup for the others.
+
+| # | Channel | How | Role |
+|---|---|---|---|
+| 1 | **iPhone Shortcut automation** | Personal Automation, "When I get a message containing *debited / credited / spent / txn*", set to *Run Immediately*. Sends raw text, sender, timestamp, location and, optionally, the fields extracted by Apple's on-device model ("Use Model" action). | Live capture |
+| 2 | **Mac Messages sweep** | SMS are forwarded to the Mac. A local script run by `launchd` reads new bank messages from `~/Library/Messages/chat.db` every hour or so. Needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
+| 3 | **Gmail → Google Apps Script** | A free timed script scans a Gmail label of bank and card alerts and POSTs new ones. | Card and foreign-bank alerts (e.g. Mashreq) |
+| 4 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
+| 5 | **Statements (F8)** | Month-end import. | Final safety net |
+
+**Parsing chain (server side; each step runs only if the previous one fails):**
+1. **Per-bank regex templates**: deterministic and the most accurate, because bank SMS formats are rigid.
+2. **Fields from the on-device model**, if the Shortcut sent them.
+3. **Cloudflare Workers AI** (free daily allowance): a small LLM turns the raw text into structured JSON.
+4. **Needs review**: shown in the inbox with the raw text. A *"Make template from this"* action adds a regex template, so each new format only has to be fixed once.
+
+Non-transaction messages (OTPs, promotions, balance alerts) are classified and marked `ignored`. Balance-alert messages may still be kept as balance hints.
+
+**Deduplication**
+- **Raw level:** messages are hashed (sender + body + timestamp), so the same SMS arriving through the Shortcut, the Mac sweep and email is stored once.
+- **Transaction level:** an exact match on **reference number** (UPI, card) where present; otherwise account + amount + date within ±2 days. Matches are *merged* into one transaction that keeps links to all its sources.
+
+**Inbox (the confirmation step)**
+- Every auto-captured transaction lands as `pending`, with a badge in the app.
+- Actions: **Confirm**, **Edit & confirm**, **Merge with an existing transaction**, **Ignore**, **Make template**.
+- Optional web-push notification to the iPhone PWA: "New transaction to confirm".
+- *Later:* opt-in **auto-confirm rules** (e.g. the monthly Netflix charge on the HDFC card).
+
+### 6.8 F8: Statement import
+
+- **One parser per bank and per credit-card statement format**, written for the owner's accounts. Banks: PNB, HDFC, Axis, SBI, Mashreq. Cards: to be listed.
+- **Formats:** PDF (parsed with pdf.js) and CSV/XLS wherever the bank offers an export. Exports are preferred because they are more robust.
+- **Shared parser interface:**
+  ```
+  detect(file)  → true/false (from bank name and account/card number pattern in the text)
+  parse(file)   → { account, period, openingBalance, closingBalance, transactions[] }
+  ```
+- **Self-check:** opening + Σ transactions must equal closing. If not, the import is rejected and the parser flagged as broken, rather than importing bad data.
+- **Password-protected PDFs** are opened in the browser. The password is typed each time and never stored.
+- **Privacy:** parsing happens in the browser by default, so the file never leaves the device unless the owner chooses to keep a copy (optional, in R2).
+- **Reconciliation view** after parsing:
+  - *Matched*: already in the ledger (e.g. captured by SMS) → linked
+  - *New*: not yet in the ledger → added as `pending`
+  - *Missing from statement*: in the ledger but not on the statement → flagged for review
+  - The statement's closing balance fills the month-end actual balance (§6.4).
+- Parsers live in a shared TypeScript package, so the same code runs in the browser, in the Worker and in local bulk-import scripts. If a format is too messy for pdf.js (or for the CAS statement), a **local Python script** run on the Mac may parse it and post the results to the API. Nothing Python is hosted.
+- Each parser has **tests that run against real sample files** (kept locally, never committed), so a format change by the bank is caught immediately.
+
+### 6.9 F9: Reports and trends
+
+- **Monthly summary:** income, counted expense, invested, unaccounted, deficit, savings rate.
+- **Spend by category:** for a month, and as a trend over months.
+- **Income vs. expense** over time.
+- **Account balances** over time; net worth (cash + investments) over time.
+- **Unaccounted trend**: is the tracking getting better?
+- **Top merchants**, recurring payments.
+- **Portfolio:** allocation by asset type and sector, P&L by holding.
+- *Later:* budgets per category with alerts; month-end reminder notification.
+
+### 6.10 F10: Backup and export
+
+- D1 **Time Travel**: point-in-time restore (about 7 days on the free plan).
+- A **weekly automatic backup from the Mac**: a `launchd` job runs `wrangler d1 export` and saves the file to a folder the owner picks (suggested: iCloud Drive, which also makes it an off-site copy), keeping the last 12.
+- `pnpm db:backup` exports manually at any time, and always runs before production migrations or imports.
+- **Export to CSV** from the app (transactions, monthly summaries).
+- Backups run on the Mac rather than inside the Worker because the Workers free plan allows only about 10 ms of CPU per run, and to avoid storage services that may ask for a payment method.
+
+---
+
+## 7. Architecture
+
+### 7.1 Overview
+
+```
+ iPhone Shortcut ─┐   Mac helper (launchd) ──────┐   Gmail Apps Script ─┐
+                  │   · hourly SMS sweep         │                      │
+                  │   · weekly DB backup ──► iCloud Drive               │
+                  ▼                              ▼                      ▼
+ Mac / iPhone PWA ──HTTPS──►  Cloudflare Access (Google login / service token)
+ (React, cached data)                        │
+                                             ▼
+                              Cloudflare Worker running Hono
+                              ├─ /api/*      REST API
+                              ├─ static      the built PWA
+                              └─ cron        FX rates · stock prices · MF NAV
+                                             │  Drizzle ORM
+                                             ▼
+                                     D1 (SQLite)        R2 (optional statement archive)
+                                             │
+                                    Workers AI (SMS parsing fallback)
+```
+
+### 7.2 Technology stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Frontend | **React + Vite + TypeScript**, **Tailwind CSS + shadcn/ui** | Installable **PWA** (vite-plugin-pwa); mobile-first |
+| Data in the UI | **TanStack Query** with its cache persisted to IndexedDB; **Dexie** local database from Phase 13 | See §7.4 |
+| Charts | **Recharts** (shadcn/ui charts) | |
+| Backend | **Hono** on **Cloudflare Workers** | Small Express-like framework; the same code can run on Node if we ever leave Cloudflare |
+| Database | **Cloudflare D1** (SQLite) | Managed, always on, free tier far beyond our needs |
+| ORM | **Drizzle** | Typed queries and generated migrations; schema kept portable to Postgres |
+| Validation | **Zod** | One set of schemas shared by frontend, backend and parsers |
+| Auth | **Cloudflare Access** + Google login | No auth code in the app; free for up to 50 users |
+| Scheduled jobs | Workers **Cron Triggers** | FX, stock prices, MF NAV |
+| Backups | `wrangler d1 export`, run weekly on the Mac by `launchd`; D1 Time Travel | See §6.10 |
+| File storage | **R2** (optional) | Only if statements are archived (§14 Q7) |
+| AI fallback | **Workers AI** | Free daily allowance; only used when regex templates fail |
+| Scripts | Node + `tsx`; Python only if needed for messy PDFs | Run locally on the Mac |
+| Tests | **Vitest** (with the Workers test pool for API tests) | Parser tests against local sample files |
+| Package manager | **pnpm** workspaces | |
+| Hosting URL | `*.workers.dev` to start | A custom domain can be added later (config change only) |
+
+### 7.3 Repository layout (planned)
+
+```
+apps/web                React PWA
+apps/api                Hono Worker (API + serves the built PWA + cron handlers)
+packages/core           shared types, Zod schemas, money & FX math, tally logic
+packages/parsers        SMS templates + statement parsers (pure TS: browser, Worker, Node) — from Phase 9
+scripts/                history import, FX backfill, statement tools
+scripts/mac/            launchd helpers: weekly backup, SMS sweep
+scripts/gmail/          Google Apps Script for email alerts
+scripts/py/             optional local Python helpers
+docs/setup/             step-by-step setup guides for the owner
+data/                   owner's sheets, statements, sample SMS — NEVER committed
+backups/                local database exports — NEVER committed
+SPEC.md                 this document (what and why)
+IMPLEMENTATION_PLAN.md  phases, checklists, verification
+DESIGN.md               technical design, kept current by every phase (from Phase 1)
+AGENTS.md               rules for AI agents (CLAUDE.md imports it)
+```
+
+### 7.4 Data sync model
+
+- **Phase 2 (first step):** the app's query cache (TanStack Query) is saved to IndexedDB, so screens show the last-known data instantly on open and refresh in the background. Saving needs a connection.
+- **Phase 13 (full offline):** a local database (Dexie) mirrors the server. `GET /api/sync?since=<timestamp>` returns only the changed rows (including soft-deleted ones). Entries made offline are queued and sent when the device is back online. IDs are generated on the device (UUIDv7), so nothing needs remapping.
+- Throughout: the server is the source of truth. With a single user, the last write wins; no CRDTs or multi-device conflict resolution.
+- iOS can evict PWA storage; that's harmless, because the cache is rebuilt from the server.
+
+### 7.5 Authentication and access
+
+- **Cloudflare Access** protects the whole app with a **Google login**, restricted to the owner's Google account. The Google OAuth client lives in the owner's existing free Google Cloud project (no billing required).
+- The Worker also checks the `Cf-Access-Jwt-Assertion` header on every request, as defence in depth.
+- **Machine clients** (iPhone Shortcut, Mac sweep script, Apps Script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated.
+- Fallbacks, if Access can't be used (payment-method prompt, or login not sticking inside the installed iPhone app): Access's one-time PIN by email, or app-level Google sign-in handled by the Worker. Decided in Phase 2.
+
+### 7.6 Scheduled jobs (Cron Triggers)
+
+| Job | When (IST, approx.) | What |
+|---|---|---|
+| FX rates | Daily, early morning | Fetch and store the day's rates |
+| Stock prices | Weekdays, ~17:00 after market close | Read the published price sheet (Yahoo fallback) |
+| MF NAV | Daily, ~00:00 after AMFI publishes | Fetch NAVs for tracked schemes |
+| Month-end reminder *(later)* | 1st of month | Push notification: "Close last month" |
+
+The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run is logged and shown on a "System status" screen.
+
+### 7.7 Free-tier budget (approximate, as last known; re-verified in Phase 2)
+
+| Service | Free allowance | Expected use |
+|---|---|---|
+| Workers | 100,000 requests / day; ~10 ms CPU per request or cron run | ~100 requests / day; light work only |
+| D1 | 500 MB per database (5 GB total); 5M rows read and 100k rows written / day; Time Travel ~7 days | A few MB |
+| Workers AI | ~10,000 "neurons" / day | A few parses / day |
+| Cloudflare Access | Free up to 50 users (activating Zero Trust may ask for a payment method; the free plan isn't charged) | 1 user + service tokens |
+| R2 (optional) | 10 GB (activation may ask for a payment method) | Only if statements are archived |
+| Google OAuth client | Free | Login only |
+| Google Apps Script | Free (personal account quotas) | A few runs / hour |
+| Google Sheets (price feed) | Free | One small published sheet |
+
+Free-tier terms change. Re-check them in Phase 2 and whenever a provider announces changes.
+
+---
+
+## 8. Conceptual data model
+
+The detailed schema goes in `DESIGN.md`. Main entities:
+
+| Entity | Purpose | Key fields |
+|---|---|---|
+| `account` | Bank, card, wallet, cash, lent | type, currency, last4, status, opened/closed dates |
+| `category` | Two-level expense and income categories | parent, name, kind, archived, system flag |
+| `transaction` | Every money movement | type, date, account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, source, status, is_adjustment |
+| `raw_message` | Every captured SMS / email, as received | channel, sender, body, received_at, hash, parse_result, transaction_id |
+| `sms_template` | Per-bank regex parsing rules | institution, pattern, field mapping, active |
+| `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
+| `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), totals, legacy metrics, notes |
+| `account_snapshot` | Actual balance of an account at month end | month, account, balance, source (manual / statement / import) |
+| `instrument` | Stock or mutual fund | symbol, AMFI code, name, type, sector, price source |
+| `trade` | Buy / sell / adjustment lot | instrument, date, qty, price, charges, linked transaction |
+| `price` | Daily instrument price | instrument, date, price, source |
+| `fx_rate` | Daily exchange rate | date, quote currency, rate |
+| `job_run` | Log of scheduled job runs | job, started/finished, status, message |
+| `import_batch` | One run of a history import | source file hash, kind, counts |
+
+All money is stored as **integers in minor units, with a currency code**. All user-data records have `created_at` / `updated_at` / `deleted_at` (for sync) and are soft-deleted or archived, never hard-deleted.
+
+---
+
+## 9. Security and privacy
+
+- All data lives in the owner's Cloudflare account, on the owner's devices and in the owner's backup folder; nothing goes to third parties except price and FX lookups (which carry no personal data).
+- Access is gated by Cloudflare Access (Google login) plus JWT verification in the Worker.
+- Statement passwords are never stored or sent to the server.
+- Statements are parsed in the browser by default; storing the original file is opt-in.
+- The `data/` and `backups/` folders, `.dev.vars`, `.env` files and secrets are excluded from git.
+- Service tokens have the smallest possible scope and can be rotated.
+
+---
+
+## 10. Roadmap
+
+The step-by-step plan, with checklists, owner actions and a verification test for every phase, is in **[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)**. Summary:
+
+| Milestone | Phases | Outcome |
+|---|---|---|
+| **A. Use it every day** | 1 Local MVP (accounts, categories, expenses on the Mac) · 2 Go live (Cloudflare, Google login, iPhone app, backups) | Real expenses recorded daily on Mac and iPhone |
+| **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
+| **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices & net worth | Portfolio sheet retired (a small price sheet stays) |
+| **D. Automatic capture** | 9 Inbox & SMS parsing · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
+| **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
+
+The MVP is built and tested locally first (Phase 1) and deployed second (Phase 2). Each phase is small enough for an AI agent to complete, and is verified by the owner before the next one starts.
+
+## 11. Inputs needed from the owner
+
+Placed in `data/` (never committed):
+
+| # | Input | Needed by |
+|---|---|---|
+| 1 | Live start date and each account's balance on that date | Phase 2 |
+| 2 | Confirmation of the **base currency** (INR assumed) | Phase 3 |
+| 3 | **Cash sheet exported as .xlsx**, all tabs | Phase 5 |
+| 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 |
+| 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 |
+| 6 | The list of **credit cards** in use | Phase 9 |
+| 7 | **Recent statements per bank and per credit card** (PDF and/or CSV/XLS) | Phases 11–12 |
+
+## 12. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Free tiers change or shrink | Usage is far below the limits; Drizzle and Hono keep a move to Postgres or Node at about a day of work |
+| Workers free plan CPU limit (~10 ms per run) | Heavy work (PDF parsing, imports, backups) runs in the browser or on the Mac; scheduled jobs fetch small payloads; CPU time is measured with `wrangler tail` |
+| Cloudflare asks for a payment method (Zero Trust, R2) | Free plans aren't charged; R2 is optional; fallbacks are Access one-time PIN or app-level Google sign-in |
+| Login doesn't stick inside the installed iPhone app | Tested early in Phase 2; fallbacks: longer Access session, Safari tab, app-level Google sign-in |
+| iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, email channel, statements; the month-end tally catches anything left |
+| Banks change SMS or statement formats | Templates are data, not code; "make template" flow; parser self-check and fixture tests |
+| Unofficial price sources break (Yahoo, mfapi.in) | Published Google Sheet as primary for stocks; AMFI's official file as fallback for MFs |
+| D1 is Cloudflare-only (lock-in) | Portable schema via Drizzle; weekly full export; CSV export |
+| Data loss | D1 Time Travel (~7 days) + weekly backup from the Mac to iCloud Drive + manual export before risky changes |
+| Leaked service token | Scoped to `POST /api/inbox`; inbox items need confirmation; token rotation |
+| iOS evicts PWA storage | The server is the source of truth; the cache rebuilds automatically |
+| Legacy sheet formulas misread | Import script verifies every month against the sheet; mismatches block the import |
+
+## 13. Success criteria
+
+- Every month since June 2020 is visible in the app and matches the old sheet.
+- At least 90% of expenses arrive automatically (SMS, email, statements) and only need a tap to confirm.
+- Month-end close takes **under 15 minutes**, with unaccounted spend close to zero.
+- The portfolio value and P&L update daily with no manual price entry.
+- Running cost stays at **₹0 a month**, apart from an optional domain later.
+
+## 14. Open questions
+
+| # | Question | Needed by | Status |
+|---|---|---|---|
+| Q1 | Which credit cards are in use (bank, variant, currency)? | Phase 9 | Open |
+| Q2 | Base currency: INR? | Phase 3 | Assumed INR, to confirm |
+| Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Proposed |
+| Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Confirm during import |
+| Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
+| Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Open |
+| Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Default: discard |
+| Q8 | Are split or shared expenses needed (e.g. a bill shared with a friend)? | Phase 14 | Open |
+| Q9 | Is capital-gains or tax tracking wanted? | — | Out of scope for now |
+| Q10 | Initial category list | Phase 1 | Agent proposes, owner confirms |
+| Q11 | Live start date (recommended: the 1st of a month) | Phase 2 | Open |
+
+## 15. Decision log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-17 | Web app installed as a **PWA** on Mac and iPhone; no native app | One codebase, free, enough for the use case |
+| 2026-12-17 | Host on **Cloudflare** (Workers + D1 + Access; R2 optional) | Generous free tiers, always on, no servers to maintain, one account |
+| 2026-12-17 | **Hono + D1 + Drizzle** chosen over Node/FastAPI + PostgreSQL | No cold starts (important for Shortcut POSTs), zero ops, no second provider; Drizzle keeps a later move to Postgres cheap. Neon Postgres + Hyperdrive was the runner-up |
+| 2026-12-17 | **TypeScript end to end**; Python only as local scripts | Parsers must run in browser, Worker and scripts; Python hosting free tiers sleep or need billing |
+| 2026-12-17 | **Cloudflare Access with Google login** for auth | No auth code to write; free; supports service tokens for automation |
+| 2026-12-17 | **No live bank APIs**; capture through SMS, email and statements | Owner's requirement; Account Aggregator access isn't free |
+| 2026-12-17 | **Custom parser per bank and per card statement** | Formats differ; per-parser self-check gives reliable data |
+| 2026-12-17 | **Auto-captured transactions stay pending until confirmed** | Owner's requirement; accuracy over automation |
+| 2026-12-17 | **Full ledger + month-end snapshot reconciliation** | Shows exactly where the money goes and where tracking leaks |
+| 2026-12-17 | **Multi-currency** with per-transaction original, account and base amounts, daily FX, and a separate FX-effect line | Mashreq (AED) and foreign card spends; avoids false "spend" from rate moves |
+| 2026-12-17 | Start on the **workers.dev** URL | Free; a custom domain can be added later without code changes |
+| 2026-12-17 | **Build incrementally: local MVP first, then deploy**, then one phase at a time per IMPLEMENTATION_PLAN.md, each verified by the owner before the next | Owner's preference: value early, less risk, phases sized for AI agents |
+| 2026-12-17 | **AI agents follow AGENTS.md and IMPLEMENTATION_PLAN.md**; DESIGN.md is a living technical reference created in Phase 1 and updated by every phase | Agents in different tools share the same rules; the owner can follow progress |
+| 2026-12-17 | **UI: Tailwind CSS + shadcn/ui, TanStack Query, Recharts** | Well-known, accessible components; simple data fetching with a persisted cache; React-friendly charts |
+| 2026-12-17 | **Caching in two steps**: persisted query cache from Phase 2; local database with delta sync and offline entry in Phase 13 | Data on the device early, without building sync before it's needed |
+| 2026-12-17 | **Backups run on the Mac** (weekly `wrangler d1 export` to iCloud Drive) instead of a Worker cron to R2 | Workers free plan CPU limit; R2 may need a payment method; iCloud gives an off-site copy |
+| 2026-12-17 | **MF NAV primary source: mfapi.in per scheme; AMFI file as fallback** | Small responses fit the free plan's CPU limit; same AMFI data |
+| 2026-12-17 | **Card payments, lending and repayments are stored as transfers**; month-end gaps are recorded as expenses in the system category "Unaccounted" | Fewer special cases; gaps stay visible in reports |
+| 2026-12-17 | **Corrected the implied-spend formula**: the FX effect is *added* (a gain lowers implied outflow), with precise definitions added | v0.1 had the sign wrong |
+
+## 16. Glossary
+
+| Term | Meaning |
+|---|---|
+| **PWA** | Progressive Web App: a website that can be installed on the home screen and behaves like an app (offline cache, icon, push notifications) |
+| **Cloudflare Worker** | Backend code that Cloudflare runs on its servers on demand; no server to manage |
+| **Hono** | A small web framework for writing API routes, similar to Express or FastAPI |
+| **D1** | Cloudflare's hosted SQLite database |
+| **Time Travel** | D1's built-in point-in-time restore (about 7 days on the free plan) |
+| **Drizzle ORM** | A TypeScript library for typed database queries and migrations |
+| **TanStack Query** | A library that fetches data for the UI and caches it (here, also saved on the device) |
+| **shadcn/ui** | A set of ready-made, accessible UI components built on Tailwind CSS |
+| **R2** | Cloudflare's file storage (like S3) |
+| **Cloudflare Access** | Cloudflare's login gate in front of an app; supports Google login and service tokens |
+| **Service token** | A machine credential (two headers) that lets scripts and Shortcuts call the API without a browser login |
+| **Cron Trigger** | A scheduled run of the Worker (e.g. daily price fetch) |
+| **launchd** | macOS's built-in scheduler for background jobs |
+| **Workers AI** | Cloudflare's hosted AI models, with a free daily allowance |
+| **AMFI / NAV** | Association of Mutual Funds in India / Net Asset Value: the official daily price of a mutual fund unit |
+| **CAS** | Consolidated Account Statement (CDSL/NSDL/CAMS/KFintech) listing all holdings |
+| **XIRR** | Annualised return that accounts for the timing of each investment |
+| **Unaccounted** | The gap between what balances say was spent and what the ledger recorded |
+| **Minor units** | Amounts stored as whole paise, fils or cents (₹12.34 → 1234) to avoid rounding errors |
+
+## 17. Changelog
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-12-17 | v0.1 | First draft, summarising the initial brainstorm |
+| 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
