@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @mm/api --filter @mm/web dev",
-    "build": "pnpm -r build",
+    "build": "pnpm -r --filter '!@mm/api' build && pnpm --filter @mm/api build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck && tsc --noEmit -p e2e/tsconfig.json",
     "lint": "eslint .",
@@ -17,6 +17,12 @@
     "db:migrate:local": "pnpm --filter @mm/api db:migrate:local",
     "db:seed:local": "pnpm --filter @mm/api db:seed:local",
     "db:reset:local": "pnpm --filter @mm/api db:reset:local",
+    "db:migrate:remote": "pnpm --filter @mm/api db:migrate:remote",
+    "db:seed:remote": "pnpm --filter @mm/api db:seed:remote",
+    "db:backup": "pnpm --filter @mm/api db:backup",
+    "deploy": "pnpm --filter @mm/api run deploy",
+    "logs": "pnpm --filter @mm/api logs",
+    "wrangler": "pnpm --filter @mm/api exec wrangler",
     "test:e2e": "playwright test",
     "test:e2e:report": "playwright show-report"
   },

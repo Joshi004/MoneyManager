@@ -87,7 +87,7 @@ export function CategoriesPage() {
       <div className="mt-4">
         {categories.isPending ? (
           <LoadingList rows={8} />
-        ) : categories.isError ? (
+        ) : categories.isLoadingError ? (
           <ErrorState error={categories.error} onRetry={() => categories.refetch()} />
         ) : (
           <>

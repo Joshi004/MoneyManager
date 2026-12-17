@@ -9,6 +9,7 @@ import {
 import { ChevronDownIcon, PlusIcon, WalletIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { SyncIndicator } from '@/components/app-status';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -78,15 +79,18 @@ export function AccountsPage() {
       <PageHeader
         title="Accounts"
         actions={
-          <Button onClick={() => setCreating(true)}>
-            <PlusIcon /> Add
-          </Button>
+          <>
+            <SyncIndicator />
+            <Button onClick={() => setCreating(true)}>
+              <PlusIcon /> Add
+            </Button>
+          </>
         }
       />
 
       {accounts.isPending ? (
         <LoadingList />
-      ) : accounts.isError ? (
+      ) : accounts.isLoadingError ? (
         <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
       ) : all.length === 0 ? (
         <EmptyState

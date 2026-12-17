@@ -11,7 +11,15 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: './wrangler.jsonc' },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: {
+          // Tests call the API on localhost, where development skips the login check;
+          // test/auth.test.ts overrides these to test the production check.
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            ENVIRONMENT: 'development',
+            OWNER_EMAIL: 'owner@example.com',
+          },
+        },
       }),
     ],
     test: {

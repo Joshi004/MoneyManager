@@ -30,8 +30,8 @@ It has two readers:
 
 | Phase | Name | Milestone | Size | Status | Verified on |
 |---|---|---|---|---|---|
-| 1 | Local MVP: accounts and expenses on your Mac | A | L | 🔍 | |
-| 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ⬜ | |
+| 1 | Local MVP: accounts and expenses on your Mac | A | L | ✅ | 2026-12-17 (test suites) |
+| 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ✅ | 2026-12-17 |
 | 3 | Multi-currency and automatic exchange rates | B | M | ⬜ | |
 | 4 | Month-end close and tally | B | M | ⬜ | |
 | 5 | Import history from the cash sheet | B | M | ⬜ | |
@@ -164,7 +164,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 
 ## Phase 1: Local MVP (accounts and expenses on your Mac)
 
-**Status:** 🔍 · **Milestone:** A · **Size:** L · **Depends on:** nothing
+**Status:** ✅ · **Milestone:** A · **Size:** L · **Depends on:** nothing
 
 ### In plain words
 The first, basic version of the app, running only on your Mac, in your browser at `http://localhost:5173`. You can:
@@ -278,13 +278,13 @@ Nothing is online yet, and there's no login. The data lives in a local copy of t
   - `scripts/seed.ts` refuses anything but `--local`; add a guarded `--remote` mode for production seeding.
   - The web app is a separate Vite build (`apps/web/dist`); Phase 2 must serve it as Worker static assets with a single-page-app fallback.
   - All data access goes through `apps/web/src/data/` (ESLint blocks `fetch` elsewhere): add the persisted query cache and session-expiry handling there.
-- **Owner verified on:**
+- **Owner verified on:** 2026-12-17. The owner accepted the phase on the automated suites (unit, API, E2E) and will do the manual 🧪 walkthrough later, once all phases are built.
 
 ---
 
 ## Phase 2: Go live (Cloudflare, Google login, iPhone app, backups)
 
-**Status:** ⬜ · **Milestone:** A · **Size:** M · **Depends on:** Phase 1
+**Status:** ✅ · **Milestone:** A · **Size:** M · **Depends on:** Phase 1
 
 ### In plain words
 The app goes online at a private address like `https://money-manager.<your-name>.workers.dev`, protected by Google login so that only your Google account can open it. You install it on your iPhone home screen like an app. When you open it, your data shows instantly from a copy kept on the device, then refreshes. Every week your Mac saves a backup of the database to iCloud Drive. From the end of this phase, you record real expenses.
@@ -292,18 +292,21 @@ The app goes online at a private address like `https://money-manager.<your-name>
 ### 🙋 Your actions
 **Before:**
 - Choose your **live start date**, ideally the 1st of a month (e.g. 1 January 2027), and have each account's balance on that date ready. Starting on the 1st makes the month-end close (Phase 4) and the history import (Phase 5) line up cleanly. (SPEC Q11)
+- *Deferred (SPEC v0.4): daily use starts only after all phases are built, so the start date and real balances wait until then. Phase 2 uses test data.*
 
 **During** (the agent gives exact steps for each and waits):
-1. Run `pnpm wrangler login` in the project folder and approve in the browser.
-2. In Google Cloud (your free project; no billing needed): create an OAuth consent screen and a **Web** OAuth client. Paste its client ID and secret directly into Cloudflare; don't send them to the agent.
+1. Run `pnpm wrangler login` in the project folder and approve in the browser. ✅ 2026-12-17
+   - *Order note: Google's OAuth client needs the Zero Trust team domain, so pick the team name (start of step 3) before step 2.*
+2. In Google Cloud (your free project; no billing needed): create an OAuth consent screen and a **Web** OAuth client. Paste its client ID and secret directly into Cloudflare; don't send them to the agent. ✅ 2026-12-17 (separate project, so the existing YouTube project is untouched)
 3. In Cloudflare Zero Trust: pick a team name, add Google as a login method, protect the app with an Access policy that allows only your email, and set the session length (suggested: 1 month, so the iPhone rarely asks you to log in). Give the agent the **team domain** and the **Application Audience (AUD) tag**; neither is secret.
-   - ⚠️ Cloudflare may ask for a payment method to activate the Zero Trust **Free** plan. The free plan isn't charged. If you'd rather not add a card, tell the agent. Alternatives are Access's one-time PIN by email, or app-level Google sign-in (more work for the agent, no card).
-4. Run `pnpm wrangler secret put OWNER_EMAIL` and type your Google email, so the app knows who is allowed in.
-5. Approve the agent's cloud actions: creating the production database, applying migrations, deploying.
-6. Install the app on your iPhone (steps in 🧪 below).
-7. Install the weekly backup job on your Mac (the agent gives one command) and choose the backup folder (suggested: iCloud Drive › MoneyManager Backups).
+   - ✅ 2026-12-17: team `techsergy` (shared by any app the owner protects later), Google as the only login method for this app, policy "Owner only" (owner's email). The Worker-level Access dialog caps the session at 7 days.
+   - ⚠️ Cloudflare may ask for a payment method to activate the Zero Trust **Free** plan. The free plan isn't charged. If you'd rather not add a card, tell the agent. The only no-card alternative is app-level Google sign-in (more work for the agent); Access's one-time PIN is also part of Zero Trust, so it gets the same prompt.
+4. Run `pnpm wrangler secret put OWNER_EMAIL` and type your Google email, so the app knows who is allowed in. ✅ 2026-12-17
+5. Approve the agent's cloud actions: creating the production database, applying migrations, deploying. ✅ 2026-12-17
+6. Install the app on your iPhone (steps in 🧪 below). ✅ 2026-12-17: login inside the installed app works (no login loop)
+7. Install the weekly backup job on your Mac (the agent gives one command) and choose the backup folder (suggested: iCloud Drive › MoneyManager Backups). *(Deferred to go-live, SPEC v0.4: the job is built and tested; production holds only test data until then.)*
 
-**After:** run 🧪, then enter your real accounts with their opening balances as of your start date.
+**After:** run 🧪, then enter your real accounts with their opening balances as of your start date. *(Deferred until daily use; see SPEC v0.4.)*
 
 ### Scope
 **In:** production D1 database; the Worker serving the web app and the API; Access login plus a JWT check in the Worker; PWA install (icon, full screen); persisted data cache; session-expiry handling; deploy, log and backup commands; weekly Mac backup; setup guides in `docs/setup/`.
@@ -313,32 +316,32 @@ The app goes online at a private address like `https://money-manager.<your-name>
 ### 🤖 Agent checklist
 
 **A. Check before building**
-- [ ] 2.1 Re-check Cloudflare's current free limits (Workers, D1, Access, Workers AI, R2) and the current steps for protecting a `workers.dev` URL with Access. Update SPEC §7.7 if anything changed. Tell the owner up front about any payment-method prompt.
+- [x] 2.1 Re-check Cloudflare's current free limits (Workers, D1, Access, Workers AI, R2) and the current steps for protecting a `workers.dev` URL with Access. Update SPEC §7.7 if anything changed. Tell the owner up front about any payment-method prompt.
 
 **B. Production setup** (🙋 ask before each cloud action)
-- [ ] 2.2 Wrangler configuration for local and production: `ENVIRONMENT`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `OWNER_EMAIL` as a secret.
-- [ ] 2.3 Create the production D1 database, apply the migrations, seed the categories.
-- [ ] 2.4 The Worker serves the built web app as static assets with a single-page-app fallback; `/api/*` goes to Hono.
+- [x] 2.2 Wrangler configuration for local and production: `ENVIRONMENT`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `OWNER_EMAIL` as a secret.
+- [x] 2.3 Create the production D1 database, apply the migrations, seed the categories.
+- [x] 2.4 The Worker serves the built web app as static assets with a single-page-app fallback; `/api/*` goes to Hono.
 
 **C. Login and security**
-- [ ] 2.5 Middleware that verifies `Cf-Access-Jwt-Assertion` on every `/api` request: signature against the team's public keys (cached), `aud`, `iss`, expiry, and email equal to `OWNER_EMAIL`. Otherwise, respond 401 with JSON.
-- [ ] 2.6 Local development skips the check only when `ENVIRONMENT=development` (set in `.dev.vars`). Production can never skip it.
-- [ ] 2.7 Tests: valid token, wrong audience, expired token, wrong email, missing header in production, bypass only in development.
-- [ ] 2.8 Step-by-step guides with the current UI steps: `docs/setup/google-oauth.md`, `docs/setup/cloudflare-access.md`, `docs/setup/iphone-install.md`. Walk the owner through them.
+- [x] 2.5 Middleware that verifies `Cf-Access-Jwt-Assertion` on every `/api` request: signature against the team's public keys (cached), `aud`, `iss`, expiry, and email equal to `OWNER_EMAIL`. Otherwise, respond 401 with JSON.
+- [x] 2.6 Local development skips the check only when `ENVIRONMENT=development` (set in `.dev.vars`). Production can never skip it.
+- [x] 2.7 Tests: valid token, wrong audience, expired token, wrong email, missing header in production, bypass only in development.
+- [x] 2.8 Step-by-step guides with the current UI steps: `docs/setup/google-oauth.md`, `docs/setup/cloudflare-access.md`, `docs/setup/iphone-install.md`. Walk the owner through them.
 
 **D. The app on the phone**
-- [ ] 2.9 PWA via vite-plugin-pwa: manifest (name "MoneyManager", short name "Money", 192 and 512 px icons plus a 180 px Apple touch icon, standalone display, theme colour), iOS meta tags, and safe-area padding for the notch and home bar.
-- [ ] 2.10 The service worker caches the app shell only, never `/api` responses. When a new version is deployed, show "New version available — Reload".
-- [ ] 2.11 Persist the TanStack Query cache to IndexedDB: data shows instantly on open and refreshes in the background, with an "Updated N min ago" indicator and pull-to-refresh or a refresh button.
-- [ ] 2.12 Offline: reading cached data works; saving shows a clear "You're offline — try again when connected" message (offline entry comes in Phase 13).
-- [ ] 2.13 Session expiry: if an API call gets a redirect, HTML or 401 instead of JSON, show "Session expired — Log in again", which reloads the app to trigger the Google login.
+- [x] 2.9 PWA via vite-plugin-pwa: manifest (name "MoneyManager", short name "Money", 192 and 512 px icons plus a 180 px Apple touch icon, standalone display, theme colour), iOS meta tags, and safe-area padding for the notch and home bar.
+- [x] 2.10 The service worker caches the app shell only, never `/api` responses. When a new version is deployed, show "New version available — Reload".
+- [x] 2.11 Persist the TanStack Query cache to IndexedDB: data shows instantly on open and refreshes in the background, with an "Updated N min ago" indicator and pull-to-refresh or a refresh button.
+- [x] 2.12 Offline: reading cached data works; saving shows a clear "You're offline — try again when connected" message (offline entry comes in Phase 13).
+- [x] 2.13 Session expiry: if an API call gets a redirect, HTML or 401 instead of JSON, show "Session expired — Log in again", which reloads the app to trigger the Google login.
 
 **E. Operations**
-- [ ] 2.14 Commands: `pnpm deploy` (build and deploy; warns if production migrations are pending), `pnpm db:migrate:remote`, `pnpm db:backup` (exports the production database with `wrangler d1 export` to `backups/YYYY-MM-DD.sql`), `pnpm logs` (`wrangler tail`).
-- [ ] 2.15 Weekly Mac backup: in `scripts/mac/`, a launchd job and an install/uninstall script that run the backup weekly into the owner's chosen folder and keep the last 12 files. Document it in README.
-- [ ] 2.16 🙋 Deploy with the owner's go-ahead; confirm `/api/health` works through the login.
-- [ ] 2.17 Check the iPhone login with the owner **early**, by logging in inside the installed app. ⚠️ Installed iOS web apps sometimes don't keep the login cookie after the Google redirect. If the owner gets a login loop, record what happens and propose fixes in this order: a longer Access session; using the app from a Safari tab; app-level Google sign-in. Agree on one with the owner, and update SPEC if the approach changes.
-- [ ] 2.18 DESIGN.md (environments, deployment, auth, caching, backups), README, Definition of Done, completion record.
+- [x] 2.14 Commands: `pnpm deploy` (build and deploy; warns if production migrations are pending), `pnpm db:migrate:remote`, `pnpm db:backup` (exports the production database with `wrangler d1 export` to `backups/YYYY-MM-DD.sql`), `pnpm logs` (`wrangler tail`).
+- [x] 2.15 Weekly Mac backup: in `scripts/mac/`, a launchd job and an install/uninstall script that run the backup weekly into the owner's chosen folder and keep the last 12 files. Document it in README.
+- [x] 2.16 🙋 Deploy with the owner's go-ahead; confirm `/api/health` works through the login.
+- [x] 2.17 Check the iPhone login with the owner **early**, by logging in inside the installed app. ⚠️ Installed iOS web apps sometimes don't keep the login cookie after the Google redirect. If the owner gets a login loop, record what happens and propose fixes in this order: a longer Access session; using the app from a Safari tab; app-level Google sign-in. Agree on one with the owner, and update SPEC if the approach changes.
+- [x] 2.18 DESIGN.md (environments, deployment, auth, caching, backups), README, Definition of Done, completion record.
 
 ### 🧪 How you verify
 1. Open the app address in a **private** browser window → a Google login appears → log in with your account → the app opens.
@@ -348,17 +351,42 @@ The app goes online at a private address like `https://money-manager.<your-name>
 5. Add an expense on the iPhone → refresh on the Mac → it's there.
 6. Close and reopen the iPhone app → your data appears immediately, then refreshes.
 7. Turn on Airplane Mode → the app still opens and shows your data; saving shows the offline message.
-8. Run `pnpm db:backup` → a new file appears in `backups/`. Run `launchctl list | grep -i money` → the weekly job is listed.
-9. Enter your real accounts with opening balances as of your start date. 🎉 **Milestone A:** start using it daily.
+8. Run `pnpm db:backup` → a new file appears in `backups/`. Run `launchctl list | grep -i money` → the weekly job is listed. *(The `launchctl` part is deferred to go-live with the job's install.)*
+9. Enter your real accounts with opening balances as of your start date. 🎉 **Milestone A:** start using it daily. *(Deferred until all phases are built; see SPEC v0.4.)*
 
 ### Completion record
-- Completed on:
-- What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
-- Known issues / follow-ups:
-- Notes for the next phase:
-- Owner verified on:
+- **Completed on:** 2026-12-17 (ready for owner verification)
+- **What was built (key files):**
+  - Production: D1 `money-manager` (WEUR), migrated and seeded; Worker `money-manager` serving the web app (static assets, SPA fallback) and `/api/*`, at `money-manager.<subdomain>.workers.dev`, preview URLs off. Cloudflare Access (team `techsergy`, policy "Owner only", Google only, 7-day session); Google OAuth client in a separate Google Cloud project; `OWNER_EMAIL` secret.
+  - API: `apps/api/src/lib/access.ts`, `auth.ts` (JWT check on `/api/*`, dev bypass only for localhost), `src/env.ts`, `wrangler.jsonc` (assets, vars), `.dev.vars.example`; `UNAUTHORIZED` error code in `packages/core/src/errors.ts`; tests `apps/api/test/auth.test.ts` (15).
+  - Operations: `apps/api/scripts/{deploy,migrate-remote,backup,seed,wrangler}.ts`; root commands `deploy`, `db:migrate:remote`, `db:seed:remote`, `db:backup`, `logs`, `wrangler`; weekly backup `scripts/mac/{install-backup,uninstall-backup,backup}.sh` (tested, install deferred).
+  - Web: PWA (`vite.config.ts`, icons from `apps/web/scripts/generate-icons.mjs`, iOS meta in `index.html`); `src/data/{api,persist,session,sync-status,query-client}.ts`; `src/components/app-status.tsx` (sync indicator, session-expired and update banners); `main.tsx` (persisted cache, refresh after restore); screens show errors only on `isLoadingError`; unit tests `src/data/{api,sync-status}.test.ts` (8).
+  - E2E: `e2e/05-cache-offline-session.spec.ts` (4).
+  - Docs: `docs/setup/{google-oauth,cloudflare-access,iphone-install}.md`; DESIGN.md §2, §6–§13; README.
+  - Checks at hand-over: `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test` (154: 89 core, 21 web, 44 API), `pnpm test:e2e` (31), `pnpm build`: all pass. Deployed version `009e55b3`.
+- **New dependencies:** runtime: `jose`, `@tanstack/react-query-persist-client`, `@tanstack/query-async-storage-persister`, `idb-keyval`, `workbox-window`; dev: `vite-plugin-pwa`. `@tanstack/react-query` 5.108.7 → 5.108.8 (peer of the persist packages).
+- **Deviations from this plan (and SPEC updates):**
+  - SPEC v0.4: daily use starts only after all phases are built (the start date Q11, entering real accounts, 🧪 step 9 and installing the weekly backup move to go-live); free-tier figures re-verified (§7.7); the no-card fallback corrected (Access one-time PIN also needs Zero Trust; only app-level Google sign-in avoids the card).
+  - Owner step order: the Zero Trust team name comes before the Google client (the client needs the team domain).
+  - Access was set up with the Worker's own **Access** tab (2026 dashboard). Its session maximum is 7 days, not the suggested 1 month.
+  - `pnpm deploy` is a built-in pnpm command, so the deploy command is **`pnpm run deploy`**. It **refuses** (rather than warns) while production migrations are pending.
+  - `pnpm wrangler …` added at the root (the plan's `pnpm wrangler login` didn't work before it).
+  - `OWNER_EMAIL` isn't in `secrets.required`: that blocked the first deploy. The Worker fails closed without it (tested).
+  - Screens now keep cached data on screen when a background refresh fails (`isLoadingError` instead of `isError`); previously a failed refetch replaced data with an error state.
+  - The owner ran 🧪 1–7 during the phase; 🧪 8's `launchctl` part is deferred with the backup install.
+- **Known issues / follow-ups:**
+  - One stale `index.html` from the first deploy (cached by the browser before the service worker existed) referenced replaced files and showed a blank page; a hard reload fixed it. If it ever recurs, add a `_headers` rule so `index.html` is never cached.
+  - The web bundle is one ~620 kB chunk (Vite warns). Route-level code splitting is still open.
+  - The weekly backup uses the `wrangler login` session, which can expire; a D1-only API token in the Keychain is documented as the sturdier option (README).
+  - Production holds test data; clear it (backup + owner approval) at go-live.
+  - Idea from the owner, not scheduled: an in-app "Download backup" button (works on the iPhone too). Candidate for Phase 6 (export) or Phase 14; needs a SPEC entry first.
+  - Cached data on devices (IndexedDB) and backup dumps are unencrypted, as SPEC §7.4 and §6.10 accept.
+- **Notes for the next phase:**
+  - Production migrations: `pnpm db:migrate:remote` (backs up first), then `pnpm run deploy`. Re-run `pnpm --filter @mm/api cf-typegen` after changing `wrangler.jsonc` (e.g. cron triggers in Phase 3).
+  - If API response shapes change (Phase 3 adds currencies and FX), bump `CACHE_VERSION` in `apps/web/src/data/persist.ts` so old device caches are discarded.
+  - Local dev needs `apps/api/.dev.vars` (`ENVIRONMENT=development`); the E2E server and API tests set it themselves.
+  - New endpoints are protected automatically (middleware on `/api/*`). Cron handlers (Phase 3) don't pass through it; they don't need to.
+- **Owner verified on:** 2026-12-17. The owner ran 🧪 1–7; 🧪 8's `launchctl` part and 🧪 9 are deferred to go-live (SPEC v0.4).
 
 ---
 

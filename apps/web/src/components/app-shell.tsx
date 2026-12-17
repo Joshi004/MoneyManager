@@ -1,5 +1,6 @@
 import { HomeIcon, ListIcon, MoreHorizontalIcon, PlusIcon, WalletIcon } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
+import { SessionExpiredBanner, UpdateAvailableBanner } from '@/components/app-status';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
 
@@ -88,6 +89,8 @@ export function AppShell() {
           ))}
         </ul>
       </nav>
+      <SessionExpiredBanner />
+      <UpdateAvailableBanner />
       <Toaster />
     </div>
   );

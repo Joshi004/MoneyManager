@@ -1,12 +1,17 @@
 /**
- * Seed starter categories and default settings into the local D1 database.
- * Idempotent: safe to run repeatedly (INSERT OR IGNORE with fixed ids).
- * Usage: pnpm db:seed:local
+ * Seed starter categories and default settings. Idempotent: safe to run repeatedly
+ * (INSERT OR IGNORE with fixed ids), so it never changes or removes existing rows.
+ * Usage: pnpm db:seed:local · pnpm db:seed:remote (production)
  */
-import { seedLocal } from './wrangler';
+import { LOCAL, REMOTE, seed } from './wrangler';
 
-if (!process.argv.includes('--local')) {
-  console.error('Only --local is supported in Phase 1. Production seeding arrives in Phase 2.');
+const args = process.argv.slice(2);
+if (args.includes('--local')) {
+  seed(LOCAL);
+} else if (args.includes('--remote')) {
+  console.log('Seeding the PRODUCTION database (adds only missing starter rows).');
+  seed(REMOTE);
+} else {
+  console.error('Say which database: --local or --remote (production).');
   process.exit(1);
 }
-seedLocal();

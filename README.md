@@ -9,7 +9,7 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 | [DESIGN.md](DESIGN.md) | How it's built: tables, endpoints, screens, calculations |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents working on the code |
 
-**Current state:** Phase 1, a local MVP. Everything runs on your Mac; nothing is online and there's no login yet.
+**Current state:** Phase 2. The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
 ## Prerequisites
 
@@ -25,14 +25,15 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 ## Setup
 
 ```sh
-pnpm install          # install dependencies
-pnpm db:reset:local   # create the local database, apply migrations, add starter categories
-pnpm dev              # start the API (:8787) and the web app (:5173)
+pnpm install                                        # install dependencies
+cp apps/api/.dev.vars.example apps/api/.dev.vars    # local settings (skips the login check on localhost)
+pnpm db:reset:local                                 # create the local database, migrate, add starter categories
+pnpm dev                                            # start the API (:8787) and the web app (:5173)
 ```
 
 Open **http://localhost:5173**. To try the phone layout, narrow the browser window or use Chrome's device toolbar (⌥⌘I, then the phone icon).
 
-Your data lives in a local database in `apps/api/.wrangler/state/`. It survives restarts of `pnpm dev`. Treat what you enter in Phase 1 as test data.
+Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `pnpm dev`. It's separate from production.
 
 ## Commands
 
@@ -50,15 +51,45 @@ Your data lives in a local database in `apps/api/.wrangler/state/`. It survives 
 | `pnpm db:seed:local` | Add starter categories and default settings (safe to repeat) |
 | `pnpm db:reset:local` | **Delete the local database** and recreate it (migrate + seed) |
 
+### Production
+
+| Command | What it does |
+|---|---|
+| `pnpm run deploy` | Build and deploy the app (refuses if production migrations are pending). Not `pnpm deploy`: that's a built-in pnpm command |
+| `pnpm db:migrate:remote` | Back up, then apply pending migrations to the production database |
+| `pnpm db:seed:remote` | Add missing starter categories and settings to production (safe to repeat) |
+| `pnpm db:backup` | Export the production database to `backups/YYYY-MM-DD.sql` (git-ignored). `--dir <folder>` and `--keep <n>` are optional |
+| `pnpm logs` | Live logs from the deployed Worker |
+| `pnpm wrangler <command>` | Run Wrangler for the Worker, e.g. `pnpm wrangler login`, `pnpm wrangler secret list` |
+
+Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13.
+
+### Weekly backup (install at go-live)
+
+A launchd job backs up the production database every Sunday at 11:00 (or at the next wake) and keeps the newest 12 files. It's built but not installed yet: production holds only test data until daily use starts.
+
+```sh
+scripts/mac/install-backup.sh                       # default folder: iCloud Drive › MoneyManager Backups
+scripts/mac/install-backup.sh "/path/to/folder"     # or choose a folder
+launchctl kickstart gui/$(id -u)/com.moneymanager.backup   # run once now to test
+tail ~/Library/Logs/MoneyManager/backup.log
+scripts/mac/uninstall-backup.sh                     # remove the job (backup files stay)
+```
+
+Run the installer from your normal terminal (it records where Node is). The job uses your `wrangler login` session, which can expire. For a sturdier setup, create a Cloudflare API token limited to **Account › D1 › Edit** (dash.cloudflare.com › My Profile › API Tokens) and store it in the Keychain: `security add-generic-password -s money-manager-cloudflare -a "$USER" -w` (paste the token at the prompt). The job uses it automatically.
+
+### Database schema
+
 To change the database schema: edit `apps/api/src/db/schema.ts`, run `pnpm --filter @mm/api db:generate` to create a new migration, then `pnpm db:migrate:local`. Never edit a migration that has already been applied.
 
 ## Project layout
 
 ```
-apps/api        Hono API on Cloudflare Workers + D1 database (local in Phase 1)
+apps/api        Hono API on Cloudflare Workers + D1 database; also serves the web app in production
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
 packages/core   Shared types, validation, money maths, balances, summaries (pure, tested)
-scripts/        Local scripts (imports and tools, from later phases)
+scripts/mac/    Weekly backup job (launchd)
+docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)
 ```
 
@@ -67,4 +98,7 @@ data/           Your private files: never committed (see data/README.md)
 - **`pnpm: command not found`**: run `corepack enable`, then open a new terminal.
 - **Port 5173 or 8787 already in use**: another `pnpm dev` is probably running. Stop it with Ctrl+C in its terminal.
 - **"Can't reach the server"** in the app: the API isn't running. Start `pnpm dev` from the project folder (not from `apps/web`).
+- **"The login check is not configured"** locally: `apps/api/.dev.vars` is missing. Copy it from `.dev.vars.example` and restart `pnpm dev`.
+- **Wrangler says "Not logged in"** or the token expired: run `pnpm wrangler login`.
+- **Blank page after a deploy** (desktop): hard-reload with Cmd+Shift+R. On the iPhone, close and reopen the app.
 - **Start over with an empty database**: `pnpm db:reset:local`.

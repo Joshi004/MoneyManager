@@ -25,6 +25,9 @@ const child = spawn(
     '--persist-to',
     persistTo,
     '--show-interactive-dev-session=false',
+    // Tests run on localhost without a Cloudflare Access login.
+    '--var',
+    'ENVIRONMENT:development',
   ],
   { cwd: apiDir, stdio: 'inherit' },
 );

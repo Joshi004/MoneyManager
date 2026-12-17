@@ -46,7 +46,7 @@ export function TransactionFormPage() {
 
   const title = id ? 'Edit transaction' : 'Add transaction';
   const queries = [accounts, categories, ...(id ? [existing] : [])];
-  const failed = queries.find((q) => q.isError);
+  const failed = queries.find((q) => q.isLoadingError);
 
   if (failed) {
     return (

@@ -6,3 +6,6 @@ export * from './query-client';
 export * from './settings';
 export * from './summary';
 export * from './transactions';
+export * from './persist';
+export * from './session';
+export * from './sync-status';

@@ -2,6 +2,7 @@ import { TXN_TYPES, type Transaction, type TxnType } from '@mm/core';
 import { ListIcon, SearchIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
@@ -66,7 +67,7 @@ export function TransactionsPage() {
 
   return (
     <div>
-      <PageHeader title="Transactions" />
+      <PageHeader title="Transactions" actions={<SyncIndicator />} />
       <MonthPicker month={month} onChange={setMonth} />
 
       <div className="mt-3 grid gap-2">
@@ -145,7 +146,7 @@ export function TransactionsPage() {
       <div className="mt-4">
         {txns.isPending ? (
           <LoadingList rows={6} />
-        ) : txns.isError ? (
+        ) : txns.isLoadingError ? (
           <ErrorState error={txns.error} onRetry={() => txns.refetch()} />
         ) : byDay.length === 0 ? (
           <EmptyState

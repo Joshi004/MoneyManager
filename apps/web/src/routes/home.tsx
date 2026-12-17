@@ -1,6 +1,7 @@
 import type { CurrencyTotals } from '@mm/core';
 import { PlusIcon, ReceiptIcon, WalletIcon } from 'lucide-react';
 import { Link } from 'react-router';
+import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
 import { PageHeader, SectionTitle } from '@/components/page-header';
@@ -33,14 +34,14 @@ export function HomePage() {
 
   return (
     <div>
-      <PageHeader title="Home" />
+      <PageHeader title="Home" actions={<SyncIndicator />} />
       <MonthPicker month={month} onChange={setMonth} />
 
       {/* Month totals, per currency (no conversion before Phase 3). */}
       <SectionTitle>This month</SectionTitle>
       {summary.isPending ? (
         <Skeleton className="h-28 w-full" />
-      ) : summary.isError ? (
+      ) : summary.isLoadingError ? (
         <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
       ) : totals.length === 0 ? (
         <EmptyState
@@ -107,7 +108,7 @@ export function HomePage() {
       </SectionTitle>
       {accounts.isPending ? (
         <LoadingList rows={3} />
-      ) : accounts.isError ? (
+      ) : accounts.isLoadingError ? (
         <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
       ) : activeAccounts.length === 0 ? (
         <EmptyState
@@ -160,7 +161,7 @@ export function HomePage() {
       </SectionTitle>
       {recent.isPending ? (
         <LoadingList />
-      ) : recent.isError ? (
+      ) : recent.isLoadingError ? (
         <ErrorState error={recent.error} onRetry={() => recent.refetch()} />
       ) : recent.data.length === 0 ? (
         <EmptyState title="No transactions this month" />

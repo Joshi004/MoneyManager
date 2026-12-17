@@ -28,7 +28,7 @@ export function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" back="/more" />
-      {settings.isError ? (
+      {settings.isLoadingError ? (
         <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
       ) : null}
 

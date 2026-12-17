@@ -1,0 +1,7 @@
+# Local development settings for `wrangler dev`. Copy to `.dev.vars` (git-ignored):
+#   cp apps/api/.dev.vars.example apps/api/.dev.vars
+# ENVIRONMENT=development skips the Cloudflare Access login check, and only for requests to
+# localhost. Production uses wrangler.jsonc `vars` and `wrangler secret put`.
+ENVIRONMENT=development
+# Not used while the check is skipped; present so wrangler doesn't warn about a missing secret.
+OWNER_EMAIL=owner@example.com

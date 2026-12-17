@@ -2,13 +2,16 @@
  * The only place the web app talks to the server (R18). Screens use the hooks in this folder.
  */
 import type { ApiErrorBody, ErrorCode } from '@mm/core';
+import { markSessionExpired } from './session';
+
+export type ClientErrorCode = ErrorCode | 'NETWORK' | 'OFFLINE' | 'SESSION_EXPIRED';
 
 export class ApiError extends Error {
   readonly status: number;
-  readonly code: ErrorCode | 'NETWORK';
+  readonly code: ClientErrorCode;
   readonly field: string | undefined;
 
-  constructor(status: number, code: ErrorCode | 'NETWORK', message: string, field?: string) {
+  constructor(status: number, code: ClientErrorCode, message: string, field?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -16,6 +19,9 @@ export class ApiError extends Error {
     this.field = field;
   }
 }
+
+export const OFFLINE_MESSAGE = "You're offline — try again when connected";
+export const SESSION_EXPIRED_MESSAGE = 'Session expired — log in again';
 
 type Query = Record<string, string | number | undefined | null>;
 
@@ -29,21 +35,40 @@ function withQuery(path: string, query?: Query): string {
   return qs ? `${path}?${qs}` : path;
 }
 
+function sessionExpired(status: number): ApiError {
+  markSessionExpired();
+  return new ApiError(status, 'SESSION_EXPIRED', SESSION_EXPIRED_MESSAGE);
+}
+
 export async function request<T>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   options: { body?: unknown; query?: Query } = {},
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    // Cloudflare Access answers 401 (not a redirect to the login page) when it sees this.
+    'x-requested-with': 'XMLHttpRequest',
+  };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+
   let res: Response;
   try {
     res = await fetch(withQuery(`/api${path}`, options.query), {
       method,
-      headers: options.body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // A redirect here means Access wants a login; never follow it to another origin.
+      redirect: 'manual',
     });
   } catch {
-    throw new ApiError(0, 'NETWORK', "Can't reach the server. Is `pnpm dev` running?");
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
+    }
+    throw new ApiError(0, 'NETWORK', "Can't reach the server. Check your connection.");
   }
+
+  // 401 from Access or from our own login check, or a redirect to the login page.
+  if (res.status === 401 || res.type === 'opaqueredirect') throw sessionExpired(res.status);
   if (res.status === 204) return undefined as T;
 
   const text = await res.text();
@@ -51,6 +76,8 @@ export async function request<T>(
   try {
     data = text ? JSON.parse(text) : undefined;
   } catch {
+    // An HTML page instead of JSON: the Access login page served in place of the API.
+    if (/^\s*</.test(text)) throw sessionExpired(res.status);
     throw new ApiError(res.status, 'INTERNAL', 'The server sent an unexpected response.');
   }
   if (!res.ok) {

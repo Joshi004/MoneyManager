@@ -9,18 +9,24 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "wrangler types --strict-vars=false",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:seed:local": "tsx scripts/seed.ts --local",
     "db:reset:local": "tsx scripts/reset-local.ts --local",
-    "e2e:server": "tsx scripts/e2e-server.ts"
+    "e2e:server": "tsx scripts/e2e-server.ts",
+    "db:migrate:remote": "tsx scripts/migrate-remote.ts",
+    "db:seed:remote": "tsx scripts/seed.ts --remote",
+    "db:backup": "tsx scripts/backup.ts",
+    "deploy": "tsx scripts/deploy.ts",
+    "logs": "wrangler tail"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
     "@mm/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
+    "jose": "^6.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

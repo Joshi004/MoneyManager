@@ -1,17 +1,24 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
-import { createQueryClient } from '@/data';
+import { clearReloginMarker, createQueryClient, persistOptions } from '@/data';
 import { router } from '@/router';
 import './index.css';
 
+clearReloginMarker();
 const queryClient = createQueryClient();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
+    {/* Shows the last-known data from IndexedDB at once, then refreshes all of it (PLAN 2.11).
+        The cache is written about once a second, so a restored copy may predate the last change. */}
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+      onSuccess={() => void queryClient.invalidateQueries()}
+    >
       <RouterProvider router={router} />
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   </StrictMode>,
 );

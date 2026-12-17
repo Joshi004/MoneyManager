@@ -1,17 +1,41 @@
-// Wrangler configuration for the MoneyManager API Worker.
-// Phase 1 runs locally only (`wrangler dev`, `--local` D1). Production settings arrive in Phase 2.
+// Wrangler configuration for the MoneyManager Worker: the API (`/api/*`, Hono) and the web app
+// (static assets from apps/web/dist). Local development overrides `vars` with `.dev.vars`
+// (copy `.dev.vars.example`); production secrets are set with `wrangler secret put`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "money-manager",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Served at https://money-manager.<subdomain>.workers.dev, behind Cloudflare Access.
+  // Preview URLs (per-version test addresses) are off: nothing to protect beyond the main URL.
+  "workers_dev": true,
+  "preview_urls": false,
+  // The built web app. `/api/*` always reaches the Worker; any other path that isn't a file
+  // gets index.html, so the app's own routes (e.g. /transactions) work on reload.
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "vars": {
+    // Production by default: the login check can only be skipped in local development.
+    "ENVIRONMENT": "production",
+    // Cloudflare Access (not secret): the team domain and the AUD tag of the Access application
+    // protecting this Worker (Workers & Pages › money-manager › Access › Application values).
+    // If either is empty, production answers every /api request with an error.
+    "ACCESS_TEAM_DOMAIN": "techsergy.cloudflareaccess.com",
+    "ACCESS_AUD": "e086558c43fd7d6ef480f52903590ad9f5f19f886047d3b215b72479c17b7b6b",
+  },
+  // Secret OWNER_EMAIL (the only email allowed in) is set with `pnpm wrangler secret put OWNER_EMAIL`.
+  // Not listed under `secrets.required`: that blocks the first deploy, before the secret can exist.
+  // Without it the Worker fails closed (every /api request gets 500).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "money-manager",
-      // Placeholder: replaced with the real id when the production database is created (Phase 2).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Production database (created 2026-12-17, region WEUR). Local dev and tests use local copies.
+      "database_id": "5cdde329-65d3-48db-a0db-bd4a38c75c61",
       "migrations_dir": "migrations",
     },
   ],

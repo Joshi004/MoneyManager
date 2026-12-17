@@ -1,5 +1,5 @@
 /** Error codes used in API responses: `{ "error": { "code", "message", "field"? } }` (R12). */
-export type ErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'CONFLICT' | 'INTERNAL';
+export type ErrorCode = 'VALIDATION_ERROR' | 'UNAUTHORIZED' | 'NOT_FOUND' | 'CONFLICT' | 'INTERNAL';
 
 export interface ApiErrorBody {
   error: {
@@ -10,8 +10,9 @@ export interface ApiErrorBody {
   };
 }
 
-export const ERROR_STATUS: Record<ErrorCode, 400 | 404 | 409 | 500> = {
+export const ERROR_STATUS: Record<ErrorCode, 400 | 401 | 404 | 409 | 500> = {
   VALIDATION_ERROR: 400,
+  UNAUTHORIZED: 401,
   NOT_FOUND: 404,
   CONFLICT: 409,
   INTERNAL: 500,
@@ -42,6 +43,7 @@ export class DomainError extends Error {
 
 export const validationError = (message: string, field?: string) =>
   new DomainError('VALIDATION_ERROR', message, field);
+export const unauthorized = (message: string) => new DomainError('UNAUTHORIZED', message);
 export const notFound = (message: string) => new DomainError('NOT_FOUND', message);
 export const conflict = (message: string, field?: string) =>
   new DomainError('CONFLICT', message, field);

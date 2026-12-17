@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.3 (Phase 1 in progress) |
+| **Status** | Draft v0.4 (Phase 2 in progress) |
 | **Last updated** | 2026-12-17 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -350,7 +350,7 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 - **Cloudflare Access** protects the whole app with a **Google login**, restricted to the owner's Google account. The Google OAuth client lives in the owner's existing free Google Cloud project (no billing required).
 - The Worker also checks the `Cf-Access-Jwt-Assertion` header on every request, as defence in depth.
 - **Machine clients** (iPhone Shortcut, Mac sweep script, Apps Script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated.
-- Fallbacks, if Access can't be used (payment-method prompt, or login not sticking inside the installed iPhone app): Access's one-time PIN by email, or app-level Google sign-in handled by the Worker. Decided in Phase 2.
+- Fallbacks, if Access can't be used: app-level Google sign-in handled by the Worker (no Zero Trust, so no payment-method prompt); if only the installed iPhone app has login trouble, Access's one-time PIN by email or using the app in a Safari tab. In Phase 2 the owner activated the Zero Trust Free plan, so Access is used.
 
 ### 7.6 Scheduled jobs (Cron Triggers)
 
@@ -363,15 +363,15 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 
 The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run is logged and shown on a "System status" screen.
 
-### 7.7 Free-tier budget (approximate, as last known; re-verified in Phase 2)
+### 7.7 Free-tier budget (re-verified 2026-12-17, Phase 2)
 
 | Service | Free allowance | Expected use |
 |---|---|---|
-| Workers | 100,000 requests / day; ~10 ms CPU per request or cron run | ~100 requests / day; light work only |
-| D1 | 500 MB per database (5 GB total); 5M rows read and 100k rows written / day; Time Travel ~7 days | A few MB |
-| Workers AI | ~10,000 "neurons" / day | A few parses / day |
-| Cloudflare Access | Free up to 50 users (activating Zero Trust may ask for a payment method; the free plan isn't charged) | 1 user + service tokens |
-| R2 (optional) | 10 GB (activation may ask for a payment method) | Only if statements are archived |
+| Workers | 100,000 requests / day (reset 00:00 UTC); 10 ms CPU per request or cron run; 50 subrequests per request. Static-asset requests are free and unlimited (only `/api` requests count) | ~100 requests / day; light work only |
+| D1 | 500 MB per database (5 GB total, 10 databases); 5M rows read and 100k rows written / day; Time Travel 7 days | A few MB |
+| Workers AI | 10,000 "neurons" / day | A few parses / day |
+| Cloudflare Access | Free up to 50 users. Cloudflare's setup docs say activating the Zero Trust Free plan asks for payment details, which aren't charged | 1 user + service tokens |
+| R2 (optional) | 10 GB-month storage, 1M write and 10M read operations / month, free egress (activation may ask for a payment method) | Only if statements are archived |
 | Google OAuth client | Free | Login only |
 | Google Apps Script | Free (personal account quotas) | A few runs / hour |
 | Google Sheets (price feed) | Free | One small published sheet |
@@ -436,7 +436,7 @@ Placed in `data/` (never committed):
 
 | # | Input | Needed by |
 |---|---|---|
-| 1 | Live start date and each account's balance on that date | Phase 2 |
+| 1 | Live start date and each account's balance on that date | Before daily use (after Phase 14) |
 | 2 | Confirmation of the **base currency** (INR assumed) | Phase 3 |
 | 3 | **Cash sheet exported as .xlsx**, all tabs | Phase 5 |
 | 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 |
@@ -450,7 +450,7 @@ Placed in `data/` (never committed):
 |---|---|
 | Free tiers change or shrink | Usage is far below the limits; Drizzle and Hono keep a move to Postgres or Node at about a day of work |
 | Workers free plan CPU limit (~10 ms per run) | Heavy work (PDF parsing, imports, backups) runs in the browser or on the Mac; scheduled jobs fetch small payloads; CPU time is measured with `wrangler tail` |
-| Cloudflare asks for a payment method (Zero Trust, R2) | Free plans aren't charged; R2 is optional; fallbacks are Access one-time PIN or app-level Google sign-in |
+| Cloudflare asks for a payment method (Zero Trust, R2) | Free plans aren't charged; R2 is optional; the no-card fallback is app-level Google sign-in (Access one-time PIN also needs Zero Trust) |
 | Login doesn't stick inside the installed iPhone app | Tested early in Phase 2; fallbacks: longer Access session, Safari tab, app-level Google sign-in |
 | iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, email channel, statements; the month-end tally catches anything left |
 | Banks change SMS or statement formats | Templates are data, not code; "make template" flow; parser self-check and fixture tests |
@@ -483,7 +483,7 @@ Placed in `data/` (never committed):
 | Q8 | Are split or shared expenses needed (e.g. a bill shared with a friend)? | Phase 14 | Open |
 | Q9 | Is capital-gains or tax tracking wanted? | — | Out of scope for now |
 | Q10 | Initial category list | Phase 1 | Resolved 2026-12-17: two-level starter set (see DESIGN.md) |
-| Q11 | Live start date (recommended: the 1st of a month) | Phase 2 | Open |
+| Q11 | Live start date (recommended: the 1st of a month) | Before daily use (after Phase 14) | Deferred 2026-12-17: the owner starts daily use only after all phases are built |
 
 ## 15. Decision log
 
@@ -508,6 +508,7 @@ Placed in `data/` (never committed):
 | 2026-12-17 | **MF NAV primary source: mfapi.in per scheme; AMFI file as fallback** | Small responses fit the free plan's CPU limit; same AMFI data |
 | 2026-12-17 | **Card payments, lending and repayments are stored as transfers**; month-end gaps are recorded as expenses in the system category "Unaccounted" | Fewer special cases; gaps stay visible in reports |
 | 2026-12-17 | **Transactions dated before an account's opening date are rejected**; the balance is opening balance + transactions on or after the opening date | Keeps balances and the month-end tally unambiguous (owner's choice, Phase 1) |
+| 2026-12-17 | **Daily use starts only after all phases are built**, not at the end of Milestone A. Phases are still built, deployed and verified in order, but with test data. Before daily use, the owner picks the live start date (Q11), the production database is cleared of test data (with a backup and the owner's approval), the weekly Mac backup job is installed (built in Phase 2, `scripts/mac/install-backup.sh`), and real accounts are entered | Owner's choice (Phase 2); until then production holds only test data, so there is nothing worth backing up |
 | 2026-12-17 | **Corrected the implied-spend formula**: the FX effect is *added* (a gain lowers implied outflow), with precise definitions added | v0.1 had the sign wrong |
 
 ## 16. Glossary
@@ -541,3 +542,4 @@ Placed in `data/` (never committed):
 | 2026-12-17 | v0.1 | First draft, summarising the initial brainstorm |
 | 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
 | 2026-12-17 | v0.3 | Opening-date rule for account balances (§6.1). Q10 resolved: two-level starter categories. |
+| 2026-12-17 | v0.4 | Daily use deferred until all phases are built; Q11 (live start date) and owner input 1 move to "before daily use". Free-tier figures re-verified (§7.7). Installing the weekly backup job moves to go-live. |
