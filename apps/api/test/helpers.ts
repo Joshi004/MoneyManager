@@ -1,6 +1,7 @@
 import { STARTER_CATEGORIES } from '@mm/core';
 import { env } from 'cloudflare:workers';
-import app from '../src/index';
+import { vi } from 'vitest';
+import { app } from '../src/app';
 
 export const MONTH = '2026-12';
 export const DAY = '2026-12-10';
@@ -54,4 +55,31 @@ export async function createTxn(body: Record<string, unknown>) {
     '/transactions',
     { date: DAY, ...body },
   );
+}
+
+/** Synthetic responses for the exchange-rate sources, keyed by host; others (and omitted ones) answer 503. */
+export interface RateStub {
+  /** jsDelivr (and its pages.dev mirror): the `usd` map for any requested file, or a status. */
+  jsdelivr?: { date: string; usd: Record<string, number> } | number;
+  /** Frankfurter: a response body, or a status. */
+  frankfurter?: Record<string, unknown> | number;
+}
+
+/** Answer outbound fetches with synthetic rates; returns the spy to inspect the URLs called. */
+export function stubRates(stub: RateStub) {
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const isJsDelivr =
+      url.host === 'cdn.jsdelivr.net' || url.host.endsWith('.currency-api.pages.dev');
+    const answer = isJsDelivr
+      ? stub.jsdelivr
+      : url.host === 'api.frankfurter.dev'
+        ? stub.frankfurter
+        : undefined;
+    if (answer === undefined) return new Response('offline in tests', { status: 503 });
+    if (typeof answer === 'number') return new Response('stub', { status: answer });
+    return json(answer);
+  });
 }

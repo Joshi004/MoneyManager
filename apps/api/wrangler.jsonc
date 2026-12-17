@@ -39,5 +39,8 @@
       "migrations_dir": "migrations",
     },
   ],
+  // Cron Triggers (UTC). Each expression maps to jobs in src/jobs/registry.ts (CRON_JOBS).
+  // 01:00 UTC = 06:30 IST: the daily exchange-rate job.
+  "triggers": { "crons": ["0 1 * * *"] },
   "observability": { "enabled": true },
 }

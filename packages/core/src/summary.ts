@@ -98,3 +98,44 @@ export function monthSummary(
     }))
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
+
+export type BaseSummaryTransaction = SummaryTransaction & { baseAmount: number | null };
+
+/**
+ * One month's figures in the base currency (SPEC §6.3), from each transaction's stored base
+ * amount. A row in the base currency with no base amount yet (saved before Phase 3) counts at its
+ * own amount. Other rows without one are left out and counted in `unconvertedCount`.
+ */
+export function baseMonthSummary(
+  transactions: readonly BaseSummaryTransaction[],
+  categories: readonly SummaryCategory[],
+  month: string,
+  baseCurrency: string,
+): { totals: CurrencyTotals; unconvertedCount: number } {
+  let unconvertedCount = 0;
+  const inBase: SummaryTransaction[] = [];
+  for (const t of transactions) {
+    if (!countsTowardBalance(t) || !t.date.startsWith(`${month}-`) || t.type === 'transfer') {
+      continue;
+    }
+    const amount = t.baseAmount ?? (t.currency === baseCurrency ? t.amount : null);
+    if (amount === null) {
+      unconvertedCount++;
+      continue;
+    }
+    inBase.push({ ...t, currency: baseCurrency, amount });
+  }
+  const [totals] = monthSummary(inBase, categories, month);
+  return {
+    totals: totals ?? {
+      currency: baseCurrency,
+      income: 0,
+      spending: 0,
+      expenses: 0,
+      refunds: 0,
+      spendingByCategory: [],
+      incomeByCategory: [],
+    },
+    unconvertedCount,
+  };
+}

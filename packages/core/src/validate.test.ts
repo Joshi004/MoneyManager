@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DomainError } from './errors';
 import {
+  counterAmountFor,
   normalizeTxnDraft,
   validateAccountUpdate,
   validateCategoryCreate,
@@ -203,17 +204,28 @@ describe('validateTransaction', () => {
       ).toBe('Choose two different accounts');
     });
 
-    it('rejects cross-currency transfers until Phase 3', () => {
+    it('needs the amount received for a cross-currency transfer', () => {
       const mashreq = account({ id: 'm', name: 'Mashreq', currency: 'AED' });
-      const e = errorOf(() =>
-        validateTransaction(
-          { ...t, counterAccountId: 'm' },
-          { account: account(), counterAccount: mashreq },
-        ),
-      );
-      expect(e.message).toBe(
-        "Transfers between different currencies (INR → AED) aren't supported yet.",
-      );
+      const ctx = { account: account(), counterAccount: mashreq };
+      const e = errorOf(() => validateTransaction({ ...t, counterAccountId: 'm' }, ctx));
+      expect(e.message).toBe('Enter the amount received in AED');
+      expect(e.field).toBe('counterAmount');
+      expect(() =>
+        validateTransaction({ ...t, counterAccountId: 'm', counterAmount: 0 }, ctx),
+      ).toThrow(DomainError);
+      expect(() =>
+        validateTransaction({ ...t, counterAccountId: 'm', counterAmount: 1000_00 }, ctx),
+      ).not.toThrow();
+    });
+
+    it('stores the received amount: same as sent unless the currencies differ', () => {
+      expect(
+        counterAmountFor({ type: 'transfer', amount: 500, counterAmount: 7 }, 'INR', 'INR'),
+      ).toBe(500);
+      expect(
+        counterAmountFor({ type: 'transfer', amount: 500, counterAmount: 7 }, 'INR', 'AED'),
+      ).toBe(7);
+      expect(counterAmountFor({ type: 'expense', amount: 500 }, 'INR', undefined)).toBeNull();
     });
 
     it('rejects a closed or not-yet-opened destination', () => {
@@ -237,7 +249,55 @@ describe('validateTransaction', () => {
   });
 });
 
+describe('a spend in another currency', () => {
+  const ctx = { account: account(), category: category() };
+
+  it('accepts an original amount and currency', () => {
+    expect(() =>
+      validateTransaction(draft({ originalAmount: 20_00, originalCurrency: 'USD' }), ctx),
+    ).not.toThrow();
+  });
+
+  it('needs both the original amount and its currency', () => {
+    expect(errorOf(() => validateTransaction(draft({ originalAmount: 20_00 }), ctx)).field).toBe(
+      'originalCurrency',
+    );
+    expect(errorOf(() => validateTransaction(draft({ originalCurrency: 'USD' }), ctx)).field).toBe(
+      'originalAmount',
+    );
+  });
+
+  it("rejects the account's own currency as the original", () => {
+    expect(
+      errorOf(() =>
+        validateTransaction(draft({ originalAmount: 20_00, originalCurrency: 'INR' }), ctx),
+      ).field,
+    ).toBe('originalCurrency');
+  });
+});
+
 describe('normalizeTxnDraft', () => {
+  it('drops original amounts on transfers, received amounts otherwise, and stray estimates', () => {
+    const transfer = normalizeTxnDraft(
+      draft({
+        type: 'transfer',
+        originalAmount: 1,
+        originalCurrency: 'USD',
+        amountIsEstimate: true,
+      }),
+    );
+    expect([transfer.originalAmount, transfer.originalCurrency, transfer.amountIsEstimate]).toEqual(
+      [null, null, false],
+    );
+    expect(normalizeTxnDraft(draft({ counterAmount: 5 })).counterAmount).toBeNull();
+    expect(normalizeTxnDraft(draft({ amountIsEstimate: true })).amountIsEstimate).toBe(false);
+    expect(
+      normalizeTxnDraft(
+        draft({ originalAmount: 1, originalCurrency: 'USD', amountIsEstimate: true }),
+      ).amountIsEstimate,
+    ).toBe(true);
+  });
+
   it('clears the category on transfers and the counter account otherwise', () => {
     expect(
       normalizeTxnDraft(draft({ type: 'transfer', counterAccountId: 'c' })).categoryId,

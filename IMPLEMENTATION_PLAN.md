@@ -32,7 +32,7 @@ It has two readers:
 |---|---|---|---|---|---|
 | 1 | Local MVP: accounts and expenses on your Mac | A | L | ✅ | 2026-12-17 (test suites) |
 | 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ✅ | 2026-12-17 |
-| 3 | Multi-currency and automatic exchange rates | B | M | ⬜ | |
+| 3 | Multi-currency and automatic exchange rates | B | M | 🟨 | |
 | 4 | Month-end close and tally | B | M | ⬜ | |
 | 5 | Import history from the cash sheet | B | M | ⬜ | |
 | 6 | Reports and trends | B | M | ⬜ | |
@@ -394,32 +394,32 @@ The app goes online at a private address like `https://money-manager.<your-name>
 
 ## Phase 3: Multi-currency and automatic exchange rates
 
-**Status:** ⬜ · **Milestone:** B · **Size:** M · **Depends on:** Phase 2
+**Status:** 🟨 · **Milestone:** B · **Size:** M · **Depends on:** Phase 2
 
 ### In plain words
 The app fetches exchange rates every morning by itself. Your Mashreq AED balance and any foreign-currency card spends are converted to INR, so totals become one number, with the breakdown by currency one tap away. For a foreign spend you can record both "USD 20" and "₹1,712 actually charged". This phase also adds the first **scheduled job**, and a "System status" screen showing when each job last ran.
 
 ### 🙋 Your actions
-- **Before:** confirm the base currency (**INR** assumed) and list the currencies you use (e.g. INR, AED, USD). (SPEC Q2)
+- **Before:** confirm the base currency (**INR** assumed) and list the currencies you use (e.g. INR, AED, USD). (SPEC Q2) ✅ 2026-12-18: INR; INR, AED, USD
 - **After:** run 🧪. The next day, check that the rate job ran by itself.
 
 ### Scope
-**In:** exchange-rate table and daily job; historical rates on demand; foreign-currency spends; cross-currency transfers; base-currency totals; job log, System status screen and "Run now".
+**In:** current exchange rates (one per currency) and daily job; the rate stored on each transaction; foreign-currency spends; cross-currency transfers; base-currency totals; job log, System status screen and "Run now".
 
 **Out:** month-end FX effect (4) · price jobs (8).
 
 ### 🤖 Agent checklist
-- [ ] 3.1 Schema: `fx_rates` (date, quote currency, rate against USD, stored precisely as a scaled integer or decimal string, documented in DESIGN.md), `job_runs` (job, started_at, finished_at, status, message), and the `base_currency` setting.
-- [ ] 3.2 Rate fetcher (parsing in `packages/core`, fetching in the Worker). Primary: the free currency API on jsDelivr (USD base, includes AED and INR). Fallback: Frankfurter (ECB), with AED derived from USD at the fixed peg of 3.6725. Store only the currencies in use plus the base.
-- [ ] 3.3 Daily Cron Trigger (~01:00 UTC); a job dispatcher keyed by cron expression; every run logged in `job_runs`.
-- [ ] 3.4 Historical rates on demand: when a transaction's date has no rate, fetch and store that date's rate. Add a backfill command `pnpm fx:backfill --from YYYY-MM-DD --to YYYY-MM-DD` (Phase 5 needs it). Check which source covers which date ranges, and document it.
-- [ ] 3.5 One shared `convert(amountMinor, from, to, date)` with explicit rounding (half away from zero), crossing via USD. Tests with known rates.
-- [ ] 3.6 On save, store each transaction's `base_amount` and the `fx_rate` used; recalculate on edit. Add an admin action "Recalculate base amounts".
-- [ ] 3.7 Add/edit form: a "Paid in another currency" toggle for the original amount and currency. The account amount is estimated from the rate and stays editable ("actual charged"), with a flag for estimated vs actual.
-- [ ] 3.8 Cross-currency transfers: enter the amount sent and the amount received; show the implied rate.
-- [ ] 3.9 Home and summaries in the base currency, with a per-currency breakdown. Account balances shown in their own currency plus the base equivalent at today's rate.
-- [ ] 3.10 More → System status: each job's last run, result and message, with a "Run now" button (protected endpoint). Document how to test scheduled jobs locally (`wrangler dev --test-scheduled`).
-- [ ] 3.11 Tests: conversion and rounding, fallback when the primary source fails (mocked), on-demand historical rates, summaries in the base currency.
+- [x] 3.1 Schema: `fx_rates` (**one row per currency**: rate against USD stored precisely as a scaled integer, the rate's date, source; updated in place, no daily history; SPEC v0.5), `job_runs` (job, started_at, finished_at, status, message), and the `base_currency` setting. Transactions store the rate they used (`base_rate`).
+- [x] 3.2 Rate fetcher (parsing in `packages/core`, fetching in the Worker). Primary: the free currency API on jsDelivr (USD base, includes AED and INR). Fallback: Frankfurter (ECB), with AED derived from USD at the fixed peg of 3.6725. Store only the currencies in use plus the base.
+- [x] 3.3 Daily Cron Trigger (~01:00 UTC); a job dispatcher keyed by cron expression; every run logged in `job_runs`.
+- [x] 3.4 Which rate (SPEC v0.5): the latest rate if at most 7 days old, shown on the form and editable; if there is none, fetch the latest once (e.g. a currency used for the first time); otherwise the owner enters the rate. Edits keep the transaction's stored rate unless the owner changes it. *(Replaces "historical rates on demand" and `pnpm fx:backfill`: built first, then removed as over-engineered. Phase 5 fetches month-end rates for history months itself.)*
+- [x] 3.5 One shared `convert(amountMinor, from, to, rates)` with explicit rounding (half away from zero), crossing via USD. Tests with known rates.
+- [x] 3.6 On save, store each transaction's `base_amount` and the rate used; on edit, recompute from the stored (or newly entered) rate. *(No "Recalculate base amounts" action: rates are never re-derived.)*
+- [x] 3.7 Add/edit form: a "Paid in another currency" toggle for the original amount and currency. The account amount is estimated from the rate and stays editable ("actual charged"), with a flag for estimated vs actual.
+- [x] 3.8 Cross-currency transfers: enter the amount sent and the amount received; show the implied rate.
+- [x] 3.9 Home and summaries in the base currency, with a per-currency breakdown. Account balances shown in their own currency plus the base equivalent at today's rate.
+- [x] 3.10 More → System status: each job's last run, result and message, with a "Run now" button (protected endpoint). Document how to test scheduled jobs locally (`wrangler dev --test-scheduled`).
+- [x] 3.11 Tests: conversion and rounding, fallback when the primary source fails (mocked), the latest/stale/owner-entered rate rule, rates kept on edit, summaries in the base currency.
 - [ ] 3.12 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
@@ -430,12 +430,23 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 5. The next day, System status shows the job ran again by itself.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-18 locally (3.1–3.11). Production (3.12) waits for the owner's approval.
 - What was built (key files):
-- New dependencies:
+  - Core: `packages/core/src/fx.ts` (scaled rates, `convert`, `applyRate`, `impliedRate`, `isRateFresh`, `foreignSide`, `baseAmounts`, jsDelivr/Frankfurter parsers, AED peg); `summary.ts` `baseMonthSummary`; `validate.ts` (cross-currency transfers, original amounts); `schemas.ts` (`baseRate`, FX and jobs types).
+  - API: migration `0001_phase3_fx.sql` (`fx_rates` one row per currency, `job_runs`, `transactions.base_rate`/`counter_base_amount`/`amount_is_estimate`); `src/lib/fx-sources.ts` (latest rates, fallback chain, fixture); `src/lib/fx.ts` (current rates, the rate rule `resolveBase`, `baseBalance`); `src/jobs/` (registry, `fx-rates` job, run log); `src/routes/fx.ts`, `jobs.ts`; base amounts in `transactions.ts`, `summary.ts`, `accounts.ts`; Worker entry split into `src/index.ts` (fetch + scheduled) and `src/app.ts`; Cron Trigger `0 1 * * *` in `wrangler.jsonc`.
+  - Web: transaction form (Paid in another currency with estimate/actual, Received for cross-currency transfers, the rate line with Change rate and the required rate input), transaction row secondary line, Home totals in INR with By currency, "≈ ₹" balances, More → System status (`routes/system-status.tsx`), hooks `data/fx.ts`, `data/jobs.ts`.
+  - Tests: core `fx.test.ts` (+ summary, validate), API `test/fx.test.ts`, E2E `e2e/06-multi-currency.spec.ts` (+ 01, 02, 04 updated). Totals: 120 core + 21 web + 60 API unit/API tests, 36 E2E.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - The rate design changed during the phase at the owner's request (SPEC v0.5): no daily rate history; one current rate per currency, updated in place; each transaction stores the rate it was valued at; the owner enters the rate when none is at most 7 days old. A daily history, historical lookups on demand, `pnpm fx:backfill` and "Recalculate base amounts" were built first and removed. Migration `0001` was regenerated before reaching production; local databases that had the first version need `pnpm db:reset:local`.
+  - Month-end rates for the Phase 4 tally are stored with each month's close (added to 4.1); Phase 5 fetches them per imported month (added to 5.6).
+  - The local cron URL is `/cdn-cgi/handler/scheduled` (the `/__scheduled` path is answered by the static-assets SPA fallback).
+  - `transactions.fx_rate` (REAL, from `0000`) is unused; `base_rate` (integer) replaces it.
 - Known issues / follow-ups:
-- Notes for the next phase:
+  - Foreign transactions saved before Phase 3 have no base amount until opened and saved (Home shows the count). Production holds only test data.
+  - A transfer between two foreign currencies (e.g. AED → USD) values its second side at the current rate on each save; rare, revisit if it happens.
+  - The web bundle's existing ~620 kB chunk warning is unchanged.
+- Notes for the next phase: Phase 4's FX effect = balances revalued at month-end rates − flows at their stored `base_rate`, plus the conversion difference of transfers (`counter_base_amount − base_amount`). Store the month-end rate per foreign currency with the close.
 - Owner verified on:
 
 ---
@@ -461,7 +472,7 @@ This is the heart of the app. Once a month, the **Close Month** wizard:
 **Out:** balances filled from statements (11) · history months (5) · investment market values (8).
 
 ### 🤖 Agent checklist
-- [ ] 4.1 Schema: `month_close` (month `YYYY-MM`, status open/locked, kind full/snapshot_only, totals, legacy metrics, notes, locked_at, unlock reasons) and `account_snapshots` (month, account, actual closing balance, source manual/statement/import).
+- [ ] 4.1 Schema: `month_close` (month `YYYY-MM`, status open/locked, kind full/snapshot_only, totals, legacy metrics, notes, locked_at, unlock reasons), `account_snapshots` (month, account, actual closing balance, source manual/statement/import), and the **month-end rate per foreign currency** stored with the close (prefilled from the latest rate, or fetched for the month's last day, and editable; SPEC v0.5: there is no daily rate history).
 - [ ] 4.2 `packages/core/tally`: pure functions implementing **SPEC §6.4 exactly**, including its "Precise definitions" (opening balance rule, expected closing, per-account unaccounted, FX revaluation, conversion differences, FX effect, Total Cash, implied outflow, implied spend, counted expense, unaccounted spend) and the legacy metrics table.
 - [ ] 4.3 Tests: golden cases, including the old sheet's July 2020 row (443,106 + 90,800 − 514,948 = **18,958** Total Reduction; Deficit **−8,958**); credit cards; lending; FX gain and loss; a cross-currency transfer; and the identity "Σ per-account unaccounted (base) = overall unaccounted spend".
 - [ ] 4.4 API: `GET /api/months` (list with status and headline numbers), `GET /api/months/:month` (a live draft tally for an open month, stored figures for a locked one), `PUT /api/months/:month/snapshots`, `POST /api/months/:month/lock`, `POST /api/months/:month/unlock` (requires a reason, which is stored).
@@ -519,7 +530,7 @@ Your monthly cash sheet since June 2020 comes into the app: every month's accoun
 - [ ] 5.3 Schema additions: legacy fields on `month_close` (fixed income, other income, invested, extracted, counted expense, passive income, comments) and an `import_batches` table.
 - [ ] 5.4 `pnpm import:cash-sheet <file> [--dry-run] [--remote]`: parse → validate → generate SQL → apply with `wrangler d1 execute` (no Worker CPU used). It's re-runnable: it replaces the previous batch instead of duplicating it. It stops at the month before the live start date. `--remote` requires an explicit confirmation.
 - [ ] 5.5 Verification report: for every month, the app's computed legacy metrics against the sheet's values (tolerance ±₹1), plus a check that the last imported month's balances equal the live opening balances. Non-zero exit on any mismatch.
-- [ ] 5.6 If any column is in a foreign currency, backfill historical rates (`pnpm fx:backfill`) and store both the original and the base amounts.
+- [ ] 5.6 If any column is in a foreign currency, fetch the month-end rate of each imported month once (Frankfurter range request; AED via the USD peg), store it with that month's close, and store both the original and the base amounts.
 - [ ] 5.7 UI: the months list shows imported months with an "Imported" badge; their summary page shows the sheet's figures and comments; account balance history includes the snapshots.
 - [ ] 5.8 Tests using a small **synthetic** sheet fixture (committed); never the real file.
 - [ ] 5.9 Run locally → the owner checks → 🙋 production import with approval, after `pnpm db:backup`. DESIGN.md, Definition of Done, completion record.

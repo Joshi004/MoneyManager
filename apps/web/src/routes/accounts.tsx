@@ -27,6 +27,7 @@ import {
   ApiError,
   useAccounts,
   useCreateAccount,
+  useSettings,
   useSetAccountClosed,
   useUpdateAccount,
   type AccountWithBalance,
@@ -41,6 +42,7 @@ import { cn } from '@/lib/utils';
 export function AccountsPage() {
   const accounts = useAccounts();
   const money = useMoney();
+  const base = useSettings().data?.baseCurrency ?? 'INR';
   const [params, update] = useUrlParams();
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   const creating = params.get('new') === '1';
@@ -66,10 +68,15 @@ export function AccountsPage() {
           {a.status === 'closed' && a.closedOn ? ` · closed ${shortDate(a.closedOn)}` : ''}
         </span>
       </span>
-      <span
-        className={cn('shrink-0 font-medium tabular-nums', a.balance < 0 && 'text-destructive')}
-      >
-        {money(a.balance, a.currency)}
+      <span className="shrink-0 text-right tabular-nums">
+        <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
+          {money(a.balance, a.currency)}
+        </span>
+        {a.currency !== base && a.baseBalance != null ? (
+          <span className="block text-xs text-muted-foreground">
+            ≈ {money(a.baseBalance, base)}
+          </span>
+        ) : null}
       </span>
     </button>
   );

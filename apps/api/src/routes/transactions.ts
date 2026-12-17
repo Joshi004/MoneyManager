@@ -2,6 +2,8 @@ import {
   TransactionCreateSchema,
   TransactionQuerySchema,
   TransactionUpdateSchema,
+  counterAmountFor,
+  foreignSide,
   newId,
   normalizeTxnDraft,
   notFound,
@@ -14,6 +16,8 @@ import { Hono } from 'hono';
 import { accounts, categories, transactions, type TransactionRow } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
+import { resolveBase } from '../lib/fx';
+import { readSettings } from '../lib/settings';
 import { validate } from '../lib/validator';
 
 export const transactionsRoute = new Hono<AppEnv>();
@@ -39,7 +43,51 @@ async function checkRules(db: Db, draft: TxnDraft, previous?: TransactionRow) {
   ]);
   validateTransaction(draft, { account, counterAccount, category, previous });
   // validateTransaction throws when the account is missing.
-  return account!;
+  return { account: account!, counterAccount };
+}
+
+/**
+ * The derived amounts stored with a transaction: the account's currency, the received amount
+ * for transfers, the rate for its foreign side and the base amounts (SPEC §6.3, v0.5).
+ * `previous` is the row being edited: its stored rate is kept while its foreign currency is the
+ * same and no new rate is given.
+ */
+async function derivedAmounts(
+  db: Db,
+  env: AppEnv['Bindings'],
+  draft: TxnDraft,
+  rules: Awaited<ReturnType<typeof checkRules>>,
+  givenRate: number | null | undefined,
+  previous?: TransactionRow,
+) {
+  const { account, counterAccount } = rules;
+  const counterAmount = counterAmountFor(draft, account.currency, counterAccount?.currency);
+  const { baseCurrency } = await readSettings(db);
+  let stored: number | null = null;
+  if (previous?.baseRate != null) {
+    const previousCounter = previous.counterAccountId
+      ? (await db.query.accounts.findFirst({ where: eq(accounts.id, previous.counterAccountId) }))
+          ?.currency
+      : null;
+    const sameForeign =
+      foreignSide(previous.currency, previousCounter, baseCurrency) ===
+      foreignSide(account.currency, counterAccount?.currency, baseCurrency);
+    if (sameForeign) stored = previous.baseRate;
+  }
+  const base = await resolveBase(
+    db,
+    env,
+    baseCurrency,
+    {
+      currency: account.currency,
+      amount: draft.amount,
+      counterCurrency: draft.type === 'transfer' ? counterAccount?.currency : null,
+      counterAmount,
+    },
+    // `null` from the client means "no rate given": use the stored or the current one.
+    { given: givenRate ?? null, stored },
+  );
+  return { currency: account.currency, counterAmount, ...base };
 }
 
 /** Escape LIKE wildcards so a search for "50%" means the literal text. */
@@ -94,17 +142,26 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
   const draft = normalizeTxnDraft({
     ...input,
     counterAccountId: input.counterAccountId ?? null,
+    counterAmount: input.counterAmount ?? null,
     categoryId: input.categoryId ?? null,
+    originalAmount: input.originalAmount ?? null,
+    originalCurrency: input.originalCurrency ?? null,
   });
-  const account = await checkRules(db, draft);
+  const derived = await derivedAmounts(
+    db,
+    c.env,
+    draft,
+    await checkRules(db, draft),
+    input.baseRate,
+  );
   const now = nowIso();
   const [row] = await db
     .insert(transactions)
     .values({
       ...draft,
+      ...derived,
+      amountIsEstimate: draft.amountIsEstimate ?? false,
       id: input.id ?? newId(),
-      currency: account.currency,
-      counterAmount: draft.type === 'transfer' ? draft.amount : null,
       isAdjustment: false,
       createdAt: now,
       updatedAt: now,
@@ -125,7 +182,14 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
     if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
   }
   const draft = normalizeTxnDraft(merged);
-  const account = await checkRules(db, draft, existing);
+  const derived = await derivedAmounts(
+    db,
+    c.env,
+    draft,
+    await checkRules(db, draft, existing),
+    input.baseRate,
+    existing,
+  );
 
   const [row] = await db
     .update(transactions)
@@ -137,8 +201,10 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
       counterAccountId: draft.counterAccountId,
       categoryId: draft.categoryId,
       amount: draft.amount,
-      currency: account.currency,
-      counterAmount: draft.type === 'transfer' ? draft.amount : null,
+      ...derived,
+      originalAmount: draft.originalAmount,
+      originalCurrency: draft.originalCurrency,
+      amountIsEstimate: draft.amountIsEstimate,
       merchant: draft.merchant,
       note: draft.note,
       refNo: draft.refNo,

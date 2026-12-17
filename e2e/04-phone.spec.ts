@@ -1,6 +1,6 @@
 /** The same app at iPhone size: navigation by the bottom tab bar, add flow, account sheet. */
 import { expect, test } from '@playwright/test';
-import { expectToast, inrSpending, totals } from './helpers';
+import { expectToast, inrSpending, currencyTotals } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -33,7 +33,7 @@ test('add an expense from the tab bar on a phone', async ({ page }) => {
   await save.click();
   await expectToast(page, 'Added');
   await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
-  await expect(totals(page, 'INR')).toContainText(
+  await expect(await currencyTotals(page, 'INR')).toContainText(
     `Spending₹${(before + 100).toLocaleString('en-US')}`,
   );
 });

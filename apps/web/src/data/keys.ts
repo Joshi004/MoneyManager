@@ -8,4 +8,6 @@ export const keys = {
   summary: (month: string) => ['summary', month] as const,
   transactions: (filters: TransactionQuery) => ['transactions', 'list', filters] as const,
   transaction: (id: string) => ['transactions', 'one', id] as const,
+  fxRate: (from: string, to: string) => ['fx', from, to] as const,
+  jobs: ['jobs'] as const,
 };

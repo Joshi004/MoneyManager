@@ -123,10 +123,21 @@ export const TransactionSchema = z.object({
   note: z.string().nullable(),
   refNo: z.string().nullable(),
   location: z.string().nullable(),
-  // Multi-currency fields (SPEC §6.3): nullable until Phase 3.
+  // Multi-currency (SPEC §6.3). Original: what the merchant charged, if not in the account's
+  // currency. Base: the amount in the base currency (null until a rate is found).
   originalAmount: MinorSchema.nullable(),
   originalCurrency: z.string().nullable(),
+  /** True while the account amount is only estimated from the original amount and a rate. */
+  amountIsEstimate: z.boolean(),
   baseAmount: MinorSchema.nullable(),
+  /** Transfers: the received side in the base currency. */
+  counterBaseAmount: MinorSchema.nullable(),
+  /**
+   * The rate this transaction used for its foreign side ("1 foreign = x base", scaled by 10¹⁰;
+   * see fx.ts foreignSide). Null when everything is in the base currency.
+   */
+  baseRate: z.int().nullable(),
+  /** Unused since Phase 3 (superseded by `baseRate`); always null. */
   fxRate: z.number().nullable(),
   isAdjustment: z.boolean(),
   ...timestamps,
@@ -194,6 +205,17 @@ export const TransactionCreateSchema = z.object({
   accountId: IdSchema,
   counterAccountId: IdSchema.nullish(),
   amount: PositiveMinorSchema,
+  /** Transfers between different currencies: the amount received, in the destination's currency. */
+  counterAmount: PositiveMinorSchema.nullish(),
+  /** A spend in another currency: what the merchant charged, and in which currency. */
+  originalAmount: PositiveMinorSchema.nullish(),
+  originalCurrency: CurrencySchema.nullish(),
+  amountIsEstimate: z.boolean().optional(),
+  /**
+   * The rate for the foreign side, "1 foreign = x base", scaled by 10¹⁰. Optional: the server
+   * keeps a stored rate on edit, or uses the current rate if it's at most 7 days old.
+   */
+  baseRate: z.int().positive({ message: 'Enter a rate above zero' }).nullish(),
   categoryId: IdSchema.nullish(),
   merchant: optionalText(100),
   note: optionalText(500),
@@ -220,6 +242,11 @@ export const TransactionQuerySchema = z.object({
 export type TransactionQuery = z.infer<typeof TransactionQuerySchema>;
 
 export const SummaryQuerySchema = z.object({ month: MonthSchema });
+
+export const FxRateQuerySchema = z.object({
+  from: CurrencySchema,
+  to: CurrencySchema,
+});
 
 export const SettingsUpdateSchema = z
   .object({
@@ -253,10 +280,64 @@ export interface AccountBalance {
   accountId: string;
   currency: string;
   balance: number;
+  /** The balance in the base currency at the latest stored rate; null when there's no rate. */
+  baseBalance: number | null;
+  /** The date of the rate used for `baseBalance` (null for base-currency accounts). */
+  rateDate: string | null;
 }
 
 export interface MonthSummaryResponse {
   month: string;
+  baseCurrency: string;
+  /** The month in the base currency. */
+  base: CurrencyTotals;
+  /** Counted transactions left out of `base` because they have no base amount (foreign ones saved before Phase 3). */
+  unconvertedCount: number;
+  /** The same month per original account currency (the breakdown). */
   totals: CurrencyTotals[];
   balances: AccountBalance[];
+}
+
+// ---------- Exchange rates and jobs ----------
+
+export interface FxRateResponse {
+  from: string;
+  to: string;
+  /** The publication date of the older of the two current rates used (null for USD → USD). */
+  rateDate: string | null;
+  /** At most 7 days old: used automatically. Otherwise the owner should check or enter a rate. */
+  fresh: boolean;
+  /** "1 from = rate to", scaled by 10¹⁰ (see fx.ts). */
+  rateScaled: number;
+  /** The same rate as a decimal string, for display. */
+  rate: string;
+}
+
+export const JOB_NAMES = ['fx-rates'] as const;
+export type JobName = (typeof JOB_NAMES)[number];
+export const JobNameSchema = z.enum(JOB_NAMES);
+
+export type JobStatus = 'running' | 'success' | 'failed';
+
+export interface JobRun {
+  id: string;
+  job: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: JobStatus;
+  message: string | null;
+}
+
+export interface JobInfo {
+  name: JobName;
+  label: string;
+  /** When it runs, in words. */
+  schedule: string;
+  lastRun: JobRun | null;
+  lastSuccessAt: string | null;
+}
+
+export interface JobsResponse {
+  jobs: JobInfo[];
+  recent: JobRun[];
 }

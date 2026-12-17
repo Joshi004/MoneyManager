@@ -22,6 +22,12 @@ export interface TxnDraft {
   counterAccountId: string | null;
   categoryId: string | null;
   amount: number;
+  /** Transfers: the amount received (required when the two accounts' currencies differ). */
+  counterAmount?: number | null;
+  /** A spend in another currency: the amount the merchant charged and its currency. */
+  originalAmount?: number | null;
+  originalCurrency?: string | null;
+  amountIsEstimate?: boolean;
 }
 
 export interface TxnRuleContext {
@@ -46,13 +52,31 @@ export function categoryKindsFor(type: TxnType): CategoryKind[] {
 }
 
 /**
- * Normalise a draft so stored rows are consistent: transfers have no category;
- * other types have no counter account.
+ * Normalise a draft so stored rows are consistent: transfers have no category and no original
+ * amount; other types have no counter account. Only an amount with an original can be estimated.
  */
 export function normalizeTxnDraft<T extends TxnDraft>(draft: T): T {
-  return draft.type === 'transfer'
-    ? { ...draft, categoryId: null }
-    : { ...draft, counterAccountId: null };
+  const next =
+    draft.type === 'transfer'
+      ? { ...draft, categoryId: null, originalAmount: null, originalCurrency: null }
+      : { ...draft, counterAccountId: null, counterAmount: null };
+  const hasOriginal = next.originalAmount != null && next.originalCurrency != null;
+  return { ...next, amountIsEstimate: hasOriginal ? Boolean(next.amountIsEstimate) : false };
+}
+
+/**
+ * The received amount to store for a transfer: the same as the amount sent when both accounts
+ * share a currency, otherwise the amount entered. Null for other types.
+ */
+export function counterAmountFor(
+  draft: Pick<TxnDraft, 'type' | 'amount' | 'counterAmount'>,
+  currency: string,
+  counterCurrency: string | undefined,
+): number | null {
+  if (draft.type !== 'transfer') return null;
+  return counterCurrency === undefined || counterCurrency === currency
+    ? draft.amount
+    : (draft.counterAmount ?? null);
 }
 
 function checkAccount(
@@ -97,12 +121,30 @@ export function validateTransaction(draft: TxnDraft, ctx: TxnRuleContext): void 
       previous?.type === 'transfer' ? previous.counterAccountId : undefined,
     );
     if (counter.currency !== account.currency) {
-      throw validationError(
-        `Transfers between different currencies (${account.currency} → ${counter.currency}) aren't supported yet.`,
-        'counterAccountId',
-      );
+      const received = draft.counterAmount;
+      if (received == null || !Number.isSafeInteger(received) || received <= 0) {
+        throw validationError(`Enter the amount received in ${counter.currency}`, 'counterAmount');
+      }
     }
     return;
+  }
+
+  const hasAmount = draft.originalAmount != null;
+  const hasCurrency = draft.originalCurrency != null;
+  if (hasAmount !== hasCurrency) {
+    throw validationError(
+      hasAmount ? 'Choose the currency paid in' : 'Enter the amount paid',
+      hasAmount ? 'originalCurrency' : 'originalAmount',
+    );
+  }
+  if (hasAmount && (!Number.isSafeInteger(draft.originalAmount) || draft.originalAmount! <= 0)) {
+    throw validationError('Amount must be more than zero', 'originalAmount');
+  }
+  if (hasCurrency && draft.originalCurrency === account.currency) {
+    throw validationError(
+      `${account.name} is already in ${account.currency}; no other currency to record`,
+      'originalCurrency',
+    );
   }
 
   if (!draft.categoryId) throw validationError('Choose a category', 'categoryId');

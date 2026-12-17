@@ -2,7 +2,15 @@
  * The owner's verification steps (IMPLEMENTATION_PLAN Phase 1, 🧪 steps 2–9), driven through the UI.
  */
 import { expect, test } from '@playwright/test';
-import { accountRow, addAccount, addTxn, expectBalance, expectToast, totals } from './helpers';
+import {
+  accountRow,
+  addAccount,
+  addTxn,
+  expectBalance,
+  expectToast,
+  baseTotals,
+  currencyTotals,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -28,14 +36,14 @@ test('step 3: a ₹450 Food expense on the card', async ({ page }) => {
   await addTxn(page, { type: 'Expense', amount: '450', category: 'Food', account: 'HDFC Card' });
   await expectBalance(page, 'HDFC Card', '-₹5,450');
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
 
 test('step 4: ₹90,800 salary into HDFC', async ({ page }) => {
   await addTxn(page, { type: 'Income', amount: '90,800', category: 'Salary', account: 'HDFC' });
   await expectBalance(page, 'HDFC', '₹190,800');
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Income₹90,800');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Income₹90,800');
 });
 
 test('step 5: Pay card bill does not count as spending again', async ({ page }) => {
@@ -55,7 +63,7 @@ test('step 5: Pay card bill does not count as spending again', async ({ page }) 
   await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
   await expect(accountRow(page, 'HDFC')).toContainText('₹185,350');
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
 
 test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ page }) => {
@@ -68,10 +76,12 @@ test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ p
   await expectBalance(page, 'Lent', '₹1,000');
   await expectBalance(page, 'HDFC', '₹184,350');
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
 
-test('step 7: an AED expense is totalled separately', async ({ page }) => {
+test('step 7: an AED expense counts in the INR totals and in its own currency', async ({
+  page,
+}) => {
   await addTxn(page, {
     type: 'Expense',
     amount: '50',
@@ -80,10 +90,13 @@ test('step 7: an AED expense is totalled separately', async ({ page }) => {
     merchant: 'Carrefour',
   });
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹450');
-  await expect(totals(page, 'AED')).toContainText(/Spending\s*AED\s?50/);
+  // E2E rates (FX_SOURCE=fixture): 1 USD = ₹85.5 = AED 3.6725, so AED 50 = ₹1,164.06.
+  await expect(baseTotals(page)).toContainText('Spending₹1,614.06');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
+  await expect(await currencyTotals(page, 'AED')).toContainText(/Spending\s*AED\s?50/);
   await expectBalance(page, 'Mashreq', 'AED');
   await expect(accountRow(page, 'Mashreq')).toContainText(/1,950/);
+  await expect(accountRow(page, 'Mashreq')).toContainText('≈ ₹45,398.23');
 });
 
 test('step 8: closing Mashreq hides it from Add but keeps its history; reopening brings it back', async ({

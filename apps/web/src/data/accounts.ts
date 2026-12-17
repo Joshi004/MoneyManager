@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from './api';
 import { keys } from './keys';
 
-export type AccountWithBalance = Account & { balance: number };
+export type AccountWithBalance = Account & {
+  balance: number;
+  /** The balance in the base currency at the latest stored rate; null when there's no rate. */
+  baseBalance?: number | null;
+  /** The date of that rate (null for base-currency accounts). */
+  rateDate?: string | null;
+};
 
 export function useAccounts() {
   return useQuery({

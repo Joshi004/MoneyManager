@@ -9,7 +9,7 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 | [DESIGN.md](DESIGN.md) | How it's built: tables, endpoints, screens, calculations |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents working on the code |
 
-**Current state:** Phase 2. The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
+**Current state:** Phase 3. The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
 ## Prerequisites
 
@@ -62,7 +62,16 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm logs` | Live logs from the deployed Worker |
 | `pnpm wrangler <command>` | Run Wrangler for the Worker, e.g. `pnpm wrangler login`, `pnpm wrangler secret list` |
 
-Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13.
+Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13. Exchange rates and scheduled jobs: DESIGN.md §14.
+
+### Scheduled jobs
+
+The exchange-rate job runs every day at 01:00 UTC (06:30 IST) in production. More → System status shows its last run and has **Run now**. To trigger the schedule locally:
+
+```sh
+cd apps/api && pnpm exec wrangler dev --test-scheduled      # in one terminal
+curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=0+1+*+*+*"   # in another
+```
 
 ### Weekly backup (install at go-live)
 
@@ -87,7 +96,7 @@ To change the database schema: edit `apps/api/src/db/schema.ts`, run `pnpm --fil
 ```
 apps/api        Hono API on Cloudflare Workers + D1 database; also serves the web app in production
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
-packages/core   Shared types, validation, money maths, balances, summaries (pure, tested)
+packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries (pure, tested)
 scripts/mac/    Weekly backup job (launchd)
 docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)
@@ -102,3 +111,6 @@ data/           Your private files: never committed (see data/README.md)
 - **Wrangler says "Not logged in"** or the token expired: run `pnpm wrangler login`.
 - **Blank page after a deploy** (desktop): hard-reload with Cmd+Shift+R. On the iPhone, close and reopen the app.
 - **Start over with an empty database**: `pnpm db:reset:local`.
+- **The form asks for a rate** ("1 AED in INR"): the stored rate is over 7 days old and no rate source answered. Enter the rate from your bank or app; or open More → System status → Run now and check the job's message.
+- **"N transactions in another currency were saved before exchange rates existed"** on Home: open each one and save it; it's valued at the current rate.
+- **Errors about `fx_rates` or `base_rate` locally after pulling**: run `pnpm db:migrate:local`. If migration `0001` was applied in an earlier form, run `pnpm db:reset:local` (it empties the local database).

@@ -14,6 +14,8 @@ import { Hono } from 'hono';
 import { accounts, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
+import { baseBalance, loadRates } from '../lib/fx';
+import { readSettings } from '../lib/settings';
 import { loadBalanceTransactions } from '../lib/queries';
 import { validate } from '../lib/validator';
 
@@ -27,16 +29,29 @@ async function findAccount(db: Db, id: string) {
   return row;
 }
 
-/** All accounts (active and closed) with their current balance. */
+/**
+ * All accounts (active and closed) with their current balance, and its base-currency equivalent
+ * at the latest stored rates (`baseBalance`, null without a rate; `rateDate`).
+ */
 accountsRoute.get('/', async (c) => {
   const db = getDb(c.env.DB);
-  const rows = await db
-    .select()
-    .from(accounts)
-    .where(isNull(accounts.deletedAt))
-    .orderBy(accounts.status, accounts.name);
-  const balances = balancesFor(rows, await loadBalanceTransactions(db));
-  return c.json(rows.map((a) => ({ ...a, balance: balances.get(a.id) ?? a.openingBalance })));
+  const [rows, balanceTxns, latest, settings] = await Promise.all([
+    db
+      .select()
+      .from(accounts)
+      .where(isNull(accounts.deletedAt))
+      .orderBy(accounts.status, accounts.name),
+    loadBalanceTransactions(db),
+    loadRates(db),
+    readSettings(db),
+  ]);
+  const balances = balancesFor(rows, balanceTxns);
+  return c.json(
+    rows.map((a) => {
+      const balance = balances.get(a.id) ?? a.openingBalance;
+      return { ...a, balance, ...baseBalance(balance, a.currency, settings.baseCurrency, latest) };
+    }),
+  );
 });
 
 accountsRoute.post('/', validate('json', AccountCreateSchema), async (c) => {

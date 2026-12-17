@@ -1,6 +1,11 @@
 import {
+  applyRate,
   categoryKindsFor,
+  decimalToScaled,
+  foreignSide,
+  impliedRate,
   parseAmount,
+  scaledToDecimal,
   toDecimalString,
   todayLocal,
   TXN_TYPES,
@@ -17,6 +22,7 @@ import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/st
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
+import { Badge } from '@/components/ui/misc';
 import {
   ApiError,
   getLastAccountId,
@@ -25,13 +31,15 @@ import {
   useCategories,
   useCreateTransaction,
   useDeleteTransaction,
+  useFxRate,
+  useSettings,
   useTransaction,
   useTransactions,
   useUpdateTransaction,
   type AccountWithBalance,
 } from '@/data';
 import { categoriesForPicker } from '@/lib/categories';
-import { ACCOUNT_TYPE_LABEL, TXN_TYPE_LABEL } from '@/lib/labels';
+import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES, TXN_TYPE_LABEL } from '@/lib/labels';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -99,10 +107,29 @@ interface FormState {
   accountId: string;
   counterAccountId: string;
   amount: string;
+  /** Cross-currency transfers: the amount received, in the destination's currency. */
+  counterAmount: string;
   categoryId: string | null;
   date: string;
   merchant: string;
   note: string;
+  /** "Paid in another currency" (expenses, income, refunds). */
+  paidOther: boolean;
+  originalCurrency: string;
+  originalAmount: string;
+  /**
+   * `estimate`: the account amount follows the original amount × the day's rate.
+   * `actual`: the owner entered what was actually charged.
+   */
+  amountMode: 'estimate' | 'actual';
+  /**
+   * The rate the owner entered to value the foreign side in the base currency ("1 AED = x INR"),
+   * for the currency in `baseRateFor`. Empty: the transaction's own rate, else the current one.
+   */
+  baseRate: string;
+  baseRateFor: string;
+  /** The rate input is open (the owner chose "Change"). */
+  editRate: boolean;
 }
 
 type Errors = Partial<Record<keyof FormState, string>>;
@@ -129,7 +156,9 @@ function TransactionForm({
   const [errors, setErrors] = useState<Errors>({});
 
   const active = accounts.filter((a) => a.status === 'active');
-  const [form, setForm] = useState<FormState>(() => initialState(existing, active, params));
+  const [form, setForm] = useState<FormState>(() =>
+    initialState(existing, active, params, accounts),
+  );
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
@@ -141,10 +170,67 @@ function TransactionForm({
   const fromOptions = pickable(existing?.accountId);
   const from = accounts.find((a) => a.id === form.accountId);
   const toOptions = pickable(existing?.counterAccountId ?? undefined).filter(
-    (a) => a.id !== form.accountId && (!from || a.currency === from.currency),
+    (a) => a.id !== form.accountId,
   );
   const currency = from?.currency ?? 'INR';
   const isTransfer = form.type === 'transfer';
+  const to = isTransfer ? accounts.find((a) => a.id === form.counterAccountId) : undefined;
+  const crossCurrency = Boolean(to && to.currency !== currency);
+  const paidOther = !isTransfer && form.paidOther && form.originalCurrency !== currency;
+
+  // A foreign spend: estimate the account amount from the original amount and the current rate.
+  const fxRate = useFxRate(form.originalCurrency, currency, paidOther);
+  const originalParsed = paidOther ? parseAmount(form.originalAmount, form.originalCurrency) : null;
+  const estimate =
+    originalParsed?.ok && fxRate.data
+      ? toDecimalString(
+          applyRate(originalParsed.minor, form.originalCurrency, currency, fxRate.data.rateScaled),
+          currency,
+        )
+      : undefined;
+  const estimating = paidOther && form.amountMode === 'estimate';
+  const amountValue = estimating ? (estimate ?? form.amount) : form.amount;
+
+  // A cross-currency transfer: the rate obtained, from the amounts sent and received.
+  const sentParsed = parseAmount(amountValue, currency);
+  const receivedParsed = crossCurrency && to ? parseAmount(form.counterAmount, to.currency) : null;
+  const obtained =
+    sentParsed.ok && receivedParsed?.ok && to
+      ? impliedRate(sentParsed.minor, currency, receivedParsed.minor, to.currency)
+      : undefined;
+
+  // The rate that values the foreign side in the base currency (SPEC §6.3): the one entered here,
+  // else the transaction's own (when editing, same foreign currency), else the current rate if
+  // it's at most 7 days old. Without any of these the owner enters it.
+  const { data: settings } = useSettings();
+  const base = settings?.baseCurrency ?? 'INR';
+  const rateCurrency = foreignSide(currency, isTransfer ? (to?.currency ?? null) : null, base);
+  const current = useFxRate(rateCurrency, base, rateCurrency !== null);
+  const existingCounterCurrency =
+    accounts.find((a) => a.id === existing?.counterAccountId)?.currency ?? null;
+  const storedRate =
+    existing?.baseRate != null &&
+    foreignSide(existing.currency, existingCounterCurrency, base) === rateCurrency
+      ? existing.baseRate
+      : null;
+  const freshRate = current.data?.fresh ? current.data : undefined;
+  const rateNeeded =
+    rateCurrency !== null && storedRate === null && !freshRate && !current.isLoading;
+  const rateOpen =
+    rateCurrency !== null &&
+    (rateNeeded ||
+      Boolean(errors.baseRate) ||
+      (form.editRate && form.baseRateFor === rateCurrency));
+  const typedRate =
+    rateOpen && form.baseRateFor === rateCurrency && form.baseRate.trim() !== ''
+      ? parseRate(form.baseRate)
+      : null;
+  const shownRate = storedRate ?? freshRate?.rateScaled ?? null;
+
+  function changeRate(value: string) {
+    setForm((f) => ({ ...f, baseRate: value, baseRateFor: rateCurrency ?? '', editRate: true }));
+    setErrors((e) => ({ ...e, baseRate: undefined }));
+  }
 
   function changeType(type: TxnType) {
     setErrors({});
@@ -152,10 +238,7 @@ function TransactionForm({
       const next = { ...f, type };
       if (type === 'transfer') {
         const fromAcc = accounts.find((a) => a.id === f.accountId);
-        if (!f.counterAccountId) {
-          next.counterAccountId =
-            active.find((a) => a.id !== f.accountId && a.currency === fromAcc?.currency)?.id ?? '';
-        }
+        if (!f.counterAccountId) next.counterAccountId = defaultCounter(f.accountId, fromAcc);
       } else {
         const cat = categories.find((c) => c.id === f.categoryId);
         if (cat && !categoryKindsFor(type).includes(cat.kind)) next.categoryId = null;
@@ -168,19 +251,48 @@ function TransactionForm({
     setForm((f) => {
       const fromAcc = accounts.find((a) => a.id === accountId);
       const counter = accounts.find((a) => a.id === f.counterAccountId);
-      const keepCounter =
-        counter && counter.id !== accountId && counter.currency === fromAcc?.currency;
+      const keepCounter = counter && counter.id !== accountId;
       return {
         ...f,
         accountId,
         counterAccountId: keepCounter
           ? f.counterAccountId
           : f.type === 'transfer'
-            ? (active.find((a) => a.id !== accountId && a.currency === fromAcc?.currency)?.id ?? '')
+            ? defaultCounter(accountId, fromAcc)
             : '',
+        // A foreign spend can't be in the account's own currency.
+        originalCurrency:
+          f.originalCurrency === fromAcc?.currency
+            ? otherCurrency(fromAcc.currency)
+            : f.originalCurrency,
       };
     });
     setErrors((e) => ({ ...e, accountId: undefined, counterAccountId: undefined }));
+  }
+
+  /** The usual destination: another account in the same currency, else any other account. */
+  function defaultCounter(accountId: string, fromAcc: AccountWithBalance | undefined): string {
+    const others = active.filter((a) => a.id !== accountId);
+    return (others.find((a) => a.currency === fromAcc?.currency) ?? others[0])?.id ?? '';
+  }
+
+  function togglePaidOther() {
+    setForm((f) => ({
+      ...f,
+      paidOther: !f.paidOther,
+      originalCurrency:
+        f.originalCurrency && f.originalCurrency !== currency
+          ? f.originalCurrency
+          : otherCurrency(currency),
+      amountMode: f.paidOther ? 'actual' : 'estimate',
+    }));
+    setErrors((e) => ({ ...e, originalAmount: undefined, originalCurrency: undefined }));
+  }
+
+  /** Typing the account amount of a foreign spend records what was actually charged. */
+  function changeAmount(value: string) {
+    setForm((f) => ({ ...f, amount: value, amountMode: 'actual' }));
+    setErrors((e) => ({ ...e, amount: undefined }));
   }
 
   function applyShortcut(kind: ShortcutKind) {
@@ -210,11 +322,28 @@ function TransactionForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const next: Errors = {};
-    const parsed = parseAmount(form.amount, currency);
-    if (!parsed.ok) next.amount = parsed.error;
+    const parsed = parseAmount(amountValue, currency);
+    if (!parsed.ok) {
+      next.amount =
+        estimating && !amountValue
+          ? fxRate.isError
+            ? 'No exchange rate available: enter the amount charged'
+            : 'Enter the amount paid, or the amount charged'
+          : parsed.error;
+    }
     if (!form.accountId) next.accountId = 'Choose an account';
     if (isTransfer && !form.counterAccountId)
       next.counterAccountId = 'Choose the account the money goes to';
+    if (crossCurrency && receivedParsed && !receivedParsed.ok) {
+      next.counterAmount = receivedParsed.error;
+    }
+    if (paidOther && originalParsed && !originalParsed.ok) {
+      next.originalAmount = originalParsed.error;
+    }
+    if (typedRate && !typedRate.ok) next.baseRate = typedRate.error;
+    else if (rateNeeded && !typedRate) {
+      next.baseRate = `Enter how much 1 ${rateCurrency} is in ${base}`;
+    }
     if (!isTransfer && !form.categoryId) next.categoryId = 'Choose a category';
     if (!form.date) next.date = 'Choose a date';
     setErrors(next);
@@ -226,6 +355,12 @@ function TransactionForm({
       accountId: form.accountId,
       counterAccountId: isTransfer ? form.counterAccountId : null,
       amount: parsed.minor,
+      counterAmount: crossCurrency && receivedParsed?.ok ? receivedParsed.minor : null,
+      originalAmount: paidOther && originalParsed?.ok ? originalParsed.minor : null,
+      originalCurrency: paidOther ? form.originalCurrency : null,
+      amountIsEstimate: estimating,
+      // Omitted: the server keeps the transaction's own rate, else uses the current one.
+      ...(typedRate?.ok ? { baseRate: typedRate.scaled } : {}),
       categoryId: isTransfer ? null : form.categoryId,
       merchant: isTransfer ? null : form.merchant,
       note: form.note,
@@ -334,14 +469,95 @@ function TransactionForm({
               autoFocus={!existing}
               placeholder="0"
               className="h-14 pl-14 text-2xl font-semibold tabular-nums"
-              value={form.amount}
+              value={amountValue}
               aria-invalid={Boolean(errors.amount)}
               aria-describedby="amount-error"
-              onChange={(e) => set('amount', e.target.value)}
+              onChange={(e) => changeAmount(e.target.value)}
             />
           </div>
           <FieldError id="amount-error">{errors.amount}</FieldError>
+          {isTransfer ? null : (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Chip selected={paidOther} onClick={togglePaidOther}>
+                Paid in another currency
+              </Chip>
+              {paidOther ? (
+                <span className="text-xs text-muted-foreground" data-testid="amount-mode">
+                  {estimating ? (
+                    <>
+                      <Badge>Estimated</Badge>{' '}
+                      {fxRate.data
+                        ? `at 1 ${form.originalCurrency} = ${scaledToDecimal(fxRate.data.rateScaled, 4)} ${currency}`
+                        : fxRate.isPending
+                          ? 'Getting the rate…'
+                          : 'No exchange rate available'}
+                    </>
+                  ) : (
+                    <>
+                      <Badge>Actual</Badge> amount charged
+                      {estimate ? (
+                        <button
+                          type="button"
+                          className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
+                          onClick={() => setForm((f) => ({ ...f, amountMode: 'estimate' }))}
+                        >
+                          Use estimate
+                        </button>
+                      ) : null}
+                    </>
+                  )}
+                  {estimating && estimate ? (
+                    <button
+                      type="button"
+                      className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
+                      onClick={() =>
+                        setForm((f) => ({ ...f, amount: estimate, amountMode: 'actual' }))
+                      }
+                    >
+                      Mark as actual
+                    </button>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          )}
         </div>
+
+        {/* A spend in another currency: what the merchant charged (SPEC §6.3). */}
+        {paidOther ? (
+          <div className="grid grid-cols-[7rem_1fr] gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="original-currency">Paid in</Label>
+              <NativeSelect
+                id="original-currency"
+                value={form.originalCurrency}
+                aria-invalid={Boolean(errors.originalCurrency)}
+                onChange={(e) => set('originalCurrency', e.target.value)}
+              >
+                {currencyOptions(currency, form.originalCurrency).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </NativeSelect>
+              <FieldError>{errors.originalCurrency}</FieldError>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="original-amount">Amount paid</Label>
+              <Input
+                id="original-amount"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                className="tabular-nums"
+                value={form.originalAmount}
+                aria-invalid={Boolean(errors.originalAmount)}
+                onChange={(e) => set('originalAmount', e.target.value)}
+              />
+              <FieldError>{errors.originalAmount}</FieldError>
+            </div>
+          </div>
+        ) : null}
 
         {/* Category (not for transfers) */}
         {isTransfer ? null : (
@@ -386,7 +602,7 @@ function TransactionForm({
                 onChange={(e) => set('counterAccountId', e.target.value)}
               >
                 <option value="" disabled>
-                  {toOptions.length ? 'Choose an account' : `No other ${currency} account`}
+                  {toOptions.length ? 'Choose an account' : 'No other account'}
                 </option>
                 {toOptions.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -401,6 +617,95 @@ function TransactionForm({
             </div>
           ) : null}
         </div>
+
+        {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
+        {crossCurrency && to ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="counter-amount">Received</Label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+                {to.currency}
+              </span>
+              <Input
+                id="counter-amount"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                className="h-12 pl-14 text-lg font-semibold tabular-nums"
+                value={form.counterAmount}
+                aria-invalid={Boolean(errors.counterAmount)}
+                onChange={(e) => set('counterAmount', e.target.value)}
+              />
+            </div>
+            <FieldError>{errors.counterAmount}</FieldError>
+            <p className="text-xs text-muted-foreground" data-testid="implied-rate">
+              {obtained !== undefined
+                ? `Rate obtained: 1 ${currency} = ${scaledToDecimal(obtained, 4)} ${to.currency}`
+                : `Enter what arrived in ${to.name}.`}
+            </p>
+          </div>
+        ) : null}
+
+        {/* The rate that values the foreign side in the base currency. */}
+        {rateCurrency === null ? null : rateOpen ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="base-rate">
+              1 {rateCurrency} in {base}
+            </Label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+                {base}
+              </span>
+              <Input
+                id="base-rate"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder={current.data ? scaledToDecimal(current.data.rateScaled, 4) : '0'}
+                className="pl-14 tabular-nums"
+                value={form.baseRateFor === rateCurrency ? form.baseRate : ''}
+                aria-invalid={Boolean(errors.baseRate)}
+                aria-describedby="base-rate-hint"
+                onChange={(e) => changeRate(e.target.value)}
+              />
+            </div>
+            <FieldError>{errors.baseRate}</FieldError>
+            <p id="base-rate-hint" className="text-xs text-muted-foreground">
+              {current.data && !current.data.fresh
+                ? `The last rate, ${scaledToDecimal(current.data.rateScaled, 4)} on ${current.data.rateDate}, is over 7 days old.`
+                : shownRate !== null
+                  ? `Leave empty to use ${scaledToDecimal(shownRate, 4)}.`
+                  : 'No exchange rate is available right now.'}
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground" data-testid="base-rate">
+            {shownRate === null
+              ? 'Getting the exchange rate…'
+              : `In ${base} at 1 ${rateCurrency} = ${scaledToDecimal(shownRate, 4)} ${base}${
+                  storedRate !== null
+                    ? ' (saved with this transaction)'
+                    : freshRate
+                      ? ` (rate of ${freshRate.rateDate})`
+                      : ''
+                }`}
+            {shownRate === null ? null : (
+              <button
+                type="button"
+                className="ml-2 min-h-11 cursor-pointer text-primary underline-offset-2 hover:underline"
+                onClick={() =>
+                  setForm((f) => ({
+                    ...f,
+                    editRate: true,
+                    baseRateFor: rateCurrency,
+                    baseRate: '',
+                  }))
+                }
+              >
+                Change rate
+              </button>
+            )}
+          </p>
+        )}
 
         {/* Date and optional details */}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -472,21 +777,52 @@ function TransactionForm({
   );
 }
 
+/** A currency other than the account's, for a foreign spend: USD unless the account is in USD. */
+function otherCurrency(accountCurrency: string): string {
+  return (
+    COMMON_CURRENCIES.find((c) => c !== accountCurrency && c !== 'INR' && c !== 'AED') ?? 'USD'
+  );
+}
+
+/** Choices for "Paid in": common currencies except the account's own, plus the current value. */
+function currencyOptions(accountCurrency: string, current: string): string[] {
+  const list = COMMON_CURRENCIES.filter((c) => c !== accountCurrency);
+  return current && !list.includes(current) && current !== accountCurrency
+    ? [current, ...list]
+    : list;
+}
+
 function initialState(
   existing: Transaction | undefined,
   active: AccountWithBalance[],
   params: URLSearchParams,
+  accounts: AccountWithBalance[],
 ): FormState {
   if (existing) {
+    const counterCurrency = accounts.find((a) => a.id === existing.counterAccountId)?.currency;
     return {
       type: existing.type,
       accountId: existing.accountId,
       counterAccountId: existing.counterAccountId ?? '',
       amount: toDecimalString(existing.amount, existing.currency),
+      counterAmount:
+        counterCurrency && counterCurrency !== existing.currency && existing.counterAmount !== null
+          ? toDecimalString(existing.counterAmount, counterCurrency)
+          : '',
       categoryId: existing.categoryId,
       date: existing.date,
       merchant: existing.merchant ?? '',
       note: existing.note ?? '',
+      paidOther: existing.originalCurrency !== null,
+      originalCurrency: existing.originalCurrency ?? otherCurrency(existing.currency),
+      originalAmount:
+        existing.originalAmount !== null && existing.originalCurrency
+          ? toDecimalString(existing.originalAmount, existing.originalCurrency)
+          : '',
+      amountMode: existing.amountIsEstimate ? 'estimate' : 'actual',
+      baseRate: '',
+      baseRateFor: '',
+      editRate: false,
     };
   }
   const last = getLastAccountId();
@@ -501,11 +837,29 @@ function initialState(
     accountId: defaultAccount?.id ?? '',
     counterAccountId: '',
     amount: '',
+    counterAmount: '',
     categoryId: null,
     date: todayLocal(),
     merchant: '',
     note: '',
+    paidOther: false,
+    originalCurrency: otherCurrency(defaultAccount?.currency ?? 'INR'),
+    originalAmount: '',
+    amountMode: 'actual',
+    baseRate: '',
+    baseRateFor: '',
+    editRate: false,
   };
+}
+
+/** A rate typed by the owner, "1 foreign = x base", as a scaled integer. */
+function parseRate(text: string): { ok: true; scaled: number } | { ok: false; error: string } {
+  try {
+    const scaled = decimalToScaled(text.replace(/,/g, ''));
+    return scaled > 0 ? { ok: true, scaled } : { ok: false, error: 'Enter a rate above 0' };
+  } catch {
+    return { ok: false, error: 'Enter a number, e.g. 23.28' };
+  }
 }
 
 function accountOptionLabel(a: AccountWithBalance): string {

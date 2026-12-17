@@ -1,38 +1,12 @@
-import {
-  DEFAULT_SETTINGS,
-  SettingsSchema,
-  SettingsUpdateSchema,
-  newId,
-  nowIso,
-  type Settings,
-} from '@mm/core';
-import { isNull } from 'drizzle-orm';
+import { SettingsUpdateSchema, newId, nowIso } from '@mm/core';
 import { Hono } from 'hono';
 import { settings } from '../db/schema';
 import type { AppEnv } from '../env';
-import { getDb, type Db } from '../lib/db';
+import { getDb } from '../lib/db';
+import { readSettings } from '../lib/settings';
 import { validate } from '../lib/validator';
 
 export const settingsRoute = new Hono<AppEnv>();
-
-async function readSettings(db: Db): Promise<Settings> {
-  const rows = await db.select().from(settings).where(isNull(settings.deletedAt));
-  const stored: Record<string, unknown> = {};
-  for (const row of rows) {
-    try {
-      stored[row.key] = JSON.parse(row.value);
-    } catch {
-      // Ignore a corrupt value and fall back to the default.
-    }
-  }
-  // Unknown keys are dropped; invalid values fall back to defaults.
-  const merged = { ...DEFAULT_SETTINGS };
-  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-    const candidate = SettingsSchema.shape[key].safeParse(stored[key]);
-    if (candidate.success) (merged as Record<string, unknown>)[key] = candidate.data;
-  }
-  return merged;
-}
 
 settingsRoute.get('/', async (c) => c.json(await readSettings(getDb(c.env.DB))));
 

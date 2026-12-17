@@ -11,7 +11,7 @@ import {
 } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AppEnv } from '../src/env';
-import app from '../src/index';
+import { app } from '../src/app';
 import { teamOrigin } from '../src/lib/access';
 import { requireAccess } from '../src/lib/auth';
 

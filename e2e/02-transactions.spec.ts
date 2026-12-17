@@ -1,6 +1,6 @@
 /** Add/edit/delete, validation, refunds, filters and search, through the UI. */
 import { expect, test } from '@playwright/test';
-import { addTxn, expectToast, fillTxn, totals } from './helpers';
+import { addTxn, expectToast, fillTxn, currencyTotals } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -33,7 +33,7 @@ test("a date before the account's opening date is rejected with a clear message"
 
 test('sub-categories can be picked and roll up into the parent on Home', async ({ page }) => {
   await page.goto('/');
-  const before = await totals(page, 'INR').textContent();
+  const before = await (await currencyTotals(page, 'INR')).textContent();
   expect(before).toContain('Spending₹450');
 
   await page.goto('/add');
@@ -49,8 +49,9 @@ test('sub-categories can be picked and roll up into the parent on Home', async (
   await expectToast(page, 'Added');
 
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹650');
-  await expect(page.getByRole('link', { name: /^Food\s*₹650/ })).toBeVisible();
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹650');
+  // The breakdown is in INR: ₹650 plus the AED 50 Carrefour expense (₹1,164.06 at E2E rates).
+  await expect(page.getByRole('link', { name: /^Food\s*₹1,814\.06/ })).toBeVisible();
 });
 
 test('a refund reduces spending', async ({ page }) => {
@@ -62,7 +63,7 @@ test('a refund reduces spending', async ({ page }) => {
     merchant: 'Swiggy refund',
   });
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹600');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹600');
 });
 
 test('search and filters narrow the list', async ({ page }) => {
@@ -95,7 +96,7 @@ test('a transaction can be edited', async ({ page }) => {
   await expectToast(page, 'Saved');
 
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹550');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹550');
 });
 
 test('deleting asks first, then removes the transaction from totals', async ({ page }) => {
@@ -112,15 +113,20 @@ test('deleting asks first, then removes the transaction from totals', async ({ p
   await page.goto('/transactions?q=Swiggy%20refund');
   await expect(page.getByText('Nothing matches these filters')).toBeVisible();
   await page.goto('/');
-  await expect(totals(page, 'INR')).toContainText('Spending₹650');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹650');
 });
 
-test('transfers only offer accounts in the same currency', async ({ page }) => {
+test('transfers offer accounts in any currency; a different one asks for the amount received', async ({
+  page,
+}) => {
   await page.goto('/add');
   await fillTxn(page, { type: 'Transfer', amount: '1', account: 'HDFC' });
   const to = page.getByLabel('To', { exact: true });
   await expect(to.locator('option', { hasText: 'HDFC Card' })).toHaveCount(1);
-  await expect(to.locator('option', { hasText: 'Mashreq' })).toHaveCount(0);
+  await expect(to.locator('option', { hasText: 'Mashreq' })).toHaveCount(1);
+  await expect(page.getByLabel('Received')).toBeHidden();
+  await fillTxn(page, { type: 'Transfer', amount: '1', to: 'Mashreq' });
+  await expect(page.getByLabel('Received')).toBeVisible();
 });
 
 test('Get repaid moves money back from Lent', async ({ page }) => {

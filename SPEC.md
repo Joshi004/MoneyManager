@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.4 (Phase 2 in progress) |
-| **Last updated** | 2026-12-17 |
+| **Status** | Draft v0.5 (Phase 3 in progress) |
+| **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
 
@@ -121,14 +121,19 @@ Every money movement is a transaction of one of these kinds:
 
 ### 6.3 F3: Multi-currency
 
-- Every account has a **currency**; a **base currency** is used for reports (**INR**, to be confirmed). Reports can also be viewed in another currency, e.g. AED.
+- Every account has a **currency**; a **base currency** is used for reports: **INR** (confirmed 2026-12-18). Currencies in use: INR, AED, USD; any other currency starts working the first time an account or a spend uses it. Reports can also be viewed in another currency, e.g. AED.
 - Each transaction stores three amounts:
   1. **Original**: what the merchant charged (e.g. USD 20.00)
   2. **Account**: what actually left the account (e.g. ₹1,712.40 including forex markup)
-  3. **Base**: converted at that day's rate, for reports
-- **FX rates** are fetched daily by a scheduled job from free sources and stored with their date, so past dates convert correctly. Primary source: the free currency API on jsDelivr (includes AED and INR). Fallback: Frankfurter (ECB rates; AED derived through its fixed USD peg).
-- **Cross-currency transfers** record both sides, so the rate actually obtained is captured.
-- **FX effect:** foreign-currency balances are converted at the month-end rate. The change caused purely by exchange rates (revaluation of foreign balances, plus conversion differences on cross-currency transfers) is shown as its **own line** in the tally, so it never looks like spending or income.
+  3. **Base**: converted at the rate stored on the transaction, for reports
+- **FX rates: latest only, no daily history.** A scheduled job fetches the latest rates once a day from free sources and keeps **one current rate per currency** (updated in place, with the date it was published). Only the base currency and the currencies actually in use are kept; AED is pegged to USD (3.6725), so in practice one rate moves (INR per USD). Primary source: the free currency API on jsDelivr; fallback: Frankfurter (ECB; AED derived through the peg). Rates are stored per USD as exact scaled integers, never floats.
+- **The rate lives on the transaction.** When a transaction has a side in another currency, the rate used is stored on the transaction together with its base amount; there is no link to the rates table, and later rate changes never touch it. Editing a transaction keeps its stored rate unless the owner changes it.
+- **Which rate:** the latest rate, if it is at most 7 days old. It is shown on the form and can be changed. If there is no recent rate (sources down, or a currency used for the first time and not fetchable), the form asks the owner to enter it. A transaction dated in the past also uses the latest rate (a small error the owner can correct).
+- **Estimated vs actual:** for a foreign spend, the account amount is first estimated from the rate and flagged *estimated*; when the owner enters what was actually charged, it becomes *actual*.
+- **Cross-currency transfers** record both sides (amount sent and amount received, each with its base amount), so the rate actually obtained is captured and the conversion difference (§6.4) can be computed.
+- **How amounts are shown:** income and spending are converted once, at each transaction's stored rate, and never change afterwards. Balances are shown at the latest rate today, and at the month-end rate for a closed month (§6.4).
+- **FX effect:** foreign-currency balances are converted at the month-end rate. The change caused purely by exchange rates (revaluation of foreign balances, plus conversion differences on cross-currency transfers) is shown as its **own line** in the tally, so it never looks like spending or income. Example: AED 10,000 at 23.00 (₹230,000), AED 1,000 spent at 23.10 (₹23,100 counted), AED 9,000 left at 23.30 (₹209,700): the balance fell ₹20,300 while ₹23,100 was spent, so the FX effect is a ₹2,800 gain.
+- **Month-end rates** are stored with the month's close (Phase 4): one rate per foreign currency per month, prefilled and editable. History months (Phase 5) get theirs fetched once at import.
 
 ### 6.4 F4: Month-end close and tally
 
@@ -325,7 +330,7 @@ apps/web                React PWA
 apps/api                Hono Worker (API + serves the built PWA + cron handlers)
 packages/core           shared types, Zod schemas, money & FX math, tally logic
 packages/parsers        SMS templates + statement parsers (pure TS: browser, Worker, Node) — from Phase 9
-scripts/                history import, FX backfill, statement tools
+scripts/                history import (with month-end rates), statement tools
 scripts/mac/            launchd helpers: weekly backup, SMS sweep
 scripts/gmail/          Google Apps Script for email alerts
 scripts/py/             optional local Python helpers
@@ -356,7 +361,7 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 
 | Job | When (IST, approx.) | What |
 |---|---|---|
-| FX rates | Daily, early morning | Fetch and store the day's rates |
+| FX rates | Daily, early morning | Fetch the latest rates and update the current rate per currency |
 | Stock prices | Weekdays, ~17:00 after market close | Read the published price sheet (Yahoo fallback) |
 | MF NAV | Daily, ~00:00 after AMFI publishes | Fetch NAVs for tracked schemes |
 | Month-end reminder *(later)* | 1st of month | Push notification: "Close last month" |
@@ -397,7 +402,7 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `instrument` | Stock or mutual fund | symbol, AMFI code, name, type, sector, price source |
 | `trade` | Buy / sell / adjustment lot | instrument, date, qty, price, charges, linked transaction |
 | `price` | Daily instrument price | instrument, date, price, source |
-| `fx_rate` | Daily exchange rate | date, quote currency, rate |
+| `fx_rate` | Current exchange rate, one row per currency (no history) | currency, rate per USD, rate date, source |
 | `job_run` | Log of scheduled job runs | job, started/finished, status, message |
 | `import_batch` | One run of a history import | source file hash, kind, counts |
 
@@ -474,7 +479,7 @@ Placed in `data/` (never committed):
 | # | Question | Needed by | Status |
 |---|---|---|---|
 | Q1 | Which credit cards are in use (bank, variant, currency)? | Phase 9 | Open |
-| Q2 | Base currency: INR? | Phase 3 | Assumed INR, to confirm |
+| Q2 | Base currency: INR? | Phase 3 | Resolved 2026-12-18: INR; currencies in use INR, AED, USD |
 | Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Proposed |
 | Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Confirm during import |
 | Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
@@ -510,6 +515,11 @@ Placed in `data/` (never committed):
 | 2026-12-17 | **Transactions dated before an account's opening date are rejected**; the balance is opening balance + transactions on or after the opening date | Keeps balances and the month-end tally unambiguous (owner's choice, Phase 1) |
 | 2026-12-17 | **Daily use starts only after all phases are built**, not at the end of Milestone A. Phases are still built, deployed and verified in order, but with test data. Before daily use, the owner picks the live start date (Q11), the production database is cleared of test data (with a backup and the owner's approval), the weekly Mac backup job is installed (built in Phase 2, `scripts/mac/install-backup.sh`), and real accounts are entered | Owner's choice (Phase 2); until then production holds only test data, so there is nothing worth backing up |
 | 2026-12-17 | **Corrected the implied-spend formula**: the FX effect is *added* (a gain lowers implied outflow), with precise definitions added | v0.1 had the sign wrong |
+| 2026-12-18 | **Exchange rates are stored per USD as integers scaled by 10¹⁰**; conversion uses integer (BigInt) maths with half-away-from-zero rounding, crossing via USD | Exact and reproducible (R13); 10 decimal places is more than any source gives |
+| 2026-12-18 | **Only the latest rate per currency is kept (no daily history); each transaction stores the rate it used and its base amount** | Owner's choice: the transaction is the record, so a daily series would be stored but never read. Daily history, on-demand historical fetches and a backfill command were built first and removed as over-engineered |
+| 2026-12-18 | **The latest rate is used if at most 7 days old, shown and editable; otherwise the owner enters it.** No averaging | An average isn't a rate anyone got; asking only when rates are missing keeps entry fast |
+| 2026-12-18 | **Month-end rates are stored with each month's close** (Phase 4) and fetched once per month for imported history (Phase 5) | The tally's FX revaluation needs one rate per month, not per day |
+| 2026-12-18 | **Transactions store the received side's base amount (`counter_base_amount`) and an estimated/actual flag (`amount_is_estimate`)** | Phase 4's conversion difference needs both sides; foreign spends are often entered before the card's actual charge is known |
 
 ## 16. Glossary
 
@@ -543,3 +553,4 @@ Placed in `data/` (never committed):
 | 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
 | 2026-12-17 | v0.3 | Opening-date rule for account balances (§6.1). Q10 resolved: two-level starter categories. |
 | 2026-12-17 | v0.4 | Daily use deferred until all phases are built; Q11 (live start date) and owner input 1 move to "before daily use". Free-tier figures re-verified (§7.7). Installing the weekly backup job moves to go-live. |
+| 2026-12-18 | v0.5 | Q2 resolved: base currency INR; currencies INR, AED, USD. §6.3: latest rate per currency only (no daily history), the rate stored on each transaction, the 7-day freshness rule with owner entry as fallback, estimated vs actual amounts, both sides of cross-currency transfers, how amounts are shown, an FX-effect example, month-end rates stored at close. |

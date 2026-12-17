@@ -45,6 +45,14 @@ export function TransactionRow({
   // R22: income green, expenses default text, transfers muted; refunds read as money back.
   const positive = txn.type === 'income' || txn.type === 'refund';
   const amount = money(txn.amount, txn.currency);
+  // Second line under the amount: what the merchant charged (a foreign spend), or what arrived
+  // (a cross-currency transfer).
+  const secondary =
+    txn.originalAmount !== null && txn.originalCurrency
+      ? `${txn.originalCurrency} ${money(txn.originalAmount, txn.originalCurrency, { symbol: false, alwaysShowDecimals: true })}${txn.amountIsEstimate ? ' · est.' : ''}`
+      : isTransfer && counter && counter.currency !== txn.currency && txn.counterAmount !== null
+        ? `→ ${money(txn.counterAmount, counter.currency)}`
+        : null;
 
   return (
     <Link
@@ -67,15 +75,22 @@ export function TransactionRow({
           {txn.note ? ` · ${txn.note}` : ''}
         </span>
       </span>
-      <span
-        className={cn(
-          'shrink-0 text-right font-medium tabular-nums',
-          positive && 'text-income',
-          isTransfer && 'text-muted-foreground',
-        )}
-      >
-        {positive ? '+' : isTransfer ? '' : '−'}
-        {amount}
+      <span className="shrink-0 text-right tabular-nums">
+        <span
+          className={cn(
+            'block font-medium',
+            positive && 'text-income',
+            isTransfer && 'text-muted-foreground',
+          )}
+        >
+          {positive ? '+' : isTransfer ? '' : '−'}
+          {amount}
+        </span>
+        {secondary ? (
+          <span className="block text-xs text-muted-foreground" data-testid="txn-secondary">
+            {secondary}
+          </span>
+        ) : null}
       </span>
     </Link>
   );

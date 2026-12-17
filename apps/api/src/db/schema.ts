@@ -84,11 +84,16 @@ export const transactions = sqliteTable(
     note: text('note'),
     refNo: text('ref_no'),
     location: text('location'),
-    // Multi-currency (SPEC §6.3): nullable until Phase 3.
+    // Multi-currency (SPEC §6.3, Phase 3). base_rate: the rate used for the foreign side
+    // ("1 foreign = x base" × 10¹⁰), stored on the row; no link to fx_rates. fx_rate (REAL, from
+    // Phase 1) is unused and always null (R13).
     originalAmount: integer('original_amount'),
     originalCurrency: text('original_currency'),
     baseAmount: integer('base_amount'),
     fxRate: real('fx_rate'),
+    baseRate: integer('base_rate'),
+    counterBaseAmount: integer('counter_base_amount'),
+    amountIsEstimate: integer('amount_is_estimate', { mode: 'boolean' }).notNull().default(false),
     isAdjustment: integer('is_adjustment', { mode: 'boolean' }).notNull().default(false),
     ...timestamps,
   },
@@ -107,6 +112,46 @@ export const transactions = sqliteTable(
   ],
 );
 
+/**
+ * Current exchange rates, one row per currency (no history; SPEC v0.5): units of `currency` per
+ * 1 USD × 10¹⁰ (packages/core fx.ts), as published on `rate_date`. Updated in place by the daily
+ * job. USD is implicit and never stored.
+ */
+export const fxRates = sqliteTable(
+  'fx_rates',
+  {
+    id: text('id').primaryKey(),
+    currency: text('currency').notNull().unique(),
+    rateScaled: integer('rate_scaled').notNull(),
+    rateDate: text('rate_date').notNull(),
+    source: text('source', { enum: ['jsdelivr', 'frankfurter', 'peg', 'fixture'] }).notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    check('fx_rates_rate_check', sql`${t.rateScaled} > 0`),
+    check('fx_rates_source_check', sql`${t.source} IN ('jsdelivr','frankfurter','peg','fixture')`),
+  ],
+);
+
+/** One row per scheduled or manual job run (System status). Pruned after 180 days. */
+export const jobRuns = sqliteTable(
+  'job_runs',
+  {
+    id: text('id').primaryKey(),
+    job: text('job').notNull(),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at'),
+    status: text('status', { enum: ['running', 'success', 'failed'] }).notNull(),
+    message: text('message'),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('job_runs_job_started_idx').on(t.job, t.startedAt),
+    check('job_runs_status_check', sql`${t.status} IN ('running','success','failed')`),
+  ],
+);
+
 /** Key/value settings; `value` holds JSON. */
 export const settings = sqliteTable('settings', {
   id: text('id').primaryKey(),
@@ -119,3 +164,5 @@ export type AccountRow = typeof accounts.$inferSelect;
 export type CategoryRow = typeof categories.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type SettingRow = typeof settings.$inferSelect;
+export type FxRateRow = typeof fxRates.$inferSelect;
+export type JobRunRow = typeof jobRuns.$inferSelect;

@@ -1,4 +1,4 @@
-import { ChevronRightIcon, SettingsIcon, TagsIcon } from 'lucide-react';
+import { ActivityIcon, ChevronRightIcon, SettingsIcon, TagsIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '@/components/page-header';
 import { Card } from '@/components/ui/misc';
@@ -10,6 +10,12 @@ const ITEMS = [
     label: 'Settings',
     hint: 'Digit grouping, base currency',
     icon: SettingsIcon,
+  },
+  {
+    to: '/more/system',
+    label: 'System status',
+    hint: 'Exchange rates job and its runs',
+    icon: ActivityIcon,
   },
 ];
 
@@ -33,9 +39,7 @@ export function MorePage() {
           </Link>
         ))}
       </Card>
-      <p className="mt-6 text-center text-xs text-muted-foreground">
-        MoneyManager · Phase 1 (local only, data on this Mac)
-      </p>
+      <p className="mt-6 text-center text-xs text-muted-foreground">MoneyManager</p>
     </div>
   );
 }

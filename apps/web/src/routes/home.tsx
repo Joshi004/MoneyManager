@@ -1,5 +1,6 @@
 import type { CurrencyTotals } from '@mm/core';
-import { PlusIcon, ReceiptIcon, WalletIcon } from 'lucide-react';
+import { ChevronDownIcon, PlusIcon, ReceiptIcon, WalletIcon } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
@@ -23,27 +24,30 @@ export function HomePage() {
   const { data: settings } = useSettings();
   const money = useMoney();
 
-  // Base currency first, then the rest alphabetically.
-  const base = settings?.baseCurrency ?? 'INR';
+  const base = summary.data?.baseCurrency ?? settings?.baseCurrency ?? 'INR';
+  // The breakdown by original currency: base currency first, then the rest alphabetically.
   const totals = [...(summary.data?.totals ?? [])].sort(
     (a, b) =>
       Number(b.currency === base) - Number(a.currency === base) ||
       a.currency.localeCompare(b.currency),
   );
+  const baseTotals = summary.data?.base;
+  const unconverted = summary.data?.unconvertedCount ?? 0;
   const activeAccounts = (accounts.data ?? []).filter((a) => a.status === 'active');
+  const [showCurrencies, setShowCurrencies] = useState(false);
 
   return (
     <div>
       <PageHeader title="Home" actions={<SyncIndicator />} />
       <MonthPicker month={month} onChange={setMonth} />
 
-      {/* Month totals, per currency (no conversion before Phase 3). */}
+      {/* Month totals in the base currency (SPEC §6.3), with the per-currency breakdown. */}
       <SectionTitle>This month</SectionTitle>
       {summary.isPending ? (
         <Skeleton className="h-28 w-full" />
       ) : summary.isLoadingError ? (
         <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
-      ) : totals.length === 0 ? (
+      ) : totals.length === 0 || !baseTotals ? (
         <EmptyState
           icon={<ReceiptIcon className="size-6" />}
           title="No income or spending this month"
@@ -51,49 +55,45 @@ export function HomePage() {
           Transfers like card payments don't count as spending.
         </EmptyState>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {totals.map((t) => (
-            <Card key={t.currency} aria-label={`${t.currency} totals`} className="p-4">
-              <p className="text-xs font-medium text-muted-foreground">{t.currency}</p>
-              <div className="mt-2 grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-sm text-muted-foreground">Spending</p>
-                  <p className="text-2xl font-semibold tabular-nums">
-                    {money(t.spending, t.currency)}
-                  </p>
-                  {t.refunds > 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      after {money(t.refunds, t.currency)} refunds
-                    </p>
-                  ) : null}
+        <div className="space-y-3">
+          <TotalsCard totals={baseTotals} label={`Totals in ${base}`} />
+          {unconverted > 0 ? (
+            <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground">
+              {unconverted === 1 ? '1 transaction' : `${unconverted} transactions`} in another
+              currency {unconverted === 1 ? 'was' : 'were'} saved before exchange rates existed and{' '}
+              {unconverted === 1 ? "isn't" : "aren't"} in these totals. Open and save{' '}
+              {unconverted === 1 ? 'it' : 'each one'} to value it at an exchange rate.
+            </p>
+          ) : null}
+          {totals.length > 1 || (totals[0] && totals[0].currency !== base) ? (
+            <>
+              <button
+                type="button"
+                aria-expanded={showCurrencies}
+                onClick={() => setShowCurrencies((v) => !v)}
+                className="flex min-h-11 cursor-pointer items-center gap-1 text-sm text-primary"
+              >
+                By currency
+                <ChevronDownIcon
+                  className={cn('size-4 transition-transform', showCurrencies && 'rotate-180')}
+                />
+              </button>
+              {showCurrencies ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {totals.map((t) => (
+                    <TotalsCard key={t.currency} totals={t} label={`${t.currency} totals`} />
+                  ))}
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Income</p>
-                  <p className="text-2xl font-semibold text-income tabular-nums">
-                    {money(t.income, t.currency)}
-                  </p>
-                </div>
-              </div>
-            </Card>
-          ))}
+              ) : null}
+            </>
+          ) : null}
         </div>
       )}
 
-      {totals.some((t) => t.spendingByCategory.length > 0) ? (
+      {baseTotals && baseTotals.spendingByCategory.length > 0 ? (
         <>
           <SectionTitle>Spending by category</SectionTitle>
-          <div className="space-y-3">
-            {totals
-              .filter((t) => t.spendingByCategory.length > 0)
-              .map((t) => (
-                <CategoryBreakdown
-                  key={t.currency}
-                  totals={t}
-                  month={month}
-                  showCurrency={totals.length > 1}
-                />
-              ))}
-          </div>
+          <CategoryBreakdown totals={baseTotals} month={month} />
         </>
       ) : null}
 
@@ -139,8 +139,15 @@ export function HomePage() {
                   {a.last4 ? ` ·· ${a.last4}` : ''}
                 </span>
               </span>
-              <span className={cn('font-medium tabular-nums', a.balance < 0 && 'text-destructive')}>
-                {money(a.balance, a.currency)}
+              <span className="text-right tabular-nums">
+                <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
+                  {money(a.balance, a.currency)}
+                </span>
+                {a.currency !== base && a.baseBalance != null ? (
+                  <span className="block text-xs text-muted-foreground">
+                    ≈ {money(a.baseBalance, base)}
+                  </span>
+                ) : null}
               </span>
             </Link>
           ))}
@@ -181,22 +188,38 @@ export function HomePage() {
   );
 }
 
-function CategoryBreakdown({
-  totals,
-  month,
-  showCurrency,
-}: {
-  totals: CurrencyTotals;
-  month: string;
-  showCurrency: boolean;
-}) {
+/** Spending and income for one currency (the base totals, or one original currency). */
+function TotalsCard({ totals: t, label }: { totals: CurrencyTotals; label: string }) {
+  const money = useMoney();
+  return (
+    <Card aria-label={label} className="p-4">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">Spending</p>
+          <p className="text-2xl font-semibold tabular-nums">{money(t.spending, t.currency)}</p>
+          {t.refunds > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              after {money(t.refunds, t.currency)} refunds
+            </p>
+          ) : null}
+        </div>
+        <div>
+          <p className="text-sm text-muted-foreground">Income</p>
+          <p className="text-2xl font-semibold text-income tabular-nums">
+            {money(t.income, t.currency)}
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function CategoryBreakdown({ totals, month }: { totals: CurrencyTotals; month: string }) {
   const money = useMoney();
   const max = Math.max(...totals.spendingByCategory.map((c) => c.amount), 1);
   return (
     <Card className="p-4">
-      {showCurrency ? (
-        <p className="mb-2 text-xs font-medium text-muted-foreground">{totals.currency}</p>
-      ) : null}
       <ul className="space-y-3">
         {totals.spendingByCategory.map((c) => (
           <li key={c.categoryId ?? 'none'}>

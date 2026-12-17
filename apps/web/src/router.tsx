@@ -6,6 +6,7 @@ import { HomePage } from '@/routes/home';
 import { MorePage } from '@/routes/more';
 import { NotFoundPage } from '@/routes/not-found';
 import { SettingsPage } from '@/routes/settings';
+import { SystemStatusPage } from '@/routes/system-status';
 import { TransactionFormPage } from '@/routes/transaction-form';
 import { TransactionsPage } from '@/routes/transactions';
 
@@ -21,6 +22,7 @@ export const router = createBrowserRouter([
       { path: 'more', element: <MorePage /> },
       { path: 'more/categories', element: <CategoriesPage /> },
       { path: 'more/settings', element: <SettingsPage /> },
+      { path: 'more/system', element: <SystemStatusPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

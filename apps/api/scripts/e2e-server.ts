@@ -28,6 +28,9 @@ const child = spawn(
     // Tests run on localhost without a Cloudflare Access login.
     '--var',
     'ENVIRONMENT:development',
+    // Fixed exchange rates instead of the internet (apps/api/src/lib/fx-sources.ts).
+    '--var',
+    'FX_SOURCE:fixture',
   ],
   { cwd: apiDir, stdio: 'inherit' },
 );

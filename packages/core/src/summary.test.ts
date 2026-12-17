@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthSummary, type SummaryCategory } from './summary';
+import { baseMonthSummary, monthSummary, type SummaryCategory } from './summary';
 import { txn } from './test-helpers';
 
 const categories: SummaryCategory[] = [
@@ -103,5 +103,67 @@ describe('monthSummary', () => {
       { categoryId: null, name: 'Uncategorized', amount: 7 },
     ]);
     expect(monthSummary([], categories, '2026-12')).toEqual([]);
+  });
+});
+
+describe('baseMonthSummary', () => {
+  it('totals in the base currency from base amounts, counting rows not yet converted', () => {
+    const { totals, unconvertedCount } = baseMonthSummary(
+      [
+        // INR row saved before Phase 3: no base amount, counts at its own amount.
+        txn({ type: 'expense', accountId: 'card', amount: 450_00, categoryId: 'food' }),
+        // USD 20 spent on an INR card, ₹1,712 charged: the account amount is already INR.
+        {
+          ...txn({ type: 'expense', accountId: 'card', amount: 1712_00, categoryId: 'shopping' }),
+          baseAmount: 1712_00,
+        },
+        // AED salary, converted.
+        {
+          ...txn({ type: 'income', accountId: 'm', amount: 5000_00, categoryId: 'salary' }),
+          currency: 'AED',
+          baseAmount: 112_000_00,
+        },
+        // AED expense with no rate yet.
+        {
+          ...txn({ type: 'expense', accountId: 'm', amount: 10_00, categoryId: 'food' }),
+          currency: 'AED',
+          baseAmount: null,
+        },
+        // Transfers never count, converted or not.
+        {
+          ...txn({ type: 'transfer', accountId: 'm', counterAccountId: 'h', amount: 1000_00 }),
+          currency: 'AED',
+          baseAmount: null,
+        },
+        // Other months don't count.
+        {
+          ...txn({ type: 'expense', accountId: 'card', amount: 99_00, date: '2026-11-30' }),
+          baseAmount: 99_00,
+        },
+      ].map((t) => ({ baseAmount: null, ...t })),
+      categories,
+      '2026-12',
+      'INR',
+    );
+    expect(unconvertedCount).toBe(1);
+    expect(totals).toEqual({
+      currency: 'INR',
+      income: 112_000_00,
+      spending: 2162_00,
+      expenses: 2162_00,
+      refunds: 0,
+      spendingByCategory: [
+        { categoryId: 'shopping', name: 'Shopping', amount: 1712_00 },
+        { categoryId: 'food', name: 'Food', amount: 450_00 },
+      ],
+      incomeByCategory: [{ categoryId: 'salary', name: 'Salary', amount: 112_000_00 }],
+    });
+  });
+
+  it('returns zero totals for an empty month', () => {
+    const { totals, unconvertedCount } = baseMonthSummary([], categories, '2026-12', 'INR');
+    expect(unconvertedCount).toBe(0);
+    expect(totals.spending).toBe(0);
+    expect(totals.currency).toBe('INR');
   });
 });

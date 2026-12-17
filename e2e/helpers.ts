@@ -58,7 +58,7 @@ export interface NewTxn {
 /** Fill the Add form (already open) without saving. */
 export async function fillTxn(page: Page, t: NewTxn) {
   await page.getByRole('radio', { name: t.type, exact: true }).click();
-  await page.getByLabel('Amount').fill(t.amount);
+  await page.getByLabel('Amount', { exact: true }).fill(t.amount);
   if (t.category) await page.getByRole('button', { name: t.category, exact: true }).first().click();
   if (t.account)
     await selectAccount(
@@ -77,15 +77,28 @@ export async function addTxn(page: Page, t: NewTxn) {
   await expectToast(page, 'Added');
 }
 
-/** The per-currency totals card on Home. */
-export function totals(page: Page, currency: string): Locator {
+/** Home: this month's totals converted to the base currency (INR). */
+export function baseTotals(page: Page): Locator {
+  return page.getByRole('region', { name: 'Totals in INR' });
+}
+
+/**
+ * Home: the totals for one original currency, from the "By currency" breakdown (opened if
+ * needed). When the month has only INR there is no breakdown, and the INR totals are the base card.
+ */
+export async function currencyTotals(page: Page, currency: string): Promise<Locator> {
+  await expect(baseTotals(page)).toBeVisible();
+  const toggle = page.getByRole('button', { name: 'By currency' });
+  if ((await toggle.count()) === 0) return baseTotals(page);
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   return page.getByRole('region', { name: `${currency} totals` });
 }
 
-/** This month's INR spending on Home, as a number of rupees. */
+/** This month's INR spending on Home (INR transactions only), as a number of rupees. */
 export async function inrSpending(page: Page): Promise<number> {
-  await expect(totals(page, 'INR')).toBeVisible();
-  const text = (await totals(page, 'INR').textContent()) ?? '';
+  const card = await currencyTotals(page, 'INR');
+  await expect(card).toBeVisible();
+  const text = (await card.textContent()) ?? '';
   const match = /Spending₹([\d,]+)/.exec(text);
   if (!match) throw new Error(`No INR spending in: ${text}`);
   return Number(match[1]!.replace(/,/g, ''));

@@ -79,7 +79,7 @@ describe('transactions', () => {
       expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', field });
     });
 
-    it('rejects a transfer to the same account or across currencies', async () => {
+    it('rejects a transfer to the same account, or across currencies without the amount received', async () => {
       const inr = await createAccount();
       const aed = await createAccount({ name: 'Mashreq', currency: 'AED' });
       const same = await createTxn({
@@ -96,7 +96,10 @@ describe('transactions', () => {
         amount: 1,
       });
       expect(cross.status).toBe(400);
-      expect(cross.body.error?.message).toContain("aren't supported yet");
+      expect(cross.body.error).toMatchObject({
+        message: 'Enter the amount received in AED',
+        field: 'counterAmount',
+      });
       const missing = await createTxn({ type: 'transfer', accountId: inr.id, amount: 1 });
       expect(missing.body.error?.field).toBe('counterAccountId');
     });
@@ -109,7 +112,7 @@ describe('transactions', () => {
         categoryId: categoryId('Food'),
       });
       expect(res.body.error?.field).toBe('accountId');
-      const { default: app } = await import('../src/index');
+      const { app } = await import('../src/app');
       const { env } = await import('cloudflare:workers');
       const bad = await app.request(
         '/api/transactions',
