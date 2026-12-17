@@ -1,0 +1,46 @@
+/**
+ * Dates (R14): a transaction's `date` is a local calendar date `YYYY-MM-DD`;
+ * a month is `YYYY-MM`. Timestamps are UTC ISO strings.
+ */
+
+export const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** True for a real calendar date in `YYYY-MM-DD` form (rejects 2026-02-30). */
+export function isValidDate(value: string): boolean {
+  if (!DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** Today's local calendar date as `YYYY-MM-DD`. */
+export function todayLocal(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** The current local month as `YYYY-MM`. */
+export function currentMonth(now: Date = new Date()): string {
+  return todayLocal(now).slice(0, 7);
+}
+
+/** `2026-12-17` → `2026-12`. */
+export function monthOf(date: string): string {
+  return date.slice(0, 7);
+}
+
+/** Add (or subtract) whole months: addMonths('2026-12', 1) → '2027-01'. */
+export function addMonths(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const index = y * 12 + (m - 1) + delta;
+  return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}`;
+}
+
+/** UTC ISO timestamp, e.g. for created_at / updated_at. */
+export function nowIso(now: Date = new Date()): string {
+  return now.toISOString();
+}

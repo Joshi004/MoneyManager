@@ -1,0 +1,82 @@
+import type { Category, Transaction } from '@mm/core';
+import { ArrowDownLeftIcon, ArrowLeftRightIcon, ArrowUpRightIcon, Undo2Icon } from 'lucide-react';
+import { Link } from 'react-router';
+import type { AccountWithBalance } from '@/data';
+import { categoryPath } from '@/lib/categories';
+import { useMoney } from '@/lib/format';
+import { transferLabel } from '@/lib/labels';
+import { cn } from '@/lib/utils';
+
+const ICON = {
+  expense: ArrowUpRightIcon,
+  income: ArrowDownLeftIcon,
+  transfer: ArrowLeftRightIcon,
+  refund: Undo2Icon,
+} as const;
+
+export function TransactionRow({
+  txn,
+  accounts,
+  categories,
+}: {
+  txn: Transaction;
+  accounts: readonly AccountWithBalance[];
+  categories: readonly Category[];
+}) {
+  const money = useMoney();
+  const account = accounts.find((a) => a.id === txn.accountId);
+  const counter = accounts.find((a) => a.id === txn.counterAccountId);
+  const Icon = ICON[txn.type];
+  const isTransfer = txn.type === 'transfer';
+
+  const title = isTransfer
+    ? transferLabel(account?.type, counter?.type)
+    : txn.merchant || categoryPath(categories, txn.categoryId) || 'Uncategorized';
+  const subtitle = isTransfer
+    ? `${account?.name ?? '?'} → ${counter?.name ?? '?'}`
+    : [
+        txn.merchant ? categoryPath(categories, txn.categoryId) : null,
+        account?.name,
+        txn.type === 'refund' ? 'Refund' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+  // R22: income green, expenses default text, transfers muted; refunds read as money back.
+  const positive = txn.type === 'income' || txn.type === 'refund';
+  const amount = money(txn.amount, txn.currency);
+
+  return (
+    <Link
+      to={`/transactions/${txn.id}`}
+      className="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 hover:bg-accent/60"
+    >
+      <span
+        className={cn(
+          'flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary',
+          positive && 'bg-income/10 text-income',
+          isTransfer && 'text-muted-foreground',
+        )}
+      >
+        <Icon className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{title}</span>
+        <span className="block truncate text-sm text-muted-foreground">
+          {subtitle}
+          {txn.note ? ` · ${txn.note}` : ''}
+        </span>
+      </span>
+      <span
+        className={cn(
+          'shrink-0 text-right font-medium tabular-nums',
+          positive && 'text-income',
+          isTransfer && 'text-muted-foreground',
+        )}
+      >
+        {positive ? '+' : isTransfer ? '' : '−'}
+        {amount}
+      </span>
+    </Link>
+  );
+}

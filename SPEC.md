@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.2 (planning complete, nothing built yet) |
+| **Status** | Draft v0.3 (Phase 1 in progress) |
 | **Last updated** | 2026-12-17 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -88,6 +88,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 - **Types:** `bank`, `credit_card`, `wallet` (Paytm, Amazon Pay, …), `cash`, `lent` (money owed to the owner), `other`.
 - **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), opening balance and date, status (`active` / `closed`), closed date, notes.
 - **Credit cards are liabilities.** Their balance is negative (amount owed).
+- **Opening balance and date:** an account's balance is its opening balance plus the effect of every confirmed transaction dated **on or after** the opening date. A transaction dated **before** the opening date is rejected with a clear error.
 - **Closing an account** hides it from active lists and quick-add. All its past transactions, snapshots and reports stay intact. A closed account can be reopened.
 - Accounts known today: **PNB, HDFC, Axis, SBI, Mashreq (AED)**, Wallets/Other, Lent. Credit cards: *to be listed* (see §14).
 
@@ -481,7 +482,7 @@ Placed in `data/` (never committed):
 | Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Default: discard |
 | Q8 | Are split or shared expenses needed (e.g. a bill shared with a friend)? | Phase 14 | Open |
 | Q9 | Is capital-gains or tax tracking wanted? | — | Out of scope for now |
-| Q10 | Initial category list | Phase 1 | Agent proposes, owner confirms |
+| Q10 | Initial category list | Phase 1 | Resolved 2026-12-17: two-level starter set (see DESIGN.md) |
 | Q11 | Live start date (recommended: the 1st of a month) | Phase 2 | Open |
 
 ## 15. Decision log
@@ -506,6 +507,7 @@ Placed in `data/` (never committed):
 | 2026-12-17 | **Backups run on the Mac** (weekly `wrangler d1 export` to iCloud Drive) instead of a Worker cron to R2 | Workers free plan CPU limit; R2 may need a payment method; iCloud gives an off-site copy |
 | 2026-12-17 | **MF NAV primary source: mfapi.in per scheme; AMFI file as fallback** | Small responses fit the free plan's CPU limit; same AMFI data |
 | 2026-12-17 | **Card payments, lending and repayments are stored as transfers**; month-end gaps are recorded as expenses in the system category "Unaccounted" | Fewer special cases; gaps stay visible in reports |
+| 2026-12-17 | **Transactions dated before an account's opening date are rejected**; the balance is opening balance + transactions on or after the opening date | Keeps balances and the month-end tally unambiguous (owner's choice, Phase 1) |
 | 2026-12-17 | **Corrected the implied-spend formula**: the FX effect is *added* (a gain lowers implied outflow), with precise definitions added | v0.1 had the sign wrong |
 
 ## 16. Glossary
@@ -538,3 +540,4 @@ Placed in `data/` (never committed):
 |---|---|---|
 | 2026-12-17 | v0.1 | First draft, summarising the initial brainstorm |
 | 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
+| 2026-12-17 | v0.3 | Opening-date rule for account balances (§6.1). Q10 resolved: two-level starter categories. |

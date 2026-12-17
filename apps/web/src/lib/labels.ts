@@ -1,0 +1,31 @@
+import type { AccountType, TxnType } from '@mm/core';
+
+export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
+  bank: 'Bank',
+  credit_card: 'Credit card',
+  wallet: 'Wallet',
+  cash: 'Cash',
+  lent: 'Lent',
+  other: 'Other',
+};
+
+export const TXN_TYPE_LABEL: Record<TxnType, string> = {
+  expense: 'Expense',
+  income: 'Income',
+  transfer: 'Transfer',
+  refund: 'Refund',
+};
+
+/** Currencies offered first in pickers; any 3-letter code can be typed. */
+export const COMMON_CURRENCIES = ['INR', 'AED', 'USD', 'EUR', 'GBP', 'SGD'];
+
+/** Label a transfer by the account types involved (SPEC §6.2). */
+export function transferLabel(
+  fromType: AccountType | undefined,
+  toType: AccountType | undefined,
+): string {
+  if (toType === 'credit_card' && fromType !== 'credit_card') return 'Card payment';
+  if (toType === 'lent') return 'Lent';
+  if (fromType === 'lent') return 'Repaid';
+  return 'Transfer';
+}

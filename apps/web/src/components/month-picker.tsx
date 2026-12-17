@@ -1,0 +1,43 @@
+import { addMonths, currentMonth } from '@mm/core';
+import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { monthLabel } from '@/lib/dates';
+
+export function MonthPicker({
+  month,
+  onChange,
+}: {
+  month: string;
+  onChange: (month: string) => void;
+}) {
+  const isCurrent = month === currentMonth();
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border bg-card p-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Previous month"
+        onClick={() => onChange(addMonths(month, -1))}
+      >
+        <ChevronLeftIcon className="size-5" />
+      </Button>
+      <button
+        type="button"
+        className="flex-1 cursor-pointer text-center font-medium"
+        onClick={() => onChange(currentMonth())}
+        title={isCurrent ? undefined : 'Back to this month'}
+      >
+        {monthLabel(month)}
+        {isCurrent ? null : <span className="block text-xs text-primary">Back to this month</span>}
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Next month"
+        onClick={() => onChange(addMonths(month, 1))}
+      >
+        <ChevronRightIcon className="size-5" />
+      </Button>
+    </div>
+  );
+}

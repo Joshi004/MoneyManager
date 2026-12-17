@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { addMonths, currentMonth, isValidDate, monthOf, todayLocal } from './dates';
+
+describe('dates', () => {
+  it('validates real calendar dates', () => {
+    expect(isValidDate('2026-12-17')).toBe(true);
+    expect(isValidDate('2024-02-29')).toBe(true);
+    expect(isValidDate('2026-02-29')).toBe(false);
+    expect(isValidDate('2026-13-01')).toBe(false);
+    expect(isValidDate('2026-1-01')).toBe(false);
+    expect(isValidDate('17/12/2026')).toBe(false);
+  });
+
+  it('uses the local calendar date', () => {
+    const d = new Date(2026, 11, 17, 23, 59);
+    expect(todayLocal(d)).toBe('2026-12-17');
+    expect(currentMonth(d)).toBe('2026-12');
+  });
+
+  it('works with months', () => {
+    expect(monthOf('2026-12-17')).toBe('2026-12');
+    expect(addMonths('2026-12', 1)).toBe('2027-01');
+    expect(addMonths('2027-01', -1)).toBe('2026-12');
+    expect(addMonths('2026-03', -14)).toBe('2025-01');
+  });
+});

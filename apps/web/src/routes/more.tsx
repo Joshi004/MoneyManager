@@ -1,0 +1,41 @@
+import { ChevronRightIcon, SettingsIcon, TagsIcon } from 'lucide-react';
+import { Link } from 'react-router';
+import { PageHeader } from '@/components/page-header';
+import { Card } from '@/components/ui/misc';
+
+const ITEMS = [
+  { to: '/more/categories', label: 'Categories', hint: 'Add, rename and archive', icon: TagsIcon },
+  {
+    to: '/more/settings',
+    label: 'Settings',
+    hint: 'Digit grouping, base currency',
+    icon: SettingsIcon,
+  },
+];
+
+export function MorePage() {
+  return (
+    <div>
+      <PageHeader title="More" />
+      <Card className="divide-y">
+        {ITEMS.map(({ to, label, hint, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-accent/60"
+          >
+            <Icon className="size-5 text-muted-foreground" />
+            <span className="flex-1">
+              <span className="block font-medium">{label}</span>
+              <span className="block text-sm text-muted-foreground">{hint}</span>
+            </span>
+            <ChevronRightIcon className="size-4 text-muted-foreground" />
+          </Link>
+        ))}
+      </Card>
+      <p className="mt-6 text-center text-xs text-muted-foreground">
+        MoneyManager · Phase 1 (local only, data on this Mac)
+      </p>
+    </div>
+  );
+}

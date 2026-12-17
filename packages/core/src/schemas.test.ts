@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { STARTER_CATEGORIES, UNACCOUNTED_ID, UNCATEGORIZED_ID } from './categories';
+import { newId } from './ids';
+import {
+  AccountCreateSchema,
+  IdSchema,
+  TransactionCreateSchema,
+  TransactionQuerySchema,
+} from './schemas';
+
+describe('schemas', () => {
+  it('fills defaults on a transaction', () => {
+    const parsed = TransactionCreateSchema.parse({
+      date: '2026-12-17',
+      type: 'expense',
+      accountId: newId(),
+      amount: 45000,
+      categoryId: newId(),
+      merchant: '  ',
+    });
+    expect(parsed.status).toBe('confirmed');
+    expect(parsed.source).toBe('manual');
+    expect(parsed.merchant).toBeNull();
+  });
+
+  it('rejects float amounts and non-positive amounts', () => {
+    const base = { date: '2026-12-17', type: 'expense', accountId: newId() };
+    expect(TransactionCreateSchema.safeParse({ ...base, amount: 450.5 }).success).toBe(false);
+    expect(TransactionCreateSchema.safeParse({ ...base, amount: 0 }).success).toBe(false);
+    expect(TransactionCreateSchema.safeParse({ ...base, amount: -1 }).success).toBe(false);
+  });
+
+  it('normalises account input', () => {
+    const parsed = AccountCreateSchema.parse({
+      name: ' HDFC ',
+      type: 'bank',
+      currency: 'inr',
+      last4: '',
+      openingDate: '2026-12-01',
+    });
+    expect(parsed).toMatchObject({
+      name: 'HDFC',
+      currency: 'INR',
+      last4: null,
+      openingBalance: 0,
+      institution: null,
+    });
+    expect(AccountCreateSchema.safeParse({ ...parsed, last4: '12a4' }).success).toBe(false);
+    expect(AccountCreateSchema.safeParse({ ...parsed, currency: 'RUPEE' }).success).toBe(false);
+  });
+
+  it('coerces the query limit', () => {
+    expect(TransactionQuerySchema.parse({ month: '2026-12', limit: '10' }).limit).toBe(10);
+    expect(TransactionQuerySchema.safeParse({ month: '2026-13' }).success).toBe(false);
+  });
+
+  it('generates UUIDv7 ids', () => {
+    const id = newId();
+    expect(IdSchema.safeParse(id).success).toBe(true);
+    expect(id[14]).toBe('7');
+  });
+});
+
+describe('starter categories', () => {
+  it('have valid, unique ids and include the system categories', () => {
+    const ids = STARTER_CATEGORIES.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(IdSchema.safeParse(id).success).toBe(true);
+    const system = STARTER_CATEGORIES.filter((c) => c.isSystem).map((c) => [c.id, c.name, c.kind]);
+    expect(system).toEqual([
+      [UNCATEGORIZED_ID, 'Uncategorized', 'both'],
+      [UNACCOUNTED_ID, 'Unaccounted', 'both'],
+    ]);
+  });
+
+  it('sub-categories point at a top-level parent of the same kind', () => {
+    const byId = new Map(STARTER_CATEGORIES.map((c) => [c.id, c]));
+    for (const c of STARTER_CATEGORIES.filter((x) => x.parentId)) {
+      const parent = byId.get(c.parentId!);
+      expect(parent?.parentId).toBeNull();
+      expect(parent?.kind).toBe(c.kind);
+    }
+    expect(STARTER_CATEGORIES.some((c) => c.name === 'Food' && c.kind === 'expense')).toBe(true);
+    expect(STARTER_CATEGORIES.some((c) => c.name === 'Salary' && c.kind === 'income')).toBe(true);
+  });
+});

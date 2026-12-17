@@ -1,0 +1,19 @@
+// Wrangler configuration for the MoneyManager API Worker.
+// Phase 1 runs locally only (`wrangler dev`, `--local` D1). Production settings arrive in Phase 2.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "money-manager",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "money-manager",
+      // Placeholder: replaced with the real id when the production database is created (Phase 2).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "observability": { "enabled": true },
+}

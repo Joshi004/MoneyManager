@@ -1,0 +1,50 @@
+import type { Account, AccountCreate, AccountUpdate } from '@mm/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { request } from './api';
+import { keys } from './keys';
+
+export type AccountWithBalance = Account & { balance: number };
+
+export function useAccounts() {
+  return useQuery({
+    queryKey: keys.accounts,
+    queryFn: () => request<AccountWithBalance[]>('GET', '/accounts'),
+  });
+}
+
+function useInvalidateAccounts() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: keys.accounts }),
+      qc.invalidateQueries({ queryKey: ['summary'] }),
+    ]);
+}
+
+export function useCreateAccount() {
+  const invalidate = useInvalidateAccounts();
+  return useMutation({
+    mutationFn: (input: AccountCreate) => request<AccountWithBalance>('POST', '/accounts', { body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateAccount() {
+  const invalidate = useInvalidateAccounts();
+  return useMutation({
+    mutationFn: ({ id, ...input }: AccountUpdate & { id: string }) =>
+      request<Account>('PATCH', `/accounts/${id}`, { body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetAccountClosed() {
+  const invalidate = useInvalidateAccounts();
+  return useMutation({
+    mutationFn: ({ id, closed, closedOn }: { id: string; closed: boolean; closedOn?: string }) =>
+      closed
+        ? request<Account>('POST', `/accounts/${id}/close`, { body: closedOn ? { closedOn } : {} })
+        : request<Account>('POST', `/accounts/${id}/reopen`),
+    onSuccess: invalidate,
+  });
+}

@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest';
+import { DomainError } from './errors';
+import {
+  normalizeTxnDraft,
+  validateAccountUpdate,
+  validateCategoryCreate,
+  validateCategoryUpdate,
+  validateTransaction,
+  type RuleAccount,
+  type RuleCategory,
+  type TxnDraft,
+} from './validate';
+
+const account = (over: Partial<RuleAccount> = {}): RuleAccount => ({
+  id: 'hdfc',
+  name: 'HDFC',
+  status: 'active',
+  currency: 'INR',
+  openingDate: '2026-01-01',
+  deletedAt: null,
+  ...over,
+});
+const category = (over: Partial<RuleCategory> = {}): RuleCategory => ({
+  id: 'food',
+  name: 'Food',
+  kind: 'expense',
+  parentId: null,
+  isSystem: false,
+  archivedAt: null,
+  deletedAt: null,
+  ...over,
+});
+const draft = (over: Partial<TxnDraft> = {}): TxnDraft => ({
+  type: 'expense',
+  date: '2026-12-10',
+  accountId: 'hdfc',
+  counterAccountId: null,
+  categoryId: 'food',
+  amount: 450_00,
+  ...over,
+});
+
+function errorOf(fn: () => void): { code: string; message: string; field?: string } {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof DomainError) return { code: e.code, message: e.message, field: e.field };
+    throw e;
+  }
+  throw new Error('expected a DomainError');
+}
+
+describe('validateTransaction', () => {
+  it('accepts a normal expense, income and refund', () => {
+    expect(() =>
+      validateTransaction(draft(), { account: account(), category: category() }),
+    ).not.toThrow();
+    expect(() =>
+      validateTransaction(draft({ type: 'income', categoryId: 'salary' }), {
+        account: account(),
+        category: category({ id: 'salary', name: 'Salary', kind: 'income' }),
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateTransaction(draft({ type: 'refund' }), { account: account(), category: category() }),
+    ).not.toThrow();
+  });
+
+  it('rejects a zero or fractional amount', () => {
+    expect(
+      errorOf(() =>
+        validateTransaction(draft({ amount: 0 }), { account: account(), category: category() }),
+      ).field,
+    ).toBe('amount');
+    expect(
+      errorOf(() =>
+        validateTransaction(draft({ amount: 1.5 }), { account: account(), category: category() }),
+      ).field,
+    ).toBe('amount');
+  });
+
+  it('requires a category for expense, income and refund', () => {
+    const e = errorOf(() =>
+      validateTransaction(draft({ categoryId: null }), { account: account() }),
+    );
+    expect(e).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      field: 'categoryId',
+      message: 'Choose a category',
+    });
+  });
+
+  it('rejects a category of the wrong kind', () => {
+    const e = errorOf(() =>
+      validateTransaction(draft({ type: 'income' }), { account: account(), category: category() }),
+    );
+    expect(e.message).toBe("Food is an expense category and can't be used for income");
+  });
+
+  it('allows system categories (kind both) for either direction', () => {
+    const unaccounted = category({ id: 'u', name: 'Unaccounted', kind: 'both', isSystem: true });
+    expect(() =>
+      validateTransaction(draft({ categoryId: 'u' }), {
+        account: account(),
+        category: unaccounted,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateTransaction(draft({ type: 'income', categoryId: 'u' }), {
+        account: account(),
+        category: unaccounted,
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects an archived category for new transactions but keeps existing ones editable', () => {
+    const archived = category({ archivedAt: '2026-12-01T00:00:00Z' });
+    expect(
+      errorOf(() => validateTransaction(draft(), { account: account(), category: archived }))
+        .message,
+    ).toBe('Food is archived');
+    expect(() =>
+      validateTransaction(draft({ amount: 1 }), {
+        account: account(),
+        category: archived,
+        previous: draft(),
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects new transactions on a closed account, but existing ones stay editable', () => {
+    const closed = account({ status: 'closed' });
+    const e = errorOf(() =>
+      validateTransaction(draft(), { account: closed, category: category() }),
+    );
+    expect(e).toMatchObject({
+      field: 'accountId',
+      message: 'HDFC is closed. Reopen it to add transactions.',
+    });
+    expect(() =>
+      validateTransaction(draft({ amount: 1 }), {
+        account: closed,
+        category: category(),
+        previous: draft(),
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects moving an existing transaction onto a closed account', () => {
+    const closed = account({ id: 'axis', name: 'Axis', status: 'closed' });
+    const e = errorOf(() =>
+      validateTransaction(draft({ accountId: 'axis' }), {
+        account: closed,
+        category: category(),
+        previous: draft(),
+      }),
+    );
+    expect(e.field).toBe('accountId');
+  });
+
+  it("rejects a date before the account's opening date", () => {
+    const e = errorOf(() =>
+      validateTransaction(draft({ date: '2025-12-31' }), {
+        account: account(),
+        category: category(),
+      }),
+    );
+    expect(e).toMatchObject({
+      field: 'date',
+      message: "The date is before HDFC's opening date (2026-01-01).",
+    });
+  });
+
+  it('rejects a missing account', () => {
+    expect(
+      errorOf(() => validateTransaction(draft(), { account: undefined, category: category() }))
+        .field,
+    ).toBe('accountId');
+  });
+
+  describe('transfers', () => {
+    const card = account({ id: 'card', name: 'HDFC Card' });
+    const t = draft({ type: 'transfer', counterAccountId: 'card', categoryId: null });
+
+    it('accepts a same-currency transfer between two accounts', () => {
+      expect(() =>
+        validateTransaction(t, { account: account(), counterAccount: card }),
+      ).not.toThrow();
+    });
+
+    it('needs a destination that differs from the source', () => {
+      expect(
+        errorOf(() => validateTransaction({ ...t, counterAccountId: null }, { account: account() }))
+          .field,
+      ).toBe('counterAccountId');
+      expect(
+        errorOf(() =>
+          validateTransaction(
+            { ...t, counterAccountId: 'hdfc' },
+            { account: account(), counterAccount: account() },
+          ),
+        ).message,
+      ).toBe('Choose two different accounts');
+    });
+
+    it('rejects cross-currency transfers until Phase 3', () => {
+      const mashreq = account({ id: 'm', name: 'Mashreq', currency: 'AED' });
+      const e = errorOf(() =>
+        validateTransaction(
+          { ...t, counterAccountId: 'm' },
+          { account: account(), counterAccount: mashreq },
+        ),
+      );
+      expect(e.message).toBe(
+        "Transfers between different currencies (INR → AED) aren't supported yet.",
+      );
+    });
+
+    it('rejects a closed or not-yet-opened destination', () => {
+      expect(
+        errorOf(() =>
+          validateTransaction(t, {
+            account: account(),
+            counterAccount: { ...card, status: 'closed' },
+          }),
+        ).field,
+      ).toBe('counterAccountId');
+      expect(
+        errorOf(() =>
+          validateTransaction(t, {
+            account: account(),
+            counterAccount: { ...card, openingDate: '2026-12-11' },
+          }),
+        ).field,
+      ).toBe('date');
+    });
+  });
+});
+
+describe('normalizeTxnDraft', () => {
+  it('clears the category on transfers and the counter account otherwise', () => {
+    expect(
+      normalizeTxnDraft(draft({ type: 'transfer', counterAccountId: 'c' })).categoryId,
+    ).toBeNull();
+    expect(normalizeTxnDraft(draft({ counterAccountId: 'c' })).counterAccountId).toBeNull();
+  });
+});
+
+describe('category rules', () => {
+  it('requires a kind for a top-level category', () => {
+    expect(errorOf(() => validateCategoryCreate({}, undefined)).field).toBe('kind');
+    expect(validateCategoryCreate({ kind: 'income' }, undefined)).toBe('income');
+  });
+
+  it("gives a sub-category its parent's kind and allows only one level", () => {
+    expect(validateCategoryCreate({ parentId: 'food' }, category())).toBe('expense');
+    expect(
+      errorOf(() => validateCategoryCreate({ parentId: 'r' }, category({ parentId: 'food' })))
+        .field,
+    ).toBe('parentId');
+    expect(
+      errorOf(() => validateCategoryCreate({ parentId: 'food', kind: 'income' }, category())).field,
+    ).toBe('kind');
+    expect(
+      errorOf(() => validateCategoryCreate({ parentId: 'u' }, category({ isSystem: true }))).field,
+    ).toBe('parentId');
+  });
+
+  it("doesn't allow renaming or archiving system categories", () => {
+    const system = category({ name: 'Unaccounted', isSystem: true });
+    expect(errorOf(() => validateCategoryUpdate(system, { name: 'X' })).code).toBe('CONFLICT');
+    expect(errorOf(() => validateCategoryUpdate(system, { archived: true })).code).toBe('CONFLICT');
+    expect(() =>
+      validateCategoryUpdate(category(), { name: 'Eating out', archived: true }),
+    ).not.toThrow();
+  });
+});
+
+describe('validateAccountUpdate', () => {
+  const a = { name: 'HDFC', currency: 'INR', openingDate: '2026-01-01' };
+  it("doesn't allow a currency change once there are transactions", () => {
+    expect(
+      errorOf(() =>
+        validateAccountUpdate(
+          a,
+          { currency: 'AED' },
+          { transactionCount: 1, earliestTransactionDate: '2026-02-01' },
+        ),
+      ).code,
+    ).toBe('CONFLICT');
+    expect(() =>
+      validateAccountUpdate(
+        a,
+        { currency: 'AED' },
+        { transactionCount: 0, earliestTransactionDate: null },
+      ),
+    ).not.toThrow();
+  });
+
+  it("doesn't allow moving the opening date past an existing transaction", () => {
+    expect(
+      errorOf(() =>
+        validateAccountUpdate(
+          a,
+          { openingDate: '2026-03-01' },
+          { transactionCount: 1, earliestTransactionDate: '2026-02-01' },
+        ),
+      ).field,
+    ).toBe('openingDate');
+    expect(() =>
+      validateAccountUpdate(
+        a,
+        { openingDate: '2026-02-01' },
+        { transactionCount: 1, earliestTransactionDate: '2026-02-01' },
+      ),
+    ).not.toThrow();
+  });
+});

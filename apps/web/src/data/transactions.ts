@@ -1,0 +1,57 @@
+import type { Transaction, TransactionCreate, TransactionQuery, TransactionUpdate } from '@mm/core';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { request } from './api';
+import { keys } from './keys';
+
+export function useTransactions(filters: TransactionQuery, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: keys.transactions(filters),
+    queryFn: () => request<Transaction[]>('GET', '/transactions', { query: filters }),
+    placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
+  });
+}
+
+export function useTransaction(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.transaction(id ?? ''),
+    queryFn: () => request<Transaction>('GET', `/transactions/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+/** Any transaction change can move balances, summaries and lists. */
+function useInvalidateLedger() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['transactions'] }),
+      qc.invalidateQueries({ queryKey: ['summary'] }),
+      qc.invalidateQueries({ queryKey: keys.accounts }),
+    ]);
+}
+
+export function useCreateTransaction() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: (input: TransactionCreate) => request<Transaction>('POST', '/transactions', { body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateTransaction() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: ({ id, ...input }: TransactionUpdate & { id: string }) =>
+      request<Transaction>('PATCH', `/transactions/${id}`, { body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteTransaction() {
+  const invalidate = useInvalidateLedger();
+  return useMutation({
+    mutationFn: (id: string) => request<void>('DELETE', `/transactions/${id}`),
+    onSuccess: invalidate,
+  });
+}

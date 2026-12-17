@@ -1,0 +1,72 @@
+# MoneyManager .gitignore
+# Rule R10/R11: private financial data and secrets are never committed.
+
+# ── Dependencies, builds, caches ───────────────────────────────
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.cache/
+
+# ── Cloudflare / wrangler ──────────────────────────────────────
+# Local D1 databases (dev: .wrangler/state, E2E: .wrangler/e2e-state) and build state.
+.wrangler/
+
+# ── Secrets ────────────────────────────────────────────────────
+# Local Worker secrets and env files; templates (*.example) may be committed.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+credentials*.json
+service-account*.json
+
+# ── Private financial data ─────────────────────────────────────
+# Owner's sheets, statements, SMS samples (see data/README.md) and database exports.
+data/*
+!data/README.md
+backups/
+# Safety net: these file types are private wherever they appear, except synthetic
+# test fixtures under a `fixtures/` folder.
+*.xlsx
+*.xls
+*.ods
+*.pdf
+*.ofx
+*.qif
+*.sqlite
+*.sqlite3
+*.db
+*.sql.gz
+!**/fixtures/**
+
+# ── Tests ──────────────────────────────────────────────────────
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# ── Logs ───────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# ── OS / editors / local tools ─────────────────────────────────
+.DS_Store
+._*
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.claude/settings.local.json

@@ -1,0 +1,11 @@
+import type { TransactionQuery } from '@mm/core';
+
+/** TanStack Query keys. Invalidate by prefix, e.g. ['transactions']. */
+export const keys = {
+  accounts: ['accounts'] as const,
+  categories: ['categories'] as const,
+  settings: ['settings'] as const,
+  summary: (month: string) => ['summary', month] as const,
+  transactions: (filters: TransactionQuery) => ['transactions', 'list', filters] as const,
+  transaction: (id: string) => ['transactions', 'one', id] as const,
+};

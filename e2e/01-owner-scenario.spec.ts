@@ -1,0 +1,134 @@
+/**
+ * The owner's verification steps (IMPLEMENTATION_PLAN Phase 1, 🧪 steps 2–9), driven through the UI.
+ */
+import { expect, test } from '@playwright/test';
+import { accountRow, addAccount, addTxn, expectBalance, expectToast, totals } from './helpers';
+
+test.describe.configure({ mode: 'serial' });
+
+test('step 2: add the four accounts', async ({ page }) => {
+  await addAccount(page, { name: 'HDFC', type: 'Bank', currency: 'INR', opening: '100,000' });
+  await addAccount(page, {
+    name: 'HDFC Card',
+    type: 'Credit card',
+    currency: 'INR',
+    opening: '-5,000',
+  });
+  await addAccount(page, { name: 'Mashreq', type: 'Bank', currency: 'AED', opening: '2,000' });
+  await addAccount(page, { name: 'Lent', type: 'Lent', currency: 'INR', opening: '0' });
+
+  await page.goto('/accounts');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹100,000');
+  await expect(accountRow(page, 'HDFC Card')).toContainText('-₹5,000');
+  await expect(accountRow(page, 'Mashreq')).toContainText(/AED\s?2,000/);
+  await expect(accountRow(page, 'Lent')).toContainText('₹0');
+});
+
+test('step 3: a ₹450 Food expense on the card', async ({ page }) => {
+  await addTxn(page, { type: 'Expense', amount: '450', category: 'Food', account: 'HDFC Card' });
+  await expectBalance(page, 'HDFC Card', '-₹5,450');
+  await page.goto('/');
+  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+});
+
+test('step 4: ₹90,800 salary into HDFC', async ({ page }) => {
+  await addTxn(page, { type: 'Income', amount: '90,800', category: 'Salary', account: 'HDFC' });
+  await expectBalance(page, 'HDFC', '₹190,800');
+  await page.goto('/');
+  await expect(totals(page, 'INR')).toContainText('Income₹90,800');
+});
+
+test('step 5: Pay card bill does not count as spending again', async ({ page }) => {
+  await page.goto('/add');
+  await page.getByRole('button', { name: 'Pay card bill' }).click();
+  // The shortcut prefills a transfer for the amount owed.
+  await expect(page.getByRole('radio', { name: 'Transfer' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(page.getByLabel('Amount')).toHaveValue('5450.00');
+  await expect(page.getByLabel('To', { exact: true })).toHaveValue(/.+/);
+  await page.getByRole('button', { name: 'Add transfer' }).click();
+  await expectToast(page, 'Added');
+
+  await page.goto('/accounts');
+  await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹185,350');
+  await page.goto('/');
+  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+});
+
+test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ page }) => {
+  await page.goto('/add');
+  await page.getByRole('button', { name: 'Lend' }).click();
+  await page.getByLabel('Amount').fill('1,000');
+  await page.getByRole('button', { name: 'Add transfer' }).click();
+  await expectToast(page, 'Added');
+
+  await expectBalance(page, 'Lent', '₹1,000');
+  await expectBalance(page, 'HDFC', '₹184,350');
+  await page.goto('/');
+  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+});
+
+test('step 7: an AED expense is totalled separately', async ({ page }) => {
+  await addTxn(page, {
+    type: 'Expense',
+    amount: '50',
+    category: 'Food',
+    account: 'Mashreq',
+    merchant: 'Carrefour',
+  });
+  await page.goto('/');
+  await expect(totals(page, 'INR')).toContainText('Spending₹450');
+  await expect(totals(page, 'AED')).toContainText(/Spending\s*AED\s?50/);
+  await expectBalance(page, 'Mashreq', 'AED');
+  await expect(accountRow(page, 'Mashreq')).toContainText(/1,950/);
+});
+
+test('step 8: closing Mashreq hides it from Add but keeps its history; reopening brings it back', async ({
+  page,
+}) => {
+  await page.goto('/accounts');
+  await accountRow(page, 'Mashreq').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close account' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Close account' }).click();
+  await expectToast(page, 'Mashreq closed');
+
+  await page.goto('/add');
+  await expect(
+    page.getByLabel('Account', { exact: true }).locator('option', { hasText: 'Mashreq' }),
+  ).toHaveCount(0);
+
+  await page.goto('/transactions');
+  await expect(page.getByText('Carrefour')).toBeVisible();
+
+  await page.goto('/accounts');
+  await page.getByText(/Closed accounts \(1\)/).click();
+  await accountRow(page, 'Mashreq').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reopen account' }).click();
+  await expectToast(page, 'Mashreq reopened');
+
+  await page.goto('/add');
+  await expect(
+    page.getByLabel('Account', { exact: true }).locator('option', { hasText: 'Mashreq' }),
+  ).toHaveCount(1);
+});
+
+test('step 9: data is still there after a reload', async ({ page }) => {
+  await page.goto('/accounts');
+  await page.reload();
+  await expect(accountRow(page, 'HDFC')).toContainText('₹184,350');
+  await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
+  await expect(accountRow(page, 'Lent')).toContainText('₹1,000');
+});
+
+test('closing an account asks for confirmation and can be cancelled', async ({ page }) => {
+  await page.goto('/accounts');
+  await accountRow(page, 'Lent').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close account' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+  await expect(accountRow(page, 'Lent')).toBeVisible();
+  await expect(page.getByText(/Closed accounts/)).toHaveCount(0);
+});

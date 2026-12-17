@@ -1,0 +1,100 @@
+import { countsTowardBalance } from './balance';
+import type { Category, CategoryTotal, CurrencyTotals, Transaction } from './schemas';
+
+export type SummaryTransaction = Pick<
+  Transaction,
+  'type' | 'status' | 'date' | 'currency' | 'amount' | 'categoryId'
+> & { deletedAt: string | null };
+
+export type SummaryCategory = Pick<Category, 'id' | 'name' | 'parentId'>;
+
+/**
+ * One month's figures, kept separate per currency (no conversion before Phase 3):
+ * income, spending = expenses − refunds, and both broken down by top-level category.
+ * Transfers (including card payments and lending) never count as spending or income.
+ */
+export function monthSummary(
+  transactions: readonly SummaryTransaction[],
+  categories: readonly SummaryCategory[],
+  month: string,
+): CurrencyTotals[] {
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const topLevel = (categoryId: string | null): SummaryCategory | undefined => {
+    let category = categoryId ? categoryById.get(categoryId) : undefined;
+    // Two levels only, but walk up defensively.
+    for (let i = 0; category?.parentId && i < 5; i++) {
+      category = categoryById.get(category.parentId) ?? category;
+      if (!category.parentId) break;
+    }
+    return category;
+  };
+
+  interface Acc {
+    totals: CurrencyTotals;
+    spending: Map<string | null, number>;
+    income: Map<string | null, number>;
+  }
+  const byCurrency = new Map<string, Acc>();
+  const accFor = (currency: string): Acc => {
+    let acc = byCurrency.get(currency);
+    if (!acc) {
+      acc = {
+        totals: {
+          currency,
+          income: 0,
+          spending: 0,
+          expenses: 0,
+          refunds: 0,
+          spendingByCategory: [],
+          incomeByCategory: [],
+        },
+        spending: new Map(),
+        income: new Map(),
+      };
+      byCurrency.set(currency, acc);
+    }
+    return acc;
+  };
+  const add = (map: Map<string | null, number>, key: string | null, delta: number) =>
+    map.set(key, (map.get(key) ?? 0) + delta);
+
+  for (const t of transactions) {
+    if (!countsTowardBalance(t) || !t.date.startsWith(`${month}-`)) continue;
+    if (t.type === 'transfer') continue;
+    const acc = accFor(t.currency);
+    const key = topLevel(t.categoryId)?.id ?? null;
+    switch (t.type) {
+      case 'expense':
+        acc.totals.expenses += t.amount;
+        add(acc.spending, key, t.amount);
+        break;
+      case 'refund':
+        acc.totals.refunds += t.amount;
+        add(acc.spending, key, -t.amount);
+        break;
+      case 'income':
+        acc.totals.income += t.amount;
+        add(acc.income, key, t.amount);
+        break;
+    }
+  }
+
+  const toList = (map: Map<string | null, number>): CategoryTotal[] =>
+    [...map.entries()]
+      .filter(([, amount]) => amount !== 0)
+      .map(([categoryId, amount]) => ({
+        categoryId,
+        name: categoryId ? (categoryById.get(categoryId)?.name ?? 'Unknown') : 'Uncategorized',
+        amount,
+      }))
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+
+  return [...byCurrency.values()]
+    .map(({ totals, spending, income }) => ({
+      ...totals,
+      spending: totals.expenses - totals.refunds,
+      spendingByCategory: toList(spending),
+      incomeByCategory: toList(income),
+    }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}

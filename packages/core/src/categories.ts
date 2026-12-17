@@ -1,0 +1,95 @@
+/**
+ * Starter categories (SPEC §6.2; owner-approved two-level set, SPEC Q10).
+ * IDs are fixed, valid UUIDv7 strings so the seed is idempotent across databases.
+ */
+import type { CategoryKind } from './schemas';
+
+export interface SeedCategory {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+  parentId: string | null;
+  isSystem: boolean;
+  sortOrder: number;
+}
+
+const seedId = (n: number) => `0194f000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+export const UNCATEGORIZED_ID = seedId(1);
+export const UNACCOUNTED_ID = seedId(2);
+
+type Tree = Array<[name: string, children?: string[]]>;
+
+const EXPENSE: Tree = [
+  ['Food', ['Restaurants', 'Food delivery', 'Coffee & snacks']],
+  ['Groceries'],
+  ['Transport', ['Fuel', 'Cab & auto', 'Public transport', 'Parking & tolls']],
+  ['Rent'],
+  ['Utilities', ['Electricity', 'Water', 'Gas', 'Mobile & internet']],
+  ['Shopping', ['Clothing', 'Electronics', 'Home & kitchen']],
+  ['Health', ['Doctor', 'Pharmacy', 'Fitness']],
+  ['Insurance'],
+  ['Travel', ['Flights', 'Hotels', 'Local travel']],
+  ['Entertainment'],
+  ['Subscriptions'],
+  ['Family'],
+  ['Personal care'],
+  ['Education'],
+  ['Gifts & donations'],
+  ['Home & maintenance'],
+  ['Fees & Charges', ['Bank fees', 'Card interest', 'Forex markup']],
+  ['Taxes'],
+];
+
+const INCOME: Tree = [
+  ['Salary'],
+  ['Interest'],
+  ['Dividend'],
+  ['Cashback & rewards'],
+  ['Gifts received'],
+  ['Other income'],
+];
+
+function build(): SeedCategory[] {
+  const out: SeedCategory[] = [
+    {
+      id: UNCATEGORIZED_ID,
+      name: 'Uncategorized',
+      kind: 'both',
+      parentId: null,
+      isSystem: true,
+      sortOrder: 900,
+    },
+    {
+      id: UNACCOUNTED_ID,
+      name: 'Unaccounted',
+      kind: 'both',
+      parentId: null,
+      isSystem: true,
+      sortOrder: 901,
+    },
+  ];
+  let n = 0x100;
+  const add = (tree: Tree, kind: CategoryKind) => {
+    tree.forEach(([name, children = []], i) => {
+      const id = seedId(n++);
+      out.push({ id, name, kind, parentId: null, isSystem: false, sortOrder: i });
+      children.forEach((child, j) =>
+        out.push({
+          id: seedId(n++),
+          name: child,
+          kind,
+          parentId: id,
+          isSystem: false,
+          sortOrder: j,
+        }),
+      );
+    });
+  };
+  add(EXPENSE, 'expense');
+  n = 0x200;
+  add(INCOME, 'income');
+  return out;
+}
+
+export const STARTER_CATEGORIES: readonly SeedCategory[] = build();

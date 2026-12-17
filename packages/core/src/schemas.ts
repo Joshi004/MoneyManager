@@ -1,0 +1,262 @@
+/**
+ * Zod schemas and types shared by the API and the web app (R12).
+ * JSON field names are camelCase; database columns are snake_case (see apps/api/src/db/schema.ts).
+ */
+import { z } from 'zod';
+import { MONTH_RE, isValidDate } from './dates';
+
+// ---------- Primitives ----------
+
+export const IdSchema = z.uuid({ message: 'Invalid id' });
+
+export const DateSchema = z
+  .string()
+  .refine(isValidDate, { message: 'Use a real date in the form YYYY-MM-DD' });
+
+export const MonthSchema = z
+  .string()
+  .regex(MONTH_RE, { message: 'Use a month in the form YYYY-MM' });
+
+export const CurrencySchema = z
+  .string()
+  .trim()
+  .transform((s) => s.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{3}$/, { message: 'Use a 3-letter currency code, e.g. INR' }));
+
+/** Integer minor units. Never a float (R13). */
+export const MinorSchema = z.int({ message: 'Amount must be a whole number of minor units' });
+export const PositiveMinorSchema = MinorSchema.positive({
+  message: 'Amount must be more than zero',
+});
+
+const name = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1, { message: 'Name is required' })
+    .max(max, { message: `At most ${max} characters` });
+
+/** Optional free text: empty strings become null. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, { message: `At most ${max} characters` })
+    .nullish()
+    .transform((s) => (s ? s : null));
+
+// ---------- Enums ----------
+
+export const ACCOUNT_TYPES = ['bank', 'credit_card', 'wallet', 'cash', 'lent', 'other'] as const;
+export const AccountTypeSchema = z.enum(ACCOUNT_TYPES);
+export type AccountType = z.infer<typeof AccountTypeSchema>;
+
+export const AccountStatusSchema = z.enum(['active', 'closed']);
+export type AccountStatus = z.infer<typeof AccountStatusSchema>;
+
+export const TXN_TYPES = ['expense', 'income', 'transfer', 'refund'] as const;
+export const TxnTypeSchema = z.enum(TXN_TYPES);
+export type TxnType = z.infer<typeof TxnTypeSchema>;
+
+export const TxnStatusSchema = z.enum(['pending', 'confirmed', 'ignored']);
+export type TxnStatus = z.infer<typeof TxnStatusSchema>;
+
+export const TxnSourceSchema = z.enum(['manual', 'sms', 'email', 'statement', 'import']);
+export type TxnSource = z.infer<typeof TxnSourceSchema>;
+
+/** `both` is used only by system categories ("Uncategorized", "Unaccounted"). */
+export const CategoryKindSchema = z.enum(['expense', 'income', 'both']);
+export type CategoryKind = z.infer<typeof CategoryKindSchema>;
+
+export const DigitGroupingSchema = z.enum(['international', 'indian']);
+
+// ---------- Entities (API responses) ----------
+
+const timestamps = {
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  deletedAt: z.string().nullable(),
+};
+
+export const AccountSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  type: AccountTypeSchema,
+  institution: z.string().nullable(),
+  currency: z.string(),
+  last4: z.string().nullable(),
+  openingBalance: MinorSchema,
+  openingDate: DateSchema,
+  status: AccountStatusSchema,
+  closedOn: DateSchema.nullable(),
+  notes: z.string().nullable(),
+  ...timestamps,
+});
+export type Account = z.infer<typeof AccountSchema>;
+
+export const CategorySchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  parentId: IdSchema.nullable(),
+  kind: CategoryKindSchema,
+  isSystem: z.boolean(),
+  archivedAt: z.string().nullable(),
+  sortOrder: z.int(),
+  ...timestamps,
+});
+export type Category = z.infer<typeof CategorySchema>;
+
+export const TransactionSchema = z.object({
+  id: IdSchema,
+  date: DateSchema,
+  type: TxnTypeSchema,
+  status: TxnStatusSchema,
+  source: TxnSourceSchema,
+  accountId: IdSchema,
+  /** The account's currency (denormalised so summaries need no join). */
+  currency: z.string(),
+  amount: PositiveMinorSchema,
+  counterAccountId: IdSchema.nullable(),
+  counterAmount: MinorSchema.nullable(),
+  categoryId: IdSchema.nullable(),
+  merchant: z.string().nullable(),
+  note: z.string().nullable(),
+  refNo: z.string().nullable(),
+  location: z.string().nullable(),
+  // Multi-currency fields (SPEC §6.3): nullable until Phase 3.
+  originalAmount: MinorSchema.nullable(),
+  originalCurrency: z.string().nullable(),
+  baseAmount: MinorSchema.nullable(),
+  fxRate: z.number().nullable(),
+  isAdjustment: z.boolean(),
+  ...timestamps,
+});
+export type Transaction = z.infer<typeof TransactionSchema>;
+
+export const SettingsSchema = z.object({
+  baseCurrency: z.string(),
+  digitGrouping: DigitGroupingSchema,
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export const DEFAULT_SETTINGS: Settings = { baseCurrency: 'INR', digitGrouping: 'international' };
+
+// ---------- API inputs ----------
+
+export const AccountCreateSchema = z.object({
+  id: IdSchema.optional(),
+  name: name(60),
+  type: AccountTypeSchema,
+  institution: optionalText(60),
+  currency: CurrencySchema,
+  last4: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((s) => (s ? s : null))
+    .pipe(
+      z
+        .string()
+        .regex(/^\d{4}$/, { message: 'Enter exactly 4 digits' })
+        .nullable(),
+    ),
+  openingBalance: MinorSchema.default(0),
+  openingDate: DateSchema,
+  notes: optionalText(500),
+});
+export type AccountCreate = z.input<typeof AccountCreateSchema>;
+
+export const AccountUpdateSchema = AccountCreateSchema.omit({ id: true }).partial();
+export type AccountUpdate = z.input<typeof AccountUpdateSchema>;
+
+export const AccountCloseSchema = z.object({ closedOn: DateSchema.optional() });
+
+export const CategoryCreateSchema = z.object({
+  id: IdSchema.optional(),
+  name: name(40),
+  /** A sub-category takes its parent's kind; `kind` is required for a top-level category. */
+  parentId: IdSchema.nullish(),
+  kind: z.enum(['expense', 'income']).optional(),
+});
+export type CategoryCreate = z.input<typeof CategoryCreateSchema>;
+
+export const CategoryUpdateSchema = z.object({
+  name: name(40).optional(),
+  archived: z.boolean().optional(),
+  sortOrder: z.int().optional(),
+});
+export type CategoryUpdate = z.input<typeof CategoryUpdateSchema>;
+
+export const TransactionCreateSchema = z.object({
+  id: IdSchema.optional(),
+  date: DateSchema,
+  type: TxnTypeSchema,
+  accountId: IdSchema,
+  counterAccountId: IdSchema.nullish(),
+  amount: PositiveMinorSchema,
+  categoryId: IdSchema.nullish(),
+  merchant: optionalText(100),
+  note: optionalText(500),
+  refNo: optionalText(60),
+  location: optionalText(100),
+  status: TxnStatusSchema.default('confirmed'),
+  source: TxnSourceSchema.default('manual'),
+});
+export type TransactionCreate = z.input<typeof TransactionCreateSchema>;
+
+export const TransactionUpdateSchema = TransactionCreateSchema.omit({ id: true, source: true })
+  .partial()
+  .extend({ status: TxnStatusSchema.optional() });
+export type TransactionUpdate = z.input<typeof TransactionUpdateSchema>;
+
+export const TransactionQuerySchema = z.object({
+  month: MonthSchema.optional(),
+  accountId: IdSchema.optional(),
+  categoryId: IdSchema.optional(),
+  type: TxnTypeSchema.optional(),
+  q: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+});
+export type TransactionQuery = z.infer<typeof TransactionQuerySchema>;
+
+export const SummaryQuerySchema = z.object({ month: MonthSchema });
+
+export const SettingsUpdateSchema = z
+  .object({
+    baseCurrency: CurrencySchema,
+    digitGrouping: DigitGroupingSchema,
+  })
+  .partial();
+export type SettingsUpdate = z.input<typeof SettingsUpdateSchema>;
+
+// ---------- Summary response ----------
+
+export interface CategoryTotal {
+  /** Top-level category id (sub-categories are rolled up); null when uncategorised. */
+  categoryId: string | null;
+  name: string;
+  amount: number;
+}
+
+export interface CurrencyTotals {
+  currency: string;
+  income: number;
+  /** Expenses − refunds. Transfers never count. */
+  spending: number;
+  expenses: number;
+  refunds: number;
+  spendingByCategory: CategoryTotal[];
+  incomeByCategory: CategoryTotal[];
+}
+
+export interface AccountBalance {
+  accountId: string;
+  currency: string;
+  balance: number;
+}
+
+export interface MonthSummaryResponse {
+  month: string;
+  totals: CurrencyTotals[];
+  balances: AccountBalance[];
+}

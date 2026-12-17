@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import type { MonthSummaryResponse } from '@mm/core';
+import { api, categoryId, createAccount, createTxn, MONTH } from './helpers';
+
+describe('summary: the owner verification scenario (PLAN Phase 1 🧪 steps 2–8)', () => {
+  it('produces the expected balances and per-currency totals', async () => {
+    const hdfc = await createAccount({ name: 'HDFC', openingBalance: 100_000_00 });
+    const card = await createAccount({
+      name: 'HDFC Card',
+      type: 'credit_card',
+      openingBalance: -5_000_00,
+    });
+    const mashreq = await createAccount({
+      name: 'Mashreq',
+      currency: 'AED',
+      openingBalance: 2_000_00,
+    });
+    const lent = await createAccount({ name: 'Lent', type: 'lent', openingBalance: 0 });
+
+    const balances = async () => {
+      const s = (await api<MonthSummaryResponse>('GET', `/summary?month=${MONTH}`)).body;
+      return { s, b: Object.fromEntries(s.balances.map((x) => [x.accountId, x.balance])) };
+    };
+
+    await createTxn({
+      type: 'expense',
+      accountId: card.id,
+      amount: 450_00,
+      categoryId: categoryId('Food'),
+    });
+    let { s, b } = await balances();
+    expect(b[card.id]).toBe(-5_450_00);
+    expect(s.totals).toHaveLength(1);
+    expect(s.totals[0]?.spendingByCategory).toEqual([
+      { categoryId: categoryId('Food'), name: 'Food', amount: 450_00 },
+    ]);
+
+    await createTxn({
+      type: 'income',
+      accountId: hdfc.id,
+      amount: 90_800_00,
+      categoryId: categoryId('Salary'),
+    });
+    ({ b } = await balances());
+    expect(b[hdfc.id]).toBe(190_800_00);
+
+    // Pay card bill: the key check, spending is still ₹450.
+    await createTxn({
+      type: 'transfer',
+      accountId: hdfc.id,
+      counterAccountId: card.id,
+      amount: 5_450_00,
+    });
+    ({ s, b } = await balances());
+    expect(b[card.id]).toBe(0);
+    expect(b[hdfc.id]).toBe(185_350_00);
+    expect(s.totals[0]?.spending).toBe(450_00);
+
+    // Lend.
+    await createTxn({
+      type: 'transfer',
+      accountId: hdfc.id,
+      counterAccountId: lent.id,
+      amount: 1_000_00,
+    });
+    ({ s, b } = await balances());
+    expect(b[lent.id]).toBe(1_000_00);
+    expect(s.totals[0]?.spending).toBe(450_00);
+
+    // AED stays separate.
+    await createTxn({
+      type: 'expense',
+      accountId: mashreq.id,
+      amount: 50_00,
+      categoryId: categoryId('Food'),
+    });
+    ({ s } = await balances());
+    expect(s.totals.map((t) => [t.currency, t.spending, t.income])).toEqual([
+      ['AED', 50_00, 0],
+      ['INR', 450_00, 90_800_00],
+    ]);
+
+    // A refund reduces spending; a pending item doesn't count.
+    await createTxn({
+      type: 'refund',
+      accountId: card.id,
+      amount: 50_00,
+      categoryId: categoryId('Food'),
+    });
+    await createTxn({
+      type: 'expense',
+      accountId: card.id,
+      amount: 99_00,
+      categoryId: categoryId('Food'),
+      status: 'pending',
+    });
+    ({ s } = await balances());
+    expect(s.totals.find((t) => t.currency === 'INR')?.spending).toBe(400_00);
+  });
+
+  it('requires a valid month', async () => {
+    expect((await api('GET', '/summary')).status).toBe(400);
+    expect((await api('GET', '/summary?month=2026-12-01')).status).toBe(400);
+  });
+});
+
+describe('settings', () => {
+  it('returns defaults and saves changes', async () => {
+    expect((await api('GET', '/settings')).body).toEqual({
+      baseCurrency: 'INR',
+      digitGrouping: 'international',
+    });
+    const res = await api('PATCH', '/settings', { digitGrouping: 'indian' });
+    expect(res.body).toEqual({ baseCurrency: 'INR', digitGrouping: 'indian' });
+    expect((await api('PATCH', '/settings', { digitGrouping: 'roman' })).status).toBe(400);
+  });
+});
+
+describe('health', () => {
+  it('responds', async () => {
+    expect((await api('GET', '/health')).body).toMatchObject({ ok: true });
+  });
+});

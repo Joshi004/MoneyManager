@@ -5,7 +5,7 @@
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
 | **Last updated** | 2026-12-17 |
-| **Current phase** | Phase 1: not started |
+| **Current phase** | Phase 1: ready for your review |
 
 ## How to read this document
 
@@ -30,7 +30,7 @@ It has two readers:
 
 | Phase | Name | Milestone | Size | Status | Verified on |
 |---|---|---|---|---|---|
-| 1 | Local MVP: accounts and expenses on your Mac | A | L | ⬜ | |
+| 1 | Local MVP: accounts and expenses on your Mac | A | L | 🔍 | |
 | 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ⬜ | |
 | 3 | Multi-currency and automatic exchange rates | B | M | ⬜ | |
 | 4 | Month-end close and tally | B | M | ⬜ | |
@@ -127,7 +127,7 @@ Follow these in every phase.
 ## 4. Definition of Done (every phase)
 
 - [ ] Every checklist item is ticked, or deferred with a reason and a destination (a later phase, or the backlog in Phase 14).
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build` pass.
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` pass.
 - [ ] New logic has tests. Money, tally, FX and parsing logic has thorough unit tests.
 - [ ] DESIGN.md describes the tables, endpoints, screens and jobs added or changed.
 - [ ] README.md is updated if commands or setup changed.
@@ -164,7 +164,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 
 ## Phase 1: Local MVP (accounts and expenses on your Mac)
 
-**Status:** ⬜ · **Milestone:** A · **Size:** L · **Depends on:** nothing
+**Status:** 🔍 · **Milestone:** A · **Size:** L · **Depends on:** nothing
 
 ### In plain words
 The first, basic version of the app, running only on your Mac, in your browser at `http://localhost:5173`. You can:
@@ -196,46 +196,46 @@ Nothing is online yet, and there's no login. The data lives in a local copy of t
 ### 🤖 Agent checklist
 
 **A. Foundation**
-- [ ] 1.1 Check the toolchain: Node.js current LTS (22 or newer) and pnpm (via `corepack enable`). If either is missing, stop and give the owner install steps.
-- [ ] 1.2 Create the pnpm workspace following SPEC §7.3: `apps/web`, `apps/api`, `packages/core`, `scripts/`. Root scripts: `dev`, `build`, `test`, `typecheck`, `lint`, `format`, `db:migrate:local`, `db:seed:local`, `db:reset:local`.
-- [ ] 1.3 Shared config: strict `tsconfig` base, ESLint, Prettier, `.editorconfig`, `.nvmrc`.
-- [ ] 1.4 `.gitignore` covering at least `node_modules/`, `dist/`, `.wrangler/`, `.dev.vars`, `.env*`, `backups/` and `data/*` (but keep `data/README.md`, which explains what goes in `data/` and that it's never committed).
-- [ ] 1.5 `AGENTS.md`: a short guide for any AI agent. It points to SPEC.md, IMPLEMENTATION_PLAN.md and DESIGN.md, summarises §3's rules (especially R9–R22), and lists the commands. `CLAUDE.md` contains `@AGENTS.md`, so Claude Code loads the same rules.
+- [x] 1.1 Check the toolchain: Node.js current LTS (22 or newer) and pnpm (via `corepack enable`). If either is missing, stop and give the owner install steps.
+- [x] 1.2 Create the pnpm workspace following SPEC §7.3: `apps/web`, `apps/api`, `packages/core`, `scripts/`. Root scripts: `dev`, `build`, `test`, `typecheck`, `lint`, `format`, `db:migrate:local`, `db:seed:local`, `db:reset:local`.
+- [x] 1.3 Shared config: strict `tsconfig` base, ESLint, Prettier, `.editorconfig`, `.nvmrc`.
+- [x] 1.4 `.gitignore` covering at least `node_modules/`, `dist/`, `.wrangler/`, `.dev.vars`, `.env*`, `backups/` and `data/*` (but keep `data/README.md`, which explains what goes in `data/` and that it's never committed).
+- [x] 1.5 `AGENTS.md`: a short guide for any AI agent. It points to SPEC.md, IMPLEMENTATION_PLAN.md and DESIGN.md, summarises §3's rules (especially R9–R22), and lists the commands. `CLAUDE.md` contains `@AGENTS.md`, so Claude Code loads the same rules.
 
 **B. Core logic (`packages/core`)**
-- [ ] 1.6 Money utilities: minor-unit precision per currency (2 decimals for INR, AED, USD and most others; 0 for JPY and the like); parse user input ("1,234.50" → 123450); format with currency symbol and digit grouping (international `443,106` by default, matching the sheet; Indian `4,43,106` as a setting). Tests.
-- [ ] 1.7 Zod schemas and types: Account, Category, Transaction (types; `status` pending/confirmed/ignored, default confirmed; `source` manual/sms/email/statement/import, default manual), API inputs.
-- [ ] 1.8 Balance function: account balance = opening balance + the effect of each confirmed transaction (expense −, refund +, income +, transfer − on the source and + on the destination). Credit-card balances are negative when money is owed. Tests, including card payments and lending.
-- [ ] 1.9 Month summary function, per currency: income, spending (expenses − refunds), spending by category. Transfers are excluded. Tests proving transfers never count as spending.
+- [x] 1.6 Money utilities: minor-unit precision per currency (2 decimals for INR, AED, USD and most others; 0 for JPY and the like); parse user input ("1,234.50" → 123450); format with currency symbol and digit grouping (international `443,106` by default, matching the sheet; Indian `4,43,106` as a setting). Tests.
+- [x] 1.7 Zod schemas and types: Account, Category, Transaction (types; `status` pending/confirmed/ignored, default confirmed; `source` manual/sms/email/statement/import, default manual), API inputs.
+- [x] 1.8 Balance function: account balance = opening balance + the effect of each confirmed transaction (expense −, refund +, income +, transfer − on the source and + on the destination). Credit-card balances are negative when money is owed. Tests, including card payments and lending.
+- [x] 1.9 Month summary function, per currency: income, spending (expenses − refunds), spending by category. Transfers are excluded. Tests proving transfers never count as spending.
 
 **C. API and database (`apps/api`)**
-- [ ] 1.10 Hono app on Workers with a local D1 binding `DB` (wrangler config). `GET /api/health`.
-- [ ] 1.11 Drizzle schema and first migration: `accounts`, `categories`, `transactions`, `settings`, following R13–R15. Transactions also carry the SPEC §6.2 fields needed later, nullable until used: `original_amount`, `original_currency`, `base_amount`, `fx_rate`, `counter_account_id`, `counter_amount`, `merchant`, `ref_no`, `location`, `is_adjustment`, plus `status` and `source`. Migrations go in `apps/api/migrations` and are applied with wrangler.
-- [ ] 1.12 Seed script: starter categories (the SPEC §6.2 list, plus sub-categories where useful) and the system categories "Uncategorized" and "Unaccounted". 🙋 Show the list to the owner before finalising it.
-- [ ] 1.13 Endpoints:
+- [x] 1.10 Hono app on Workers with a local D1 binding `DB` (wrangler config). `GET /api/health`.
+- [x] 1.11 Drizzle schema and first migration: `accounts`, `categories`, `transactions`, `settings`, following R13–R15. Transactions also carry the SPEC §6.2 fields needed later, nullable until used: `original_amount`, `original_currency`, `base_amount`, `fx_rate`, `counter_account_id`, `counter_amount`, `merchant`, `ref_no`, `location`, `is_adjustment`, plus `status` and `source`. Migrations go in `apps/api/migrations` and are applied with wrangler.
+- [x] 1.12 Seed script: starter categories (the SPEC §6.2 list, plus sub-categories where useful) and the system categories "Uncategorized" and "Unaccounted". 🙋 Show the list to the owner before finalising it.
+- [x] 1.13 Endpoints:
   - Accounts: `GET /api/accounts`, `POST /api/accounts`, `PATCH /api/accounts/:id`, `POST /api/accounts/:id/close`, `POST /api/accounts/:id/reopen` (no delete)
   - Categories: `GET /api/categories`, `POST /api/categories`, `PATCH /api/categories/:id` (rename, archive)
   - Transactions: `GET /api/transactions?month=YYYY-MM&accountId=&categoryId=&type=&q=`, `POST /api/transactions`, `PATCH /api/transactions/:id`, `DELETE /api/transactions/:id` (soft delete)
   - Summary: `GET /api/summary?month=YYYY-MM` (month totals per currency, by category; account balances)
   - Settings: `GET /api/settings`, `PATCH /api/settings`
-- [ ] 1.14 Validation rules: amount > 0 (the direction comes from the type); expense, income and refund need a category; a transfer needs two different accounts in the same currency (cross-currency arrives in Phase 3, so return a clear error); no new transactions on closed accounts (existing ones stay editable).
-- [ ] 1.15 API tests (e.g. with `@cloudflare/vitest-pool-workers`): CRUD, validation errors, closing an account keeps its transactions, summary figures.
+- [x] 1.14 Validation rules: amount > 0 (the direction comes from the type); expense, income and refund need a category; a transfer needs two different accounts in the same currency (cross-currency arrives in Phase 3, so return a clear error); no new transactions on closed accounts (existing ones stay editable); no transaction dated before its account's opening date (SPEC §6.1).
+- [x] 1.15 API tests (e.g. with `@cloudflare/vitest-pool-workers`): CRUD, validation errors, closing an account keeps its transactions, summary figures.
 
 **D. Web app (`apps/web`)**
-- [ ] 1.16 Vite + React + TypeScript + Tailwind CSS + shadcn/ui + React Router + TanStack Query. In dev, Vite proxies `/api` to the local Worker, and `pnpm dev` starts both.
-- [ ] 1.17 All data access goes through hooks in `src/data/` (R18).
-- [ ] 1.18 Layout: mobile-first. On narrow screens, a bottom tab bar (Home · Transactions · ➕ Add · Accounts · More); on wide screens, a sidebar.
-- [ ] 1.19 Home: month picker (default: current month); income and spending per currency; spending by category (sorted list with simple bars); account balances; last 10 transactions.
-- [ ] 1.20 Add / edit transaction: type switch (Expense · Income · Transfer · Refund), plus shortcuts "Pay card bill" and "Lend / Get repaid" that prefill a transfer. Numeric amount input (`inputmode="decimal"`), category grid (recently used first), account picker (last used preselected), date (default today), optional merchant and note. A typical expense should take a few seconds.
-- [ ] 1.21 Transactions: list grouped by day for the chosen month; filter by account, category and type; search merchant and note; tap to edit; delete with confirmation.
-- [ ] 1.22 Accounts: active accounts with balances; closed accounts in a collapsed section; add/edit form (name, type, institution, currency, last 4 digits, opening balance and date); close and reopen.
-- [ ] 1.23 More → Categories (add, rename, archive) and Settings (base currency, shown but not yet used; digit grouping).
-- [ ] 1.24 Empty, loading and error states everywhere; clear form validation messages.
+- [x] 1.16 Vite + React + TypeScript + Tailwind CSS + shadcn/ui + React Router + TanStack Query. In dev, Vite proxies `/api` to the local Worker, and `pnpm dev` starts both.
+- [x] 1.17 All data access goes through hooks in `src/data/` (R18).
+- [x] 1.18 Layout: mobile-first. On narrow screens, a bottom tab bar (Home · Transactions · ➕ Add · Accounts · More); on wide screens, a sidebar.
+- [x] 1.19 Home: month picker (default: current month); income and spending per currency; spending by category (sorted list with simple bars); account balances; last 10 transactions.
+- [x] 1.20 Add / edit transaction: type switch (Expense · Income · Transfer · Refund), plus shortcuts "Pay card bill" and "Lend / Get repaid" that prefill a transfer. Numeric amount input (`inputmode="decimal"`), category grid (recently used first), account picker (last used preselected), date (default today), optional merchant and note. A typical expense should take a few seconds.
+- [x] 1.21 Transactions: list grouped by day for the chosen month; filter by account, category and type; search merchant and note; tap to edit; delete with confirmation.
+- [x] 1.22 Accounts: active accounts with balances; closed accounts in a collapsed section; add/edit form (name, type, institution, currency, last 4 digits, opening balance and date); close and reopen.
+- [x] 1.23 More → Categories (add, rename, archive) and Settings (base currency, shown but not yet used; digit grouping).
+- [x] 1.24 Empty, loading and error states everywhere; clear form validation messages.
 
 **E. Docs and wrap-up**
-- [ ] 1.25 README.md: prerequisites, setup, commands.
-- [ ] 1.26 DESIGN.md (new): folder structure, tables and columns, endpoints, screens, how balances and summaries are calculated, key implementation decisions.
-- [ ] 1.27 Definition of Done (§4), completion record, status 🔍.
+- [x] 1.25 README.md: prerequisites, setup, commands.
+- [x] 1.26 DESIGN.md (new): folder structure, tables and columns, endpoints, screens, how balances and summaries are calculated, key implementation decisions.
+- [x] 1.27 Definition of Done (§4), completion record, status 🔍.
 
 ### 🧪 How you verify
 1. In the project folder, run `pnpm install`, then `pnpm dev`. Open `http://localhost:5173`.
@@ -251,13 +251,34 @@ Nothing is online yet, and there's no login. The data lives in a local copy of t
 
 ### Completion record
 *(Filled in by the agent at the end of the phase.)*
-- Completed on:
-- What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
-- Known issues / follow-ups:
-- Notes for the next phase:
-- Owner verified on:
+- **Completed on:** 2026-12-17 (ready for owner verification)
+- **What was built (key files):**
+  - Workspace: `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `eslint.config.js`, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, `README.md`, `DESIGN.md`, `data/README.md`
+  - `packages/core/src/`: `money.ts`, `dates.ts`, `schemas.ts`, `balance.ts`, `summary.ts`, `validate.ts`, `categories.ts`, `errors.ts`, `ids.ts` (+ 89 unit tests)
+  - `apps/api/`: `wrangler.jsonc`, `src/db/schema.ts`, `migrations/0000_init.sql`, `src/db/seed.ts`, `scripts/{seed,reset-local}.ts`, `src/routes/*.ts`, `src/lib/*.ts` (+ 29 API tests in the Workers runtime)
+  - `apps/web/src/`: `data/*` (API hooks), `routes/*` (Home, Transactions, Add/Edit, Accounts, More, Categories, Settings), `components/*`, `lib/*` (+ 10 helper tests)
+  - `e2e/`: 27 Playwright end-to-end tests (owner's 🧪 steps, transactions, categories and settings, phone layout), `playwright.config.ts`, `apps/api/scripts/e2e-server.ts`
+  - Checks at hand-over: `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test` (128 tests), `pnpm test:e2e` (27 tests, run twice), `pnpm build`: all pass
+- **New dependencies:** runtime: hono, @hono/zod-validator, drizzle-orm, zod, uuid, react, react-dom, react-router, @tanstack/react-query, radix-ui, lucide-react, sonner, class-variance-authority, clsx, tailwind-merge. Dev: wrangler, drizzle-kit, @cloudflare/vitest-plugin, vitest, @playwright/test (uses the installed Chrome; no browser download), tsx, vite, @vitejs/plugin-react, tailwindcss, @tailwindcss/vite, tw-animate-css, typescript, eslint (+ typescript-eslint, react-hooks, react-refresh), prettier, globals, @types/*. Full list and reasons in DESIGN.md §9.
+- **Deviations from this plan (and SPEC updates):**
+  - SPEC v0.3: transactions dated before an account's opening date are rejected (owner's decision); Q10 resolved (two-level starter categories).
+  - API tests use `@cloudflare/vitest-plugin`, the renamed successor of `@cloudflare/vitest-pool-workers`; the workspace uses Vitest 5.
+  - pnpm 10.34 is pinned (the Corepack in Node 24.1 can't launch pnpm 12); TypeScript 6.0 (typescript-eslint doesn't support 7 yet).
+  - shadcn/ui-style components were written by hand on `radix-ui` (the shadcn CLI init stopped at an interactive prompt).
+  - "Lend / Get repaid" is two shortcut buttons, "Lend" and "Get repaid".
+  - Small API additions: `GET /api/transactions/:id`, a `limit` query parameter, and `balance` on each account in `GET /api/accounts`.
+  - Added an end-to-end suite (owner's request) that runs 🧪 steps 2–9 through the real UI in Chrome, plus the phone layout's functions (step 10, functional only: no visual review). The Definition of Done (§4) now includes `pnpm test:e2e`.
+  - The E2E suite found a bug, now fixed: two quick filter or month changes could overwrite each other in the URL (for example, "Clear filters" followed at once by picking an account). All URL updates now go through `apps/web/src/lib/use-url-params.ts`.
+- **Known issues / follow-ups:**
+  - The web bundle is one ~600 kB chunk (Vite warns). Consider route-level code splitting with the PWA work in Phase 2.
+  - Balances sum all confirmed transactions in the Worker; if Phase 5's history import makes this slow, move the sums into SQL (DESIGN.md §4).
+  - `PATCH /api/accounts/:id`, `/close` and `/reopen` return the account without `balance` (the UI refetches the list).
+- **Notes for the next phase:**
+  - `wrangler.jsonc` has a placeholder `database_id`; replace it when the production D1 database is created. Re-run `pnpm --filter @mm/api cf-typegen` after changing `wrangler.jsonc`.
+  - `scripts/seed.ts` refuses anything but `--local`; add a guarded `--remote` mode for production seeding.
+  - The web app is a separate Vite build (`apps/web/dist`); Phase 2 must serve it as Worker static assets with a single-page-app fallback.
+  - All data access goes through `apps/web/src/data/` (ESLint blocks `fetch` elsewhere): add the persisted query cache and session-expiry handling there.
+- **Owner verified on:**
 
 ---
 
