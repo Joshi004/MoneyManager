@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.13 (Phase 6 built; Phase 7 in progress) |
+| **Status** | Draft v0.14 (Phase 6 built; Phase 7 in progress) |
 | **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -267,10 +267,12 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
   - A new MF buy is recorded from the bank side with its amount.
   - The units allotted aren't in bank messages, so the owner enters them from the fund platform.
   - Until then the buy is **units pending** and counts at cost in the holding's current value.
-- **Stock check against Kite** (owner-started, read-only; Phase 8):
+- **Stock check against Kite** (owner-started, read-only; Phase 8; kept minimal, v0.14):
   - Kite Connect's holdings API returns each stock's quantity and average price, not its buy history (checked 2026-12-18).
-  - The check compares those with the holdings calculated from the app's trades and lists every difference. The owner then records the missing trade or an adjustment.
-  - It never replaces the trade history.
+  - The check compares each Zerodha stock's quantity with the quantity calculated from the app's trades, by NSE symbol, and lists every difference, including stocks found on one side only.
+  - Kite's average price is shown next to the app's for information, not as a difference: Zerodha averages the remaining lots first-in-first-out, while the app uses the weighted average cost, so the two differ after a partial sell.
+  - The owner fixes a difference by hand: records the missing trade, or sets the holding to Kite's quantity and average (a correction, below).
+  - The login token is used for that one check and then discarded. Nothing is written automatically, and the check never replaces the trade history.
 - **Calculated per holding:** invested amount, current value, net P&L, growth %, realized vs. unrealized P&L (average-cost method), and the share of the portfolio (current and invested). Shares are given both within the asset type and of the whole portfolio. The sheet's shares were of equity only, and its mutual funds had none.
 - **Portfolio totals:** by equity and MF, by sector and asset type, combined with cash to give **net worth** (the sheet's "Cash Equivalent").
 - **Recording a buy or a sell** (v0.12):
@@ -287,7 +289,7 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
   - An instrument's page: its folios and what each holds, its trades, its dividends, realized and unrealized P&L, and the actions Invest, Redeem, Record dividend, Add trade, Edit price, Add folio, Edit and Archive.
   - **Adding an instrument:** an equity needs an NSE symbol not used by another instrument and a sector from the fixed list; a fund needs an AMFI scheme code not used by another instrument and its fund category. It is created with its first folio (the platform). Folios can be added, renamed, given a folio number, and marked active or inactive.
   - **Archive:** only when nothing is held (no units and no pending buys). An archived instrument leaves the pickers and the list (a "Show archived" switch shows it) and can be unarchived.
-  - **Trades without a transaction:** an opening position (a dated quantity and average price), a split or bonus (entered as a ratio, e.g. 1 → 5 for a split or 1 : 1 for a bonus, applied to the units held before that date, fractions dropped; the cost stays) and a correction (a signed change of quantity and of cost, with a note). Buys and sells are recorded only as Invest and Redeem. These trades can be edited and deleted; trades from the import are read-only (change the sheet and re-import before go-live, or add a correction), and trades from a transaction change through it.
+  - **Trades without a transaction:** an opening position (a dated quantity and average price), a split or bonus (entered as a ratio, e.g. 1 → 5 for a split or 1 : 1 for a bonus, applied to the units held before that date, fractions dropped; the cost stays) and a correction (a signed change of quantity and of cost, with a note). A correction can also be entered as the folio's new quantity and average price on a date, looked up elsewhere (e.g. after a split or bonus, or from the Kite check); the app works out the change (v0.14, Phase 8). Buys and sells are recorded only as Invest and Redeem. These trades can be edited and deleted; trades from the import are read-only (change the sheet and re-import before go-live, or add a correction), and trades from a transaction change through it.
   - **Locked months:** a month's figures are stored when it is locked, and trades reach them only through booked profit. A trade change (a trade without a transaction, or entering pending units) is refused when it would change the booked profit of a month locked after a close in the app, i.e. when a counted sell from the same folio, dated on or after the change, falls in such a month. Otherwise it is allowed even in a locked month (like labels, v0.9): entering units doesn't change the buy's month. Imported months keep the sheet's figures and aren't affected.
   - **Prices:** the owner can enter a price for any date (one per instrument per day; it replaces that day's price). The latest price values the holding. Phase 8 fetches prices automatically.
   - Instruments and folios from the import can be edited in the app; a re-run of the import before go-live overwrites those edits.
@@ -300,16 +302,18 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
 - **Import acceptance:** at the sheet's prices, the app's equity, MF and combined totals (invested, current value, P&L) equal the sheet's, with every MF row counted. The sheet's own MF total leaves out two of its rows; the report lists that as a correction.
 - **Later (Phase 14):** XIRR, a CDSL/NSDL/CAMS **CAS statement** import to check holdings automatically, a tax-lot (FIFO) view.
 
-**Price sources (all free; fetched daily by scheduled jobs):**
+**Price sources (all free; fetched daily by scheduled jobs; v0.14):**
 
 | Asset | Primary | Fallback |
 |---|---|---|
-| Mutual funds | mfapi.in, one small request per scheme (data from AMFI) | AMFI daily NAV file (`NAVAll.txt`, official), scanned efficiently |
-| NSE stocks | A small Google Sheet with `GOOGLEFINANCE` formulas, **published as CSV**, read by the Worker | Yahoo Finance unofficial endpoint (`SYMBOL.NS`) |
+| Mutual funds | mfapi.in `/mf/<code>/latest`, one small request per scheme (data from AMFI) | AMFI's daily NAV file (`NAVAll.txt`, official), scanned for the tracked scheme codes only |
+| Stocks | Yahoo Finance's unofficial chart data (`SYMBOL.NS` for NSE), up to 20 symbols per request | A price entered by hand (see *Prices* above); the portfolio warns when prices are old |
 
-NSE's own website blocks cloud servers, and Google has no public Finance API, so the published sheet is the most reliable free route. Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per run, and the full AMFI file is around 2 MB.
-
-The owner prefers Yahoo Finance for stock prices (Q3, v0.7). Phase 8 checks it works from Workers, keeps the published sheet as the fallback and rewrites this table.
+- **No Google price sheet** (owner, v0.14): keeping a sheet's symbol list in step with the portfolio is a chore. NSE's end-of-day file and broker data tokens (e.g. Upstox's) were also ruled out: they cover Indian stocks only, while Yahoo also covers other markets (e.g. US stocks, if they're ever added), and NSE throttles repeated downloads.
+- Checked 2026-12-18 from a Mac: Yahoo answers with `User-Agent: Mozilla/5.0` or none, and refuses (429) a full browser User-Agent string. Its previous close equals NSE's official close. Whether it answers Cloudflare's servers is checked first in Phase 8; if it doesn't, stock prices are entered by hand until another source is chosen.
+- A stored price carries the date it is for (a trading day's close, a NAV's date), never the date the job ran. The stock job reads the last few days' closes, so holidays and missed runs fill themselves in. A fetched price never replaces a manual one for the same date.
+- Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per run. The AMFI file is about 1.5 MB; scanning it took about 2 ms of CPU on a Mac.
+- **Manual fallback** (v0.14): whatever no source provides, or a corporate action the app hasn't recorded, the owner looks up and enters by hand: a price, or a holding's new quantity and average price (a correction, above), as in the sheet.
 
 ### 6.7 F7: Auto-capture (SMS and email → pending inbox)
 
@@ -500,24 +504,25 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 | Job | When (IST, approx.) | What |
 |---|---|---|
 | FX rates | Daily, early morning | Fetch the latest rates and update the current rate per currency |
-| Stock prices | Weekdays, ~17:00 after market close | Read the published price sheet (Yahoo fallback) |
-| MF NAV | Daily, ~00:00 after AMFI publishes | Fetch NAVs for tracked schemes |
+| Stock prices | Weekdays, ~17:00 after market close | The last few days' closes of every held stock from Yahoo Finance (§6.6) |
+| MF NAV | Daily, ~00:00 after AMFI publishes | Fetch NAVs for tracked schemes (mfapi.in, AMFI's file as fallback) |
 | Month-end reminder *(later)* | 1st of month | Push notification: "Close last month" |
 
-The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run is logged and shown on a "System status" screen.
+The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run is logged and shown on a "System status" screen. Each job has its own Cron Trigger, because the jobs of one trigger run in one invocation and share its CPU limit.
+
+**Later (Phase 14, owner's idea, v0.14):** fetch prices and exchange rates on demand when a page opens, showing that the data is updating, to replace or back up these jobs. The fetches still go through the Worker for stocks: Yahoo sends no CORS header and refuses a browser's User-Agent; mfapi.in allows any origin (checked 2026-12-18).
 
 ### 7.7 Free-tier budget (re-verified 2026-12-17, Phase 2)
 
 | Service | Free allowance | Expected use |
 |---|---|---|
-| Workers | 100,000 requests / day (reset 00:00 UTC); 10 ms CPU per request or cron run; 50 subrequests per request. Static-asset requests are free and unlimited (only `/api` requests count) | ~100 requests / day; light work only |
+| Workers | 100,000 requests / day (reset 00:00 UTC); 10 ms CPU per request or cron run (time spent waiting on the network doesn't count); 50 subrequests per request; 5 Cron Triggers per account (re-checked 2026-12-18). Static-asset requests are free and unlimited (only `/api` requests count) | ~100 requests / day; light work only; 3 Cron Triggers from Phase 8 |
 | D1 | 500 MB per database (5 GB total, 10 databases); 5M rows read and 100k rows written / day; Time Travel 7 days | A few MB |
 | Workers AI | 10,000 "neurons" / day | A few parses / day |
 | Cloudflare Access | Free up to 50 users. Cloudflare's setup docs say activating the Zero Trust Free plan asks for payment details, which aren't charged | 1 user + service tokens |
 | R2 (optional) | 10 GB-month storage, 1M write and 10M read operations / month, free egress (activation may ask for a payment method) | Only if statements are archived |
 | Google OAuth client | Free | Login only |
 | Google Apps Script | Free (personal account quotas) | A few runs / hour |
-| Google Sheets (price feed) | Free | One small published sheet |
 
 Free-tier terms change. Re-check them in Phase 2 and whenever a provider announces changes.
 
@@ -570,7 +575,7 @@ The step-by-step plan, with checklists, owner actions and a verification test fo
 |---|---|---|
 | **A. Use it every day** | 1 Local MVP (accounts, categories, expenses on the Mac) · 2 Go live (Cloudflare, Google login, iPhone app, backups) | Real expenses recorded daily on Mac and iPhone |
 | **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
-| **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired (a small price sheet stays) |
+| **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired |
 | **D. Automatic capture** | 9 Inbox & SMS parsing · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
 | **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
 
@@ -600,7 +605,7 @@ Placed in `data/` (never committed):
 | Login doesn't stick inside the installed iPhone app | Tested early in Phase 2; fallbacks: longer Access session, Safari tab, app-level Google sign-in |
 | iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, email channel, statements; the month-end tally catches anything left |
 | Banks change SMS or statement formats | Templates are data, not code; "make template" flow; parser self-check and fixture tests |
-| Unofficial price sources break (Yahoo, mfapi.in) | Published Google Sheet as primary for stocks; AMFI's official file as fallback for MFs |
+| Unofficial price sources break, or refuse Cloudflare's servers (Yahoo, mfapi.in) | Stocks: checked from Cloudflare first in Phase 8; prices entered by hand meanwhile, with a warning when they're old. MFs: AMFI's official file as fallback |
 | D1 is Cloudflare-only (lock-in) | Portable schema via Drizzle; weekly full export; CSV export |
 | Data loss | D1 Time Travel (~7 days) + weekly backup from the Mac to iCloud Drive + manual export before risky changes |
 | Leaked service token | Scoped to `POST /api/inbox`; inbox items need confirmation; token rotation |
@@ -621,7 +626,7 @@ Placed in `data/` (never committed):
 |---|---|---|---|
 | Q1 | Which credit cards are in use (bank, variant, currency)? | Phase 9 | Open |
 | Q2 | Base currency: INR? | Phase 3 | Resolved 2026-12-18: INR; currencies in use INR, AED, USD |
-| Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Owner prefers Yahoo Finance (2026-12-18); Phase 8 checks it works from Workers, with the published sheet as the fallback |
+| Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Resolved 2026-12-18 (v0.14): no Google Sheet. Yahoo Finance, with prices entered by hand as the fallback; Phase 8 checks it works from Workers |
 | Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Resolved 2026-12-18: see the legacy table (§6.4) and §6.5 |
 | Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
 | Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Open |
@@ -685,6 +690,9 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **Investments are a trade ledger, with Kite as a check (supersedes v0.7's holdings snapshots)**: stocks import their buy lots from the sheet's per-stock tabs and the owner records later trades in the app; mutual funds start from opening positions, and the units of new buys are entered by hand; holdings are kept per folio, which can be inactive; Direct plans, Growth option (both Axis Small Cap folios included); the Kite check in Phase 8; ITC Hotels' cost from the 86.49 / 13.51 demerger split; closed positions and the HDFC Sensex index fund not imported | Phase 7.1 found dated buy lots for every held stock, reproducing the sheet exactly. Kite's API gives quantity and average price but no buy history, so it can check the ledger but not replace it. Bank messages don't carry MF units. The owner holds one scheme in two folios and keeps inactive holdings |
 | 2026-12-18 | **Portfolio screen (v0.13):** reached from the sidebar, More and a Home card; trades without a transaction are limited to opening positions, splits or bonuses and corrections; imported trades are read-only; pending units can be entered in a locked month unless a locked month's booked profit would change | Owner's choices (Phase 7.7 planning): the bottom bar keeps its five slots; buys and sells must move cash, so they stay transactions; the only demerger so far came with the import; units arrive after a month is often closed, and they change only later sells' cost, so the guard protects exactly the stored figures |
 | 2026-12-18 | **A buy or sell is one transaction whose trade follows it**; the amount is the cash moved, charges are part of it, and a mutual-fund buy may leave its units pending | One entry per buy, matching the bank debit (so the month's tally balances) while the holding keeps cost and charges apart like the sheet; units arrive days later from the fund platform |
+| 2026-12-18 | **Stock prices from Yahoo Finance only, with prices entered by hand as the fallback; no Google price sheet** (Q3, v0.14) | Owner's choice (Phase 8 research): keeping a sheet in step with the portfolio is a maintenance chore. NSE's end-of-day file and broker data tokens cover Indian stocks only, while Yahoo also covers other markets (e.g. US stocks) if they're added. Manual prices already exist (Phase 7.7) |
+| 2026-12-18 | **Scheduled price and rate jobs stay for now; fetching on demand when a page opens is a Phase 14 optimisation** | Owner's idea (v0.14): no dependence on scheduled jobs, and fresher data whenever the app is used. Deferred so that Phase 8 reuses the job pattern built for exchange rates in Phase 3 |
+| 2026-12-18 | **The Kite check stays minimal**: quantities are compared, averages are shown for information, and the owner fixes differences by hand, including by setting a holding to a quantity and average price | Owner's choice: the app isn't meant to be a full stock-management system. Zerodha's average is FIFO and the app's is the weighted average cost, so averages legitimately differ after a partial sell. Setting a holding by hand is how the sheet handled splits and bonuses |
 
 ## 16. Glossary
 
@@ -724,6 +732,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-18 | v0.14 | Phase 8 planning, from the price-source research: §6.6 price sources rewritten (Yahoo Finance for stocks with manual prices as the fallback, no Google Sheet, dates of stored prices, the manual fallback); the Kite check kept minimal (quantities compared, averages shown); a correction can be entered as a holding's new quantity and average price. §7.6: jobs, and on-demand fetching as a Phase 14 idea. §7.7: Cron Trigger limit; the Google Sheets row removed. §10, §12 and Q3 updated to match. |
 | 2026-12-18 | v0.13 | Phase 7.7: the portfolio screen and instrument page (§6.6): navigation, adding instruments and folios, archiving, trades without a transaction (opening, split or bonus, correction), the locked-month rule for trades and pending units, manual prices; §6.10 transactions CSV gains instrument, platform, quantity and charges |
 | 2026-12-18 | v0.12 | Phase 7.6: how a buy, a sell and a dividend are recorded (§6.6): amounts, charges, quantities, pending units, currency and inactive-folio rules, the trade following its transaction; Net invested includes investments and redemptions (§6.4); booked profit in realized passive income; adding instruments and folios moves to 7.7 |
 | 2026-12-18 | v0.11 | Phase 7.1 answers: §6.6 rewritten (trade ledger with opening positions, corporate actions including demergers, folios and inactive holdings, MF units entered by hand, Direct plans with the Growth option, Kite as a read-only check, shares of the whole portfolio, what isn't imported, import acceptance). §2 non-goal exception, §8 (`folio`, trade kinds) and §10 (the Kite check in Phase 8) updated to match. |

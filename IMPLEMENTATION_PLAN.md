@@ -53,7 +53,7 @@ It has two readers:
 |---|---|---|
 | **A. Use it every day** | Phase 2 | You record real expenses on the Mac and iPhone |
 | **B. Replace the cash sheet** | Phase 6 | You stop updating the monthly cash sheet; history since 2020 is in the app |
-| **C. Replace the portfolio sheet** | Phase 8 | You stop updating the portfolio sheet (a small price sheet stays) |
+| **C. Replace the portfolio sheet** | Phase 8 | You stop updating the portfolio sheet |
 | **D. Automatic capture** | Phase 12 | Most expenses arrive by themselves; month end takes minutes |
 | **E. Polish** | Phase 14 | Offline entry, budgets and extras |
 
@@ -152,7 +152,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 5 | ✅ Exported the cash sheet and the expense app into `data/import/` and answered the sheet questions (2026-12-18, SPEC v0.7). Review the category mapping and corrections in the dry run. Approve the production import. |
 | 6 | ✅ Decided the savings rate, the Unaccounted chart and the extra scope (2026-12-18, SPEC v0.8). Review the charts and say which ones are useful. Approve the production migration and deploy. Try Download backup and a CSV export on the iPhone. |
 | 7 | Export the portfolio sheet as .xlsx into `data/import/`. Confirm the mutual-fund code mapping. |
-| 8 | Create and publish the small Google price sheet (the agent gives a template). |
+| 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. Decide whether `other` accounts count in net worth. Approve the deploys. |
 | 9 | Put 3–5 sample SMS per bank and card into `data/samples/sms/`. Give your credit card list. |
 | 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac and grant Full Disk Access. Set up the Gmail filter and Apps Script. |
 | 11–12 | Put recent statements for each bank and card into `data/samples/statements/`. Type PDF passwords when asked (they're never stored). |
@@ -926,39 +926,58 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 **Status:** ⬜ · **Milestone:** C · **Size:** M · **Depends on:** Phase 7
 
 ### In plain words
-Prices update by themselves. Stock prices update every weekday after market close, from a small Google Sheet that uses GOOGLEFINANCE the way your sheet does today. Mutual-fund NAVs update every night from AMFI data. When you choose, you log in to Zerodha Kite and the app checks each stock's quantity and average price against the trades you've recorded, listing any difference to fix. Home shows your net worth (cash plus investments), and each month-end close records the portfolio's market value, so net worth gets a history.
+Prices update by themselves, with no sheet to maintain. Stock prices come from Yahoo Finance every weekday after the market closes. Mutual-fund NAVs come from AMFI data every night. If a price can't be fetched, you enter it by hand, and the portfolio warns you when prices are old. When something isn't recorded the way the app expects (a split, a bonus, a missed trade), you can set a holding to the quantity and average price you look up, as you did in the sheet. When you choose, you log in to Zerodha Kite and the app compares each stock's quantity with the trades you've recorded, listing any difference for you to fix. Home shows your net worth (cash plus investments), and each month-end close records the portfolio's market value, so net worth gets a history. *(Decided 2026-12-18, SPEC v0.14: no Google Sheet; the Kite check is kept minimal.)*
 
 ### 🙋 Your actions
-- **During:** create the price sheet from the agent's template: one column of symbols (e.g. `NSE:RELIANCE`) and one of `=GOOGLEFINANCE(A2,"price")`. Then go to File › Share › **Publish to web** › CSV, and give the agent the link. (SPEC Q3) When you buy a new stock, add its symbol to this sheet; the app reminds you.
-  - Create a Kite Connect app (free Personal plan) on the Kite developer console, with the redirect URL the agent gives you, and set its API key and secret with `wrangler secret put` (R11). The agent gives the current steps from Zerodha's docs (R8).
+- **Before:** nothing. You already have a Kite developer account.
+- **During:**
+  - **Kite test (8.3):** create a Personal app on the Kite developer console (or reuse one) with the local redirect URL the agent gives you. Put its API key and secret into `apps/api/.dev.vars` yourself (R11; never paste them into the chat). Then log in once through the app. The agent builds the comparison against that real response, which stays on your Mac (R10). The agent gives the current steps from Zerodha's docs (R8).
+  - **Kite in production (8.8):** set the production redirect URL the agent gives you (or use a second app, if the console allows only one redirect URL per app), and run `wrangler secret put` for the key and the secret.
+  - Approve the deploy that checks the price jobs from Cloudflare's servers (8.4).
+  - Decide whether `other` accounts count in net worth (8.7).
 - **After:** run 🧪 on the next working day.
 
 ### Scope
-**In:** price-sheet setup; stock price and MF NAV jobs; price freshness; the Kite holdings check (SPEC §6.6); net worth on Home; portfolio value stored at month close; net-worth chart.
+**In:** stock price and MF NAV jobs; price freshness; setting a holding to a quantity and average price; the Kite holdings check (SPEC §6.6, minimal); net worth on Home; portfolio value stored at month close; net worth over time in Reports.
 
-**Out:** XIRR, CAS import, dividend projections (14).
+**Out:** a Google price sheet (dropped, SPEC v0.14) · fetching prices and rates on demand when a page opens, and foreign (e.g. US) stocks (14) · XIRR, CAS import, dividend projections (14).
 
 ### 🤖 Agent checklist
-- [ ] 8.1 Price-sheet template and instructions (`docs/setup/price-sheet.md`). The app lists any held symbols missing from the sheet.
-- [ ] 8.2 Stock price job (weekdays ~11:30 UTC, after NSE closes): read the published CSV; for symbols missing there, fall back to Yahoo's unofficial endpoint; store in `prices`; log in `job_runs`.
-- [ ] 8.3 MF NAV job (daily ~18:30 UTC, after AMFI publishes): mfapi.in, one request per scheme; fallback to AMFI's `NAVAll.txt`, scanned for the tracked scheme codes only. *(Checked 2026-12-18: the file moved to `portal.amfiindia.com/spages/NAVAll.txt`, and the old URL redirects. It now has 8 columns, with separate Plan and Option columns.)* ⚠️ Measure CPU time with `pnpm logs` and stay within the free plan's limit (R19).
-- [ ] 8.4 Show "Prices as of <date>" on the portfolio, with a warning if prices are more than 3 working days old.
-- [ ] 8.5 Net worth: a Home card (cash plus investments, in the base currency); month close stores the portfolio's market value; Reports gets a net-worth-over-time chart.
-- [ ] 8.6 Kite holdings check (SPEC §6.6), owner-started and read-only:
-  - the Kite Connect login flow (redirect → `request_token` → session) in the Worker, with the API secret held as a Worker secret and the session kept only for the check;
-  - `GET /portfolio/holdings` (quantity, including T+1, and average price);
-  - a comparison with the holdings calculated from the app's trades, by NSE symbol;
-  - a screen that lists matches and differences, where you record the missing trade or an adjustment.
+- [ ] 8.1 Stock price job (weekdays ~11:30 UTC, after NSE closes): Yahoo Finance `v7/finance/spark`, at most 20 symbols per request, `range=5d&interval=1d`, with the header `User-Agent: Mozilla/5.0` (a full browser User-Agent gets 429). An NSE symbol becomes `SYMBOL.NS`, URL-encoded (`M%26M.NS`). Store each trading day's close under its own date in `prices` (source `api`), never replacing a manual price for the same date. List the symbols Yahoo doesn't know in the run's message. Log in `job_runs`. *(Checked 2026-12-18 from a Mac: the response has a timestamp and a close per day; the previous close equals NSE's official close; `ZOMATO.NS` is gone and `ETERNAL.NS` works; US symbols such as `AAPL` work too.)*
+- [ ] 8.2 MF NAV job (daily ~18:30 UTC, after AMFI publishes): mfapi.in `/mf/<code>/latest`, about 300 bytes per scheme (not `/mf/<code>`, which is the full history). Fallback: AMFI's `portal.amfiindia.com/spages/NAVAll.txt`, scanned for the tracked codes only. *(Checked 2026-12-18: the old URL redirects there; 8 columns `Scheme Code;…;Scheme Name;Plan;Option;Net Asset Value;Date`; dates like `17-Dec-2026`; CRLF line ends.)* Store each NAV under its own date; a run that finds no newer NAV still succeeds. Give the AMFI download its own timeout of at least 30 s: it took 5 s from a Mac, and the FX fetcher gives up at 5 s.
+  - Both jobs: each on its own Cron Trigger (the jobs of one trigger share one invocation's 10 ms of CPU); `JOB_NAMES`, `JOBS`/`CRON_JOBS` and `triggers.crons`. The free plan allows 5 Cron Triggers per account; this makes 3.
+- [ ] 8.3 🙋 Kite login test, local. Check the current Kite Connect docs first (R8). The owner puts the API key and secret into `apps/api/.dev.vars`. Build the login in the Worker, with every step after the redirect inside the callback request:
+  1. `kite.zerodha.com/connect/login?v=3&api_key=…&redirect_params=<state>`; the state value guards against forged callbacks;
+  2. the callback receives `request_token`;
+  3. `POST /session/token`, checksum = SHA-256 of api_key + request_token + api_secret;
+  4. `GET /portfolio/holdings`;
+  5. `DELETE /session/token`. The token is never stored.
 
-  Nothing is written automatically; there is no background sync (§2). Check the current Kite Connect docs first (R8).
-- [ ] 8.7 Tests: CSV parsing, NAV parsing, fallbacks, the Kite comparison (mocked responses). 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+  The owner logs in once. From that real response, settle which quantity fields make up a holding (`quantity`, `t1_quantity`; collateral or MTF if present). Nothing from it goes into tracked files (R10); test fixtures are synthetic.
+- [ ] 8.4 🙋 Check the price jobs from Cloudflare's servers (with approval; after Phase 7's production deploy). Deploy, run both jobs with System status › Run now, and measure CPU with `pnpm logs` (R19; the AMFI scan took about 2 ms of CPU on a Mac). If Yahoo refuses Cloudflare's servers, stock prices stay manual (SPEC §6.6) and the owner chooses the next step.
+- [ ] 8.5 "Prices as of <date>" on the portfolio, with a warning when a held instrument's latest price is more than 3 working days (Mon–Fri) old. Held instruments with no fetched price are listed.
+- [ ] 8.6 Set a holding (SPEC §6.6, v0.14): on the instrument page, enter a folio's quantity and average price on a date. The app records the correction trade that gets there (a change of quantity and of cost), under the locked-month rule for trades. Core function and tests.
+- [ ] 8.7 Net worth:
+  - a Home card: the Total Cash accounts at current rates plus the portfolio's current value, in the base currency;
+  - the month close stores the portfolio's market value on the month's last day (the latest price on or before it, pending units at cost) instead of previous Asset Value + Net invested (`packages/core/src/tally.ts`), so market gain becomes real;
+  - Reports: the existing Total Cash and CashAsset Eq chart already shows net worth (CashAsset Eq = Total Cash + Asset Value); relabel it rather than add a chart;
+  - 🙋 the owner decides whether `other` accounts count: they're outside CashAsset Eq, and the old "Investments" account would be counted twice.
+- [ ] 8.8 Kite holdings check (SPEC §6.6), owner-started, read-only and minimal:
+  - compare each Zerodha stock's quantity with the app's, by NSE symbol (ISIN as fallback), and list stocks found on one side only;
+  - show Kite's average next to the app's for information: Zerodha's is FIFO, so the two differ after a partial sell;
+  - from a difference, the owner records the missing trade or sets the holding to Kite's figures (8.6, prefilled);
+  - production: the owner's redirect URL and secrets (🙋 above). Check that Cloudflare Access's cookie reaches the callback after Kite's redirect.
+
+  Nothing is written automatically, and there is no background sync (SPEC §2).
+- [ ] 8.9 Tests: Yahoo and NAV parsing, the AMFI fallback, price dates and the manual-price rule, setting a holding, the month-close market value, the Kite comparison (synthetic mocked responses). 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
 1. On the next working day, System status shows that both price jobs succeeded.
 2. Compare three stocks with Google Finance, and two funds with the AMFI website or your fund app: the prices match (as of the last close).
 3. Home's net worth equals total cash plus portfolio value.
-4. Run the Kite check: every stock matches, or each difference listed is a real one (e.g. a trade not yet recorded).
-5. 🎉 **Milestone C:** you can stop updating the portfolio sheet (keep the small price sheet).
+4. Run the Kite check: every stock's quantity matches, or each difference listed is a real one (e.g. a trade not yet recorded).
+5. *(Local test)* Set a holding to a new quantity and average price → its page shows exactly those figures.
+6. 🎉 **Milestone C:** you can stop updating the portfolio sheet.
 
 ### Completion record
 - Completed on:
@@ -1226,6 +1245,8 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 | Split expenses | Share a bill with someone and track who owes what | SPEC Q8 |
 | Recurring detection | Spot subscriptions and regular bills | |
 | Custom domain | Move from workers.dev to your own domain | Configuration only |
+| On-demand refresh | Fetch prices and exchange rates when a page opens, showing that the data is updating, to replace or back up the scheduled jobs | Owner's idea (SPEC v0.14). Stock prices still go through the Worker: Yahoo sends no CORS header and refuses a browser's User-Agent; mfapi.in allows any origin |
+| Foreign stocks | e.g. US stocks: an exchange and currency per instrument, Yahoo's symbol, portfolio totals converted to the base currency | Yahoo already covers them (checked 2026-12-18 with `AAPL`); today's portfolio totals assume one currency |
 | Tax lots (FIFO) | Capital-gains view | SPEC Q9: out of scope for now |
 
 ---
