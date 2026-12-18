@@ -5,7 +5,7 @@
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
 | **Last updated** | 2026-12-18 |
-| **Current phase** | Phase 7 (in progress). Phase 6 ✅ 2026-12-18, in production (Milestone B) |
+| **Current phase** | Phase 7 🔍 (in production 2026-12-18; waiting for the owner's 🧪). Phase 8 planned (SPEC v0.14). Phase 6 ✅ 2026-12-18 (Milestone B) |
 
 ## How to read this document
 
@@ -36,7 +36,7 @@ It has two readers:
 | 4 | Month-end close and tally | B | M | ✅ | 2026-12-18 |
 | 5 | Import history from the cash sheet and the expense app | B | L | ✅ | 2026-12-18 |
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
-| 7 | Investments: holdings, trades, portfolio import | C | L | 🟨 | |
+| 7 | Investments: holdings, trades, portfolio import | C | L | 🔍 | |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | ⬜ | |
 | 9 | Inbox and SMS parsing | D | M | ⬜ | |
 | 10 | Automatic capture channels (10a–10d) | D | L | ⬜ | |
@@ -869,7 +869,7 @@ The exact rules (which figures, savings rate, drill-down, currency view, CSV for
 
 ## Phase 7: Investments (holdings, trades, portfolio import)
 
-**Status:** 🟨 (7.1–7.7 built; the owner reviews the portfolio import report; 7.8 next) · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
+**Status:** 🔍 (built and in production 2026-12-18; waiting for the owner's 🧪) · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
 
 ### In plain words
 Your stocks and mutual funds come into the app from the portfolio sheet. The app keeps every buy and sell, and works out quantity, average price, invested amount, profit or loss, and each holding's share of the portfolio. These are the same columns as your sheet, without its errors (wrong share percentages, #DIV/0! cells). Buying through the app moves money from a bank into the investment without counting as spending, and dividends count as passive income. In this phase, prices come from the sheet or are entered by hand; Phase 8 automates them.
@@ -902,7 +902,7 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
   - [x] 7.7.6 Web: the instrument page (folios, trades, dividends, P&L, actions).
   - [x] 7.7.7 Web: navigation, the Home card, the transaction form prefilled from the instrument page.
   - [x] 7.7.8 Transactions CSV columns (Instrument, Platform, Quantity, Charges); DESIGN.md; tests (core, API, E2E).
-- [ ] 7.8 🙋 Production import and deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [x] 7.8 🙋 Production import and deploy with approval. DESIGN.md, Definition of Done, completion record. *(2026-12-18, with the owner's approval: production backed up (`backups/2026-12-18-2028.sql`); `0005` tried on a local copy of that backup (every transaction and import batch kept, sums equal, no foreign-key violations), then applied to production with the same result. The owner ran `pnpm import:portfolio --remote`; production now matches the local import (28 instruments, 29 folios, 140 imported trades, 28 prices). Every check passes: typecheck, lint, build, tests (core 246, web 32, API 138, import 24) and E2E (63). The owner deployed with `pnpm run deploy` (version `e2bfca6a`, 19:31 UTC). 🧪 3–4 are covered locally by `e2e/11-investments.spec.ts`.)*
 
 ### 🧪 How you verify
 1. The portfolio totals (equity and mutual funds: invested, current value and P&L) match your exported sheet at the sheet's prices. The agent reads the expected totals from the file in `data/import/`; they're never written into a tracked file.
@@ -911,12 +911,31 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 4. *(Local test)* Record a dividend → it shows as passive income, not as spending.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-18. Migration `0005` applied to production (after a trial on a copy of the production backup); the owner ran the production portfolio import and the deploy.
 - What was built (key files):
-- New dependencies:
+  - Schema: migration `0005_phase7_investments.sql` (`instruments`, `folios`, `trades`, `prices`; `transactions` and `import_batches` rebuilt for their new CHECKs), `apps/api/src/db/schema.ts`, `EXPORT_TABLES`.
+  - Core: `investments.ts` (holdings per folio and instrument, average cost, realized and unrealized P&L, shares), `investment-transactions.ts` (the trade for a transaction, the oversell guard, booked profit), `portfolio-edit.ts` (prices, split or bonus, the locked-month booked-profit check, schemas), `import/portfolio.ts`; the new transaction types in validation, balances, summaries and the tally.
+  - Import: `scripts/import/src/portfolio/` (`pnpm import:portfolio [--dry-run] [--remote]`).
+  - API: `lib/trades.ts`, `lib/portfolio.ts`; routes `portfolio.ts`, `instruments.ts`, `folios.ts`, `trades.ts`; `PUT /api/transactions/:id/units`.
+  - Web: `routes/portfolio.tsx`, `routes/instrument.tsx`, `components/portfolio-dialogs.tsx`, `data/portfolio.ts`; Invest and Redeem on the transaction form; the Home card; the transactions CSV's instrument, platform, quantity and charges columns.
+  - Tests: `investments.test.ts`, `investment-transactions.test.ts`, `portfolio-edit.test.ts`, `scripts/import/src/portfolio/portfolio.test.ts`, `apps/api/test/{investments-schema,investments,portfolio}.test.ts`, `e2e/11-investments.spec.ts`, `e2e/12-portfolio.spec.ts`. Totals: core 246, web 32, import scripts 24, API 138, E2E 63, all passing.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - Investments are a trade ledger with Kite as a check (SPEC v0.11), replacing v0.7's holdings snapshots; the Kite check moved to Phase 8.
+  - How a buy, sell and dividend are recorded (v0.12) and the portfolio screen's rules (v0.13) were settled during the phase.
+  - Adding instruments and folios moved from 7.6 to 7.7. The import names its workbook in the configuration (as in Phase 5), not as an argument.
+  - Production: `0005` was first tried on a local copy of the production backup, because it rebuilds two tables (R17).
 - Known issues / follow-ups:
+  - Two typed-over Date headers in the workbook are reported as warnings by the import.
+  - Re-running the import before go-live overwrites edits made in the app to imported instruments and folios (by design, SPEC §6.6).
+  - Prices are manual or from the sheet until Phase 8.
 - Notes for the next phase:
+  - Phase 8 is planned in SPEC v0.14: Yahoo Finance for stocks with manual prices as the fallback (no Google Sheet), mfapi.in and AMFI for funds, a minimal Kite check, setting a holding to a quantity and average price.
+  - `prices` has one row per instrument per day (unique index) and the sources `manual`, `sheet`, `api`; a fetched price must not replace a manual one.
+  - The month close still sets Asset Value to the previous value + Net invested (`packages/core/src/tally.ts`); Phase 8 replaces it with the market value.
+  - Portfolio totals assume one currency (`buildPortfolio(…, currency)`).
+  - New jobs go into `JOB_NAMES` (`packages/core/src/schemas.ts`), `JOBS`/`CRON_JOBS` and `triggers.crons`.
+  - Production migrations are applied up to `0005`.
 - Owner verified on:
 
 ---
