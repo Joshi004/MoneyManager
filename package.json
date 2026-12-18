@@ -21,6 +21,7 @@
     "db:seed:remote": "pnpm --filter @mm/api db:seed:remote",
     "db:backup": "pnpm --filter @mm/api db:backup",
     "deploy": "pnpm --filter @mm/api run deploy",
+    "import:history": "pnpm --filter @mm/import start",
     "logs": "pnpm --filter @mm/api logs",
     "wrangler": "pnpm --filter @mm/api exec wrangler",
     "test:e2e": "playwright test",

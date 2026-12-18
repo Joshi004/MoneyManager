@@ -97,7 +97,7 @@ export function toDecimalString(minor: number, currency: string): string {
 }
 
 export interface FormatMoneyOptions {
-  /** `international` → 443,106 (default, matches the sheet); `indian` → 4,43,106. */
+  /** `international` → 123,456 (default, matches the sheet); `indian` → 1,23,456. */
   grouping?: DigitGrouping;
   /** Show the currency symbol or code. Default true. */
   symbol?: boolean;
@@ -107,7 +107,7 @@ export interface FormatMoneyOptions {
   signed?: boolean;
 }
 
-/** Format minor units for display: formatMoney(44310600, 'INR') → "₹443,106". */
+/** Format minor units for display: formatMoney(12345600, 'INR') → "₹123,456". */
 export function formatMoney(
   minor: number,
   currency: string,

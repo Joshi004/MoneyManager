@@ -4,8 +4,8 @@
 |---|---|
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
-| **Last updated** | 2026-12-17 |
-| **Current phase** | Phase 1: ready for your review |
+| **Last updated** | 2026-12-18 |
+| **Current phase** | Phase 6 (next). Phase 5 ✅ 2026-12-18 (local; its production steps await approval) |
 
 ## How to read this document
 
@@ -33,9 +33,9 @@ It has two readers:
 | 1 | Local MVP: accounts and expenses on your Mac | A | L | ✅ | 2026-12-17 (test suites) |
 | 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ✅ | 2026-12-17 |
 | 3 | Multi-currency and automatic exchange rates | B | M | ✅ | 2026-12-18 |
-| 4 | Month-end close and tally | B | M | 🔍 | |
-| 5 | Import history from the cash sheet | B | M | ⬜ | |
-| 6 | Reports and trends | B | M | ⬜ | |
+| 4 | Month-end close and tally | B | M | ✅ | 2026-12-18 |
+| 5 | Import history from the cash sheet and the expense app | B | L | ✅ | 2026-12-18 |
+| 6 | Reports and trends | B | L | ⬜ | |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ⬜ | |
 | 8 | Automatic prices and net worth | C | M | ⬜ | |
 | 9 | Inbox and SMS parsing | D | M | ⬜ | |
@@ -149,8 +149,8 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 2 | Choose your live start date and have that day's balances ready. Log in to Cloudflare from the terminal. Create a Google OAuth client and set up Cloudflare Access (the agent gives steps). Approve deploys. Install the app on your iPhone. Set up the weekly Mac backup. Enter your real accounts. |
 | 3 | Confirm the base currency (INR) and the currencies you use. |
 | 4 | Close your first real month. |
-| 5 | Export the cash sheet as .xlsx into `data/import/`. Confirm the sheet formulas and column meanings the agent finds. Approve the production import. |
-| 6 | Review the charts and say which ones are useful. |
+| 5 | ✅ Exported the cash sheet and the expense app into `data/import/` and answered the sheet questions (2026-12-18, SPEC v0.7). Review the category mapping and corrections in the dry run. Approve the production import. |
+| 6 | ✅ Decided the savings rate, the Unaccounted chart and the extra scope (2026-12-18, SPEC v0.8). Review the charts and say which ones are useful. Approve the production migration and deploy. Try Download backup and a CSV export on the iPhone. |
 | 7 | Export the portfolio sheet as .xlsx into `data/import/`. Confirm the mutual-fund code mapping. |
 | 8 | Create and publish the small Google price sheet (the agent gives a template). |
 | 9 | Put 3–5 sample SMS per bank and card into `data/samples/sms/`. Give your credit card list. |
@@ -203,7 +203,7 @@ Nothing is online yet, and there's no login. The data lives in a local copy of t
 - [x] 1.5 `AGENTS.md`: a short guide for any AI agent. It points to SPEC.md, IMPLEMENTATION_PLAN.md and DESIGN.md, summarises §3's rules (especially R9–R22), and lists the commands. `CLAUDE.md` contains `@AGENTS.md`, so Claude Code loads the same rules.
 
 **B. Core logic (`packages/core`)**
-- [x] 1.6 Money utilities: minor-unit precision per currency (2 decimals for INR, AED, USD and most others; 0 for JPY and the like); parse user input ("1,234.50" → 123450); format with currency symbol and digit grouping (international `443,106` by default, matching the sheet; Indian `4,43,106` as a setting). Tests.
+- [x] 1.6 Money utilities: minor-unit precision per currency (2 decimals for INR, AED, USD and most others; 0 for JPY and the like); parse user input ("1,234.50" → 123450); format with currency symbol and digit grouping (international `123,456` by default, matching the sheet; Indian `1,23,456` as a setting). Tests.
 - [x] 1.7 Zod schemas and types: Account, Category, Transaction (types; `status` pending/confirmed/ignored, default confirmed; `source` manual/sms/email/statement/import, default manual), API inputs.
 - [x] 1.8 Balance function: account balance = opening balance + the effect of each confirmed transaction (expense −, refund +, income +, transfer − on the source and + on the destination). Credit-card balances are negative when money is owed. Tests, including card payments and lending.
 - [x] 1.9 Month summary function, per currency: income, spending (expenses − refunds), spending by category. Transfers are excluded. Tests proving transfers never count as spending.
@@ -241,8 +241,8 @@ Nothing is online yet, and there's no login. The data lives in a local copy of t
 1. In the project folder, run `pnpm install`, then `pnpm dev`. Open `http://localhost:5173`.
 2. Add four accounts: **HDFC** (bank, INR, opening 100,000) · **HDFC Card** (credit card, INR, opening −5,000) · **Mashreq** (bank, AED, opening 2,000) · **Lent** (lent, INR, opening 0).
 3. Add an expense of ₹450, category Food, paid with HDFC Card → the card shows **−5,450**, and Home shows **₹450** under Food.
-4. Add income of ₹90,800 (Salary) into HDFC → HDFC shows **190,800**.
-5. Use **Pay card bill**: ₹5,450 from HDFC to HDFC Card → the card shows **0**, HDFC shows **185,350**, and Home spending is **still ₹450**. *(This is the key check: paying the card bill isn't counted as spending a second time.)*
+4. Add income of ₹90,000 (Salary) into HDFC → HDFC shows **190,000**.
+5. Use **Pay card bill**: ₹5,450 from HDFC to HDFC Card → the card shows **0**, HDFC shows **184,550**, and Home spending is **still ₹450**. *(This is the key check: paying the card bill isn't counted as spending a second time.)*
 6. Use **Lend**: ₹1,000 from HDFC to Lent → Lent shows **1,000**; spending doesn't change.
 7. Add an expense of AED 50 on Mashreq → Home shows spending as **₹450** and **AED 50** separately.
 8. Close Mashreq → it disappears from the account picker on Add, but the AED 50 expense is still in Transactions. Reopen it → it's back.
@@ -379,7 +379,7 @@ The app goes online at a private address like `https://money-manager.<your-name>
   - The web bundle is one ~620 kB chunk (Vite warns). Route-level code splitting is still open.
   - The weekly backup uses the `wrangler login` session, which can expire; a D1-only API token in the Keychain is documented as the sturdier option (README).
   - Production holds test data; clear it (backup + owner approval) at go-live.
-  - Idea from the owner, not scheduled: an in-app "Download backup" button (works on the iPhone too). Candidate for Phase 6 (export) or Phase 14; needs a SPEC entry first.
+  - Idea from the owner: an in-app "Download backup" button (works on the iPhone too). *(Scheduled in Phase 6, item 6.8; SPEC v0.8 §6.10.)*
   - Cached data on devices (IndexedDB) and backup dumps are unencrypted, as SPEC §7.4 and §6.10 accept.
 - **Notes for the next phase:**
   - Production migrations: `pnpm db:migrate:remote` (backs up first), then `pnpm run deploy`. Re-run `pnpm --filter @mm/api cf-typegen` after changing `wrangler.jsonc` (e.g. cron triggers in Phase 3).
@@ -412,7 +412,7 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 - [x] 3.1 Schema: `fx_rates` (**one row per currency**: rate against USD stored precisely as a scaled integer, the rate's date, source; updated in place, no daily history; SPEC v0.5), `job_runs` (job, started_at, finished_at, status, message), and the `base_currency` setting. Transactions store the rate they used (`base_rate`).
 - [x] 3.2 Rate fetcher (parsing in `packages/core`, fetching in the Worker). Primary: the free currency API on jsDelivr (USD base, includes AED and INR). Fallback: Frankfurter (ECB), with AED derived from USD at the fixed peg of 3.6725. Store only the currencies in use plus the base.
 - [x] 3.3 Daily Cron Trigger (~01:00 UTC); a job dispatcher keyed by cron expression; every run logged in `job_runs`.
-- [x] 3.4 Which rate (SPEC v0.5): the latest rate if at most 7 days old, shown on the form and editable; if there is none, fetch the latest once (e.g. a currency used for the first time); otherwise the owner enters the rate. Edits keep the transaction's stored rate unless the owner changes it. *(Replaces "historical rates on demand" and `pnpm fx:backfill`: built first, then removed as over-engineered. Phase 5 fetches month-end rates for history months itself.)*
+- [x] 3.4 Which rate (SPEC v0.5): the latest rate if at most 7 days old, shown on the form and editable; if there is none, fetch the latest once (e.g. a currency used for the first time); otherwise the owner enters the rate. Edits keep the transaction's stored rate unless the owner changes it. *(Replaces "historical rates on demand" and `pnpm fx:backfill`: built first, then removed as over-engineered. Phase 5 fetches month-end rates for history months itself. SPEC v0.7: history months use the owner's own rates from the sheet instead.)*
 - [x] 3.5 One shared `convert(amountMinor, from, to, rates)` with explicit rounding (half away from zero), crossing via USD. Tests with known rates.
 - [x] 3.6 On save, store each transaction's `base_amount` and the rate used; on edit, recompute from the stored (or newly entered) rate. *(No "Recalculate base amounts" action: rates are never re-derived.)*
 - [x] 3.7 Add/edit form: a "Paid in another currency" toggle for the original amount and currency. The account amount is estimated from the rate and stays editable ("actual charged"), with a flag for estimated vs actual.
@@ -439,7 +439,7 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 - New dependencies: none.
 - Deviations from this plan (and SPEC updates):
   - The rate design changed during the phase at the owner's request (SPEC v0.5): no daily rate history; one current rate per currency, updated in place; each transaction stores the rate it was valued at; the owner enters the rate when none is at most 7 days old. A daily history, historical lookups on demand, `pnpm fx:backfill` and "Recalculate base amounts" were built first and removed. Migration `0001` was regenerated before reaching production; local databases that had the first version need `pnpm db:reset:local`.
-  - Month-end rates for the Phase 4 tally are stored with each month's close (added to 4.1); Phase 5 fetches them per imported month (added to 5.6).
+  - Month-end rates for the Phase 4 tally are stored with each month's close (added to 4.1); Phase 5 fetches them per imported month (added to 5.6). *(SPEC v0.7: imported months take the owner's rates from the sheet instead.)*
   - The local cron URL is `/cdn-cgi/handler/scheduled` (the `/__scheduled` path is answered by the static-assets SPA fallback).
   - `transactions.fx_rate` (REAL, from `0000`) is unused; `base_rate` (integer) replaces it.
 - Known issues / follow-ups:
@@ -453,7 +453,7 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 
 ## Phase 4: Month-end close and tally
 
-**Status:** 🔍 · **Milestone:** B · **Size:** M · **Depends on:** Phase 3
+**Status:** ✅ · **Milestone:** B · **Size:** M · **Depends on:** Phase 3
 
 ### In plain words
 This is the heart of the app. Once a month, the **Close Month** wizard:
@@ -474,7 +474,7 @@ This is the heart of the app. Once a month, the **Close Month** wizard:
 ### 🤖 Agent checklist
 - [x] 4.1 Schema: `month_close` (month `YYYY-MM`, status open/locked, kind full/snapshot_only, totals, legacy metrics, notes, locked_at, unlock reasons), `account_snapshots` (month, account, actual closing balance, source manual/statement/import), and the **month-end rate per foreign currency** stored with the close (prefilled from the latest rate, or fetched for the month's last day, and editable; SPEC v0.5: there is no daily rate history).
 - [x] 4.2 `packages/core/tally`: pure functions implementing **SPEC §6.4 exactly**, including its "Precise definitions" (opening balance rule, expected closing, per-account unaccounted, FX revaluation, conversion differences, FX effect, Total Cash, implied outflow, implied spend, counted expense, unaccounted spend) and the legacy metrics table.
-- [x] 4.3 Tests: golden cases, including the old sheet's July 2020 row (443,106 + 90,800 − 514,948 = **18,958** Total Reduction; Deficit **−8,958**); credit cards; lending; FX gain and loss; a cross-currency transfer; and the identity "Σ per-account unaccounted (base) = overall unaccounted spend".
+- [x] 4.3 Tests: golden cases, including an old-sheet-style row with synthetic figures (400,000 + 85,000 − 465,000 = **20,000** Total Reduction; Deficit **−10,000**); credit cards; lending; FX gain and loss; a cross-currency transfer; and the identity "Σ per-account unaccounted (base) = overall unaccounted spend".
 - [x] 4.4 API: `GET /api/months` (list with status and headline numbers), `GET /api/months/:month` (a live draft tally for an open month, stored figures for a locked one), `PUT /api/months/:month/snapshots`, `POST /api/months/:month/lock`, `POST /api/months/:month/unlock` (requires a reason, which is stored). Also (SPEC v0.6): `PUT /api/months/:month/rates` (edit the month-end and opening rates) and `POST /api/months/:month/adjustments` (record an account's gap as Unaccounted; the server computes the gap).
 - [x] 4.5 Lock enforcement: creating, editing or deleting a transaction dated in a locked month returns 409 with a clear message. The UI shows a lock icon and offers "Unlock month".
 - [x] 4.6 Wizard (works on the phone, best on the Mac): pick a month (default: last month) → enter actual balances (the expected balance shown beside each, with a "Matches" button that copies it) → review the tally → resolve gaps (jump to add a transaction for that account, or "Record gap as Unaccounted", which creates an adjustment as described in SPEC §6.2) → lock, with optional notes (like the sheet's Comments column).
@@ -510,94 +510,322 @@ This is the heart of the app. Once a month, the **Close Month** wizard:
   - "Ended" uses the Worker's UTC clock: from 00:00 to 05:30 IST on the 1st, last month still counts as current.
   - Frankfurter v1 (fallback source) is deprecated in favour of v2 but still served; move both fetchers to v2 when convenient.
   - Unlocking a month doesn't recompute later locked months; their stored figures stay as locked (by design: they never change silently).
-  - The legacy metrics' formulas stay provisional until the full sheet is read in Phase 5 (Q4).
+  - The legacy metrics' formulas stay provisional until the full sheet is read in Phase 5 (Q4). *(Read on 2026-12-18: SPEC v0.7 corrects legacy Total Cash, Deficit and Passive Income; the code changes are Phase 5's items 5.1.1–5.1.5.)*
   - The web bundle's ~620 kB chunk warning is unchanged.
-- Notes for the next phase: Phase 5 imports history months as `month_closes.kind = 'snapshot_only'` with `account_snapshots.source = 'import'` and `month_rates` fetched per month (`fetchRatesOn` exists). The next month's legacy Total Cash and Asset Value are read from the previous locked close's columns, so imported months should be stored locked with those columns filled.
-- Owner verified on:
+- Notes for the next phase: Phase 5 imports history months as `month_closes.kind = 'snapshot_only'` with `account_snapshots.source = 'import'`. The next month's legacy Total Cash and Asset Value are read from the previous locked close's columns, so imported months should be stored locked with those columns filled. *(SPEC v0.7: imported months use the owner's rates from the sheet, not `month_rates` fetched per month.)*
+- Owner verified on: 2026-12-18. The owner accepted the phase; 🧪 1–5 are to be walked through later, and 🧪 6 waits for go-live. Not yet in production: migrations `0001` and `0002` (`pnpm db:migrate:remote`, which backs up first) and `pnpm run deploy` need the owner's approval.
 
 ---
 
-## Phase 5: Import history from the cash sheet
+## Phase 5: Import history from the cash sheet and the expense app
 
-**Status:** ⬜ · **Milestone:** B · **Size:** M · **Depends on:** Phase 4
+**Status:** ✅ · **Milestone:** B · **Size:** L · **Depends on:** Phase 4
 
 ### In plain words
-Your monthly cash sheet since June 2020 comes into the app: every month's account balances, income, investments and comments. Months before your live start date appear as "imported" months with the sheet's figures, so charts and trends cover six years from day one. The import checks every row against your sheet's own numbers and won't finish if anything doesn't match.
+Your monthly cash sheet since June 2020 and your phone expense app's history since October 2023 come into the app. Every month before go-live appears as an "Imported" month with the sheet's balances, figures and comments. From October 2023 the month also has every expense, by category, with trips as labels.
+
+The import checks every month against the sheet's own numbers and won't finish if anything doesn't match. The only exceptions are the corrections you approved, which it lists separately. Until go-live you can re-run it whenever the sheets grow.
+
+This phase also fixes the old-sheet figures (Deficit, Total Cash, Passive Income) that Phase 4 had worked out from the first two rows only, and adds labels.
+
+> **Private data in this phase (R10).** Real amounts, months tied to them, trip names and category totals from your files never go into a tracked file. That covers code, tests, fixtures, docs, the completion record, commit messages and agent memory. They exist only in `data/import/`: the exported sheets, `import-config.json` (mapping and corrections), and the generated SQL and reports. Tests use synthetic data. The local-only check on your real files prints pass/fail counts, not amounts.
 
 ### 🙋 Your actions
-- **Before:** export the cash sheet from Google Sheets as **.xlsx** (File › Download › Microsoft Excel) into `data/import/`.
-- **During:** the agent shows you a findings report. Confirm or correct:
-  - (a) what *Extracted Money* and *Counted Expense* mean, and how *Deficit* is calculated (SPEC Q4)
-  - (b) whether the Mashreq column is in INR or AED
-  - (c) which month each row describes (the row dated 1 July 2020 probably holds balances at the **end of June**)
-  - (d) how the sheet's columns map to your accounts in the app
-  - (e) which old accounts are now closed
-- Approve the production import.
+- **Before:** ✅ Done on 2026-12-18. The three exports are in `data/import/`, and the sheet questions are answered (SPEC v0.7, §6.4 and §6.5).
+- **During:**
+  - Decide two small points; the agent asks when it reaches them, and SPEC is updated first.
+    - (a) Can you change labels on transactions in a locked month? Labels never change totals. ✅ 2026-12-18: yes.
+    - (b) Are imported months read-only, with no Unlock, so they change only when the import is re-run? ✅ 2026-12-18: no, they can be unlocked like live months; locking one again keeps the sheet's figures, and the import refuses to re-run while one is unlocked (SPEC v0.9).
+  - Review the dry-run report: the category mapping (how many expenses land in each category), the corrections, and any month it flags.
+- Approve the production deploy and the production import. The import runs after `pnpm db:backup`. At go-live it runs again on a cleared database.
 - **After:** run 🧪.
 
 ### Scope
-**In:** reading the sheet; findings report; import script (local first, then production); verification report; imported months in the UI.
+**In:** the corrected legacy metrics (SPEC v0.7); labels; the Property and Other categories; the cash-sheet and expense-app import (local first, then production); the verification report; imported months, imported expenses and the label filter in the UI.
 
-**Out:** the portfolio sheet (7) · charts (6).
+**Out:** the portfolio sheet and investments (7) · charts and reports by label (6) · the go-live cut-over itself, when the last month's balances are entered split by real account (before daily use, SPEC §6.5).
 
 ### 🤖 Agent checklist
-- [ ] 5.1 Read the .xlsx locally with a script (R10: never upload it anywhere). Write a findings report for the owner: columns, date range, row count, whether each legacy formula holds on every row (with a list of exceptions), blank or odd rows, and questions (a)–(e) above.
-- [ ] 5.2 🙋 Get the owner's answers. Update the legacy table in SPEC §6.4 with the confirmed formulas (changelog entry).
-- [ ] 5.3 Schema additions: legacy fields on `month_close` (fixed income, other income, invested, extracted, counted expense, passive income, comments) and an `import_batches` table.
-- [ ] 5.4 `pnpm import:cash-sheet <file> [--dry-run] [--remote]`: parse → validate → generate SQL → apply with `wrangler d1 execute` (no Worker CPU used). It's re-runnable: it replaces the previous batch instead of duplicating it. It stops at the month before the live start date. `--remote` requires an explicit confirmation.
-- [ ] 5.5 Verification report: for every month, the app's computed legacy metrics against the sheet's values (tolerance ±₹1), plus a check that the last imported month's balances equal the live opening balances. Non-zero exit on any mismatch.
-- [ ] 5.6 If any column is in a foreign currency, fetch the month-end rate of each imported month once (Frankfurter range request; AED via the USD peg), store it with that month's close, and store both the original and the base amounts.
-- [ ] 5.7 UI: the months list shows imported months with an "Imported" badge; their summary page shows the sheet's figures and comments; account balance history includes the snapshots.
-- [ ] 5.8 Tests using a small **synthetic** sheet fixture (committed); never the real file.
-- [ ] 5.9 Run locally → the owner checks → 🙋 production import with approval, after `pnpm db:backup`. DESIGN.md, Definition of Done, completion record.
+
+**5.0 Owner input**
+- [x] 5.0.1 🙋 Owner's answers to questions (a)–(e) of the findings report: done in planning on 2026-12-18 and recorded in SPEC v0.7 (§6.4 legacy table, §6.5).
+- [x] 5.0.2 🙋 Owner's decisions on labels in locked months and read-only imported months (Your actions, During). SPEC updated first. *(2026-12-18, SPEC v0.9: labels editable in locked months; imported months unlockable; re-runs use stable ids and upserts, soft-deleting rows that disappeared; balance history deferred to Phase 6, see 5.7.3.)*
+
+**5.1 Legacy metrics fix** (`packages/core/tally`, SPEC §6.4 v0.7)
+- [x] 5.1.1 Legacy Total Cash = Total Cash, including credit-card accounts. This applies to the current month and to the previous-month fallback.
+- [x] 5.1.2 Deficit = Net invested + Counted expense − Implied outflow.
+- [x] 5.1.3 Replace the single Passive income figure with two: **Realized** (Interest + Dividend income) and **Market gain** (Asset Value − previous Asset Value − Net invested). Update the `MonthDetail` response type and the readers of stored figures. Months already locked keep their stored figures until they're unlocked and locked again (Phase 4 rule). *(`normalizeStoredTally` reads a stored `passiveIncome` as the realized part; the new figures get their own columns in 5.2.1.)*
+- [x] 5.1.4 Synthetic tests:
+  - a plain month;
+  - a month with card debt;
+  - a month with interest and dividend income;
+  - a month with an FX effect, checking Deficit = FX effect − Unaccounted spend;
+  - updates to the Phase 4 tests whose expectations change (e.g. "card debt left out").
+- [x] 5.1.5 The tally screen's legacy section shows the new Deficit, Realized passive income and Market gain. Update `e2e/07-month-close.spec.ts`.
+
+**5.2 Schema and seed** (migration `0003`; never edit `0002`, R17)
+- [x] 5.2.1 `month_closes`:
+  - legacy columns: fixed income, other income, invested, extracted, the sheet's counted expense, realized passive income, market gain;
+  - `combined_into` (the month a skipped month is combined into, or null);
+  - `import_batch_id`.
+- [x] 5.2.2 `import_batches`: kind, source file hashes, started/finished, counts, status.
+- [x] 5.2.3 Nullable `import_batch_id` on `accounts`, `account_snapshots`, `month_rates`, `transactions` and `labels`.
+- [x] 5.2.4 `labels` (name, unique case-insensitively among non-deleted labels) and `transaction_labels`. Standard columns (R15).
+- [x] 5.2.5 An account flag that hides the balance, used by "Imported expenses".
+- [x] 5.2.6 Seed the **Property** and **Other** expense categories with fixed ids (idempotent).
+- [x] 5.2.7 Drizzle schema; DESIGN.md tables.
+
+**5.3 Labels**
+- [x] 5.3.1 Zod schemas in `packages/core`: label create; `labels` on transaction create/update and in transaction responses.
+- [x] 5.3.2 API: `GET /api/labels`, `POST /api/labels`, labels on transaction create/update, and `GET /api/transactions?label=<id>`. Locked-month behaviour as decided in 5.0.2.
+- [x] 5.3.3 Data hooks in `apps/web/src/data/labels.ts` (R18).
+- [x] 5.3.4 The Add/Edit form has a label picker: choose an existing label or type a new one, with tap targets of at least 44 px (R21).
+- [x] 5.3.5 Labels show on transaction rows, and the transactions list filters by label.
+- [x] 5.3.6 API tests (create, attach, filter, soft delete) and an E2E test (add an expense with a label, filter by it).
+
+**5.4 Import rules** (pure functions in `packages/core`, R16; they take plain rows and don't depend on any .xlsx library)
+- [x] 5.4.1 Input types: a cash-sheet row (date, plus each cell's value and formula); an expense row (date-time, export account, category, note, INR amount, type, amount, currency).
+- [x] 5.4.2 Row → month: a row dated early in M+1 is M's close; the first row is the starting point; a two-month row goes on the later month, and the skipped month is marked combined; placeholder rows come from the configuration.
+- [x] 5.4.3 Columns → accounts, from the configuration. Each account starts at its first non-zero month. Mashreq: parse `=<AED amount>*<rate>` into the AED balance and that month's AED rate (an exact scaled integer, R13). Any other formula shape is an error.
+- [x] 5.4.4 Month figures in minor units: take the sheet's values, recompute Total Cash, Total Reduction, Deficit, CashAsset Eq and Passive Income, and compare them (±₹1).
+- [x] 5.4.5 Expense rows → `expense` or `refund`:
+  - the original amount and currency;
+  - the base amount from the INR column, with the rate = INR ÷ amount;
+  - the local date;
+  - balance corrections are skipped;
+  - an unknown type is an error.
+- [x] 5.4.6 Category mapping: an exact map plus keyword rules on the note. Anything unmapped goes to Other, and the counts are reported.
+- [x] 5.4.7 Export accounts other than the main one (trip ledgers) become labels.
+- [x] 5.4.8 Per-month adjustments, flagged as import adjustments and dated the month's last day:
+  - Extracted Money → Gifts & donations;
+  - Counted Expense − the export's total → Other, or a refund if negative;
+  - months before the export: the whole Counted Expense → Other.
+- [x] 5.4.9 Corrections from the configuration: add a Property expense (which changes that month's Counted Expense and Deficit), or move the non-itemised part to Property (totals unchanged).
+- [x] 5.4.10 Output: one batch (accounts, snapshots, month closes, month rates, transactions, labels, adjustments) plus the verification results.
+
+**5.5 Reader and command** (`scripts/import/`)
+- [x] 5.5.1 Add an .xlsx reader that exposes formulas and cached values (e.g. `exceljs`), for scripts only. List it in the completion record (R20).
+- [x] 5.5.2 Reader: the cash sheet's "Net Asset" tab → cash rows; the expense export → expense rows. It checks the headers and fails clearly if the layout changes.
+- [x] 5.5.3 Configuration in `data/import/import-config.json` (git-ignored), validated with Zod: file paths, column → account, the category map and keyword rules, placeholder months, corrections. `scripts/import/import-config.example.json` is committed with synthetic values.
+- [x] 5.5.4 `pnpm import:history --dry-run`: read → map → verify → write the report and the SQL into `data/import/out/`. Only a short summary goes to the terminal.
+- [x] 5.5.5 Apply to the local database with `wrangler d1 execute --file` (no Worker CPU, R19). Imported rows have stable ids from their natural key; a run upserts them (clearing `deleted_at`) and soft-deletes the previous batch's rows that didn't come back (SPEC v0.9, R15). Recorded in DESIGN.md. It refuses any month that has a close not created by an import, and refuses to run while an imported month is unlocked; manual rows in imported months are kept and listed.
+- [x] 5.5.6 `--remote`: a typed confirmation, then `pnpm db:backup` (R7), then apply to production.
+- [x] 5.5.7 After applying, read counts and totals back from D1 and compare them with the batch.
+- [x] 5.5.8 README.md: the command, the configuration file, and where outputs go.
+
+**5.6 Verification report** (written by 5.5.4; it stays in `data/import/out/`)
+- [x] 5.6.1 Per month: the sheet's figures against the recomputed ones (Total Cash, Total Reduction, Deficit, CashAsset Eq, Passive Income), ±₹1. Corrections listed separately, with their before and after.
+- [x] 5.6.2 Per month: the category breakdown = Counted Expense + Extracted Money (+ corrections).
+- [x] 5.6.3 Summary: months imported, combined months, accounts, expenses by category, currency and label, and the number of adjustments.
+- [x] 5.6.4 Non-zero exit on any mismatch.
+
+**5.7 Screens**
+- [x] 5.7.1 Months list: an "Imported" badge; combined months shown as "Combined with ‹next month›".
+- [x] 5.7.2 An imported month's page: the sheet's figures, comments, the category breakdown and Unaccounted (−Deficit). Unlock and Lock as for live months (5.0.2); locking an imported month keeps the sheet's figures.
+- [x] 5.7.3 "Imported expenses" shows no balance and isn't offered in account pickers. *(An account's balance history moves to Phase 6's "account balance over time" chart, 5.0.2.)*
+- [x] 5.7.4 The transactions list shows imported expenses with a source marker and filters by label.
+- [x] 5.7.5 Data hooks only (R18); usable at phone size (R21).
+
+**5.8 Tests**
+- [x] 5.8.1 Synthetic `.xlsx` fixtures in `scripts/import/fixtures/` (committed):
+  - a cash sheet with a two-month row, a placeholder row, an AED formula column and a card-netted column;
+  - an expense export with AED and IDR rows, a refund, a balance correction and a trip ledger.
+- [x] 5.8.2 Unit tests for every rule in 5.4, and for the reader.
+- [x] 5.8.3 API tests: imported months are locked and served with the sheet's figures, unlocking and locking again keeps them, and labels change in locked months. The import's refusal of live and unlocked months is tested in `scripts/import`.
+- [x] 5.8.4 E2E tests against a synthetic import in the E2E database: the Imported badge, a combined month, an imported month's page, the label filter.
+- [x] 5.8.5 A local-only test that runs the full verification on the real files in `data/import/`, skipped when they're absent (R10). It prints counts only.
+
+**5.9 Finish**
+- [x] 5.9.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` pass.
+- [x] 5.9.2 Dry run, then the local import of the real files. The owner runs 🧪 1–6. *(2026-12-18: dry run 0 mismatches, 0 errors; imported into the local database twice, read-back matches; every imported month's live breakdown equals its stored spending (API check, counts only). The owner accepted the phase; 🧪 1–6 are to be walked through later.)*
+- [ ] 5.9.3 🙋 With approval: production migrations `0001`–`0003` (`pnpm db:migrate:remote`, which backs up first), `pnpm run deploy`, seeding the new categories, then `pnpm import:history --remote`. The owner runs 🧪 7.
+- [x] 5.9.4 DESIGN.md, README.md, Definition of Done, the completion record (with no real figures), status 🔍. *(DESIGN.md §16 and README done; completion record filled in.)*
 
 ### 🧪 How you verify
-1. The dry-run report shows **0 mismatches**. Send the agent any month that doesn't match.
-2. After the local import, open three months (July 2020, any month in 2023, and the last imported month) and compare them with the sheet: balances, income, Total Reduction, Deficit, CashAsset Eq and comments.
-3. The months list runs from June 2020 to now with no gaps.
-4. After the production import, repeat step 2 for one month on the iPhone.
+1. The dry run shows **0 mismatches**, its corrections are exactly the ones you approved, and the category mapping looks right to you. Send the agent any month that doesn't match.
+2. After the local import, open the first imported month, any month in 2023, every month with a correction, and the last imported month. Compare each with the sheet: balances, income, Total Reduction, Deficit, CashAsset Eq and comments.
+3. The months list runs from June 2020 to the last sheet month with no gaps. The months you skipped in the sheet show as combined with the next month.
+4. Open a month from 2025: its expenses are listed by category, and the categories add up to the sheet's Counted Expense + Extracted Money.
+5. Filter transactions by one of your trip labels: the trip's expenses appear, and the foreign-currency ones show their INR amounts.
+6. *(Local test data)* In a live month with a credit-card balance, the legacy Total Cash includes the card's debt, and Deficit = FX effect − Unaccounted.
+7. After the production import, repeat step 2 for one month on the iPhone.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-18 locally (built and tested; production steps 5.9.3 not done).
 - What was built (key files):
-- New dependencies:
+  - SPEC v0.9 (labels in locked months, imported months unlockable, re-run rules; decision log, changelog).
+  - Core: `tally.ts` (SPEC v0.7 legacy metrics, `normalizeStoredTally`, `MonthDetail.imported`, `LiveMonthDetail`); `categories.ts` (Property, Other with fixed ids); `schemas.ts` (labels, `hideBalance`); `imported-month.ts`; `import/` (config, cash-sheet, expenses, batch, ids, numbers).
+  - API: migration `0003_phase5_import_labels.sql`; `routes/labels.ts`, `lib/labels.ts`, labels on transactions and `PUT /api/transactions/:id/labels`; imported months in `lib/months.ts` and `routes/months.ts`.
+  - Web: label picker, chips and filter; Imported marker; imported-month page, badge and combined months (`routes/months.tsx`, `components/tally.tsx`); hidden-balance ledger on Accounts, Home and the form.
+  - Script: `scripts/import` (`pnpm import:history`: reader, SQL, prechecks, apply, read-back, report), synthetic fixtures and `import-config.example.json`.
+  - Tests: core 172, web 21, import 10 (one runs only with `data/import/`), API 87, E2E 46 (`08-labels`, `09-history-import`), all passing; typecheck, lint, format and build clean.
+- New dependencies: `exceljs` (scripts only, reads formulas and cached values); `tsx`, `@types/node`, `vitest` in `scripts/import`.
 - Deviations from this plan (and SPEC updates):
+  - Hand-edited Passive Income cells are stored as the sheet has them (as market gain) and listed in the report, not replaced by the recomputed value. The owner confirms this at review.
+  - The expense export's balance corrections have the type "Income Balance" (the config also accepts "Modified Bal."); both are skipped.
+  - The trip-ledger label and the export's main account come from the data; the account and category names live only in the git-ignored config.
+  - Imported closes store `figures_json = NULL`, with their figures in columns; `GET /api/months/:month` returns `tally: null` and `imported` for them.
 - Known issues / follow-ups:
-- Notes for the next phase:
-- Owner verified on:
+  - `wrangler d1 execute --file` isn't atomic: a failed apply leaves part of a batch, and running again fixes it (every statement is idempotent).
+  - The real-data click-through (🧪 1–6) is the owner's; the agent checked it through the API with counts only.
+  - Balance history for accounts moves to Phase 6 (5.7.3).
+- Notes for the next phase: imported months have no `figures_json`; reports should read their columns (or `imported`) and treat combined months as part of the next month. Spending over all accounts includes the "Imported expenses" ledger.
+- Owner verified on: 2026-12-18. The owner accepted the phase; 🧪 1–6 on the real data are to be walked through later. Not yet in production (5.9.3, needs the owner's approval): migrations `0001`–`0003` (`pnpm db:migrate:remote`, which backs up first), `pnpm run deploy`, `pnpm db:seed:remote`, then `pnpm import:history --remote`; 🧪 7 after that.
 
 ---
 
 ## Phase 6: Reports and trends
 
-**Status:** ⬜ · **Milestone:** B · **Size:** M · **Depends on:** Phase 5
+**Status:** ⬜ · **Milestone:** B · **Size:** L · **Depends on:** Phase 5
 
 ### In plain words
-Charts that answer "where is my money going?": income vs. expense each month with your savings rate, spending by category over time, your total cash (and cash plus investments) since 2020, how much went unaccounted each month, and your top merchants. Tap any bar to see the transactions behind it. You can also export to CSV.
+Charts that answer "where is my money going?": income vs. spending each month with your savings rate, spending by category over time, your total cash (and cash plus investments) since 2020, how much went unaccounted each month, your top merchants and what each trip cost. Pick an account to see its balance month by month since 2020. Tap any bar to see the transactions behind it. Everything can be shown in AED as well as INR. You can export transactions and monthly summaries to CSV, and save a full backup from the app, on the Mac or the iPhone.
+
+The exact rules (which figures, savings rate, drill-down, currency view, CSV format, backup) are in SPEC §6.9 and §6.10 (v0.8).
 
 ### 🙋 Your actions
-- **After:** run 🧪, and tell the agent which charts are useful and which aren't.
+- **Before:** ✅ Done on 2026-12-18 in planning: the savings rate, the Unaccounted chart's months and the extra scope (labels, account balance, currency view, Download backup) are decided (SPEC v0.8).
+- **During:** approve the production migration (`pnpm db:migrate:remote`, which backs up first) and the deploy.
+- **After:** run 🧪, and tell the agent which charts are useful and which aren't. Try Download backup and a CSV export on the iPhone.
 
 ### Scope
-**In:** reports page; charts; drill-down; CSV export.
+**In:** the Reports page with its controls, month figures and charts (SPEC §6.9); spending by label; an account's balance over time; the currency view and its rate cache; drill-down into the transactions list (date ranges); CSV export of transactions and monthly summaries; Download backup.
 
-**Out:** budgets (14) · net worth at market value (8).
+**Out:** budgets and recurring-payment detection (14) · net worth at market value and portfolio charts (7–8) · restoring a backup from inside the app (restore stays a wrangler command).
 
 ### 🤖 Agent checklist
-- [ ] 6.1 Reports page with a period selector (default: last 12 months; also this year, all time, custom) and filters (account, category).
-- [ ] 6.2 Aggregation endpoint(s) computed in SQL, returning small payloads (R19).
-- [ ] 6.3 Charts with Recharts (shadcn/ui charts): income vs. expense per month with a savings-rate line; spending by category over time (stacked, top 8 + Other); category breakdown for the period (sorted bars); Total Cash and CashAsset Eq over time (imported and live months); unaccounted per month (live months); top merchants.
-- [ ] 6.4 Drill-down: tapping a bar or category opens the filtered transaction list.
-- [ ] 6.5 CSV export of transactions (with the current filters) and of monthly summaries.
-- [ ] 6.6 Readable on the iPhone; one consistent colour per category; light and dark mode.
-- [ ] 6.7 Tests: aggregations must equal the month summaries. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+
+**6.0 Start**
+- [x] 6.0.1 🙋 Owner's decisions on the savings rate, the Unaccounted chart and the extra scope: done in planning on 2026-12-18 and recorded in SPEC v0.8 (§6.9, §6.10).
+- [ ] 6.0.2 Phase 5 is ✅. Read its completion record: the `month_closes` legacy columns and `combined_into`, labels and `transaction_labels`, the "Imported expenses" flag, and the synthetic import used by the E2E tests.
+- [ ] 6.0.3 Before writing chart code, load the `dataviz` skill, and check the current Recharts and shadcn/ui chart docs (the Recharts version and shadcn's support for it) (R8, R20).
+
+**6.1 Report rules** (pure functions in `packages/core/src/reports.ts`, R16)
+- [ ] 6.1.1 `ReportQuerySchema` (Zod): `from` and `to` months with `from ≤ to`; optional `accountId`, `categoryId`, `labelId`, `currency`. Types `ReportResponse` and `ReportMonth`.
+- [ ] 6.1.2 `reportMonths()`: the SPEC §6.9 month figures from the close rows and the grouped transaction rows:
+  - income, spending, Unaccounted recorded and unexplained, savings, net invested, Total Cash, CashAsset Eq;
+  - kind (imported/live), status, combined-into, notes;
+  - the savings rate in **basis points** (an integer), or null.
+- [ ] 6.1.3 Period totals by top-level category (by sub-category when a category filter is set), by merchant (trimmed, case-insensitive) and by label, plus the count of rows without a merchant.
+- [ ] 6.1.4 `fromBase(amount, rate, base, target)` in `fx.ts`: a base amount in another currency at a "1 target = x base" rate, in BigInt, rounded half away from zero (R13). The per-month conversion of every figure; period totals = Σ converted months.
+- [ ] 6.1.5 Synthetic tests:
+  - imported, live locked, live open and combined months;
+  - the recorded/unexplained split;
+  - both savings identities: imported = ΔTotal Cash + Invested; live = ΔTotal Cash + Net invested − FX effect;
+  - no savings rate when income ≤ 0 or the month is open;
+  - live income and spending = `baseMonthSummary` for every month of a mixed fixture;
+  - conversion rounding, and period total = Σ converted months.
+
+**6.2 Schema** (migration `0004`; never edit an applied one, R17)
+- [ ] 6.2.1 `report_rates`: `id`, `month`, `currency`, `rate` ("1 currency = x base" × 10¹⁰, the `month_rates` convention), `rate_date`, `source`, timestamps. System data like `fx_rates` (no `deleted_at`); unique `(month, currency)`.
+- [ ] 6.2.2 Drizzle schema; DESIGN.md tables.
+
+**6.3 API**
+- [ ] 6.3.1 `GET /api/reports?from&to&accountId&categoryId&labelId&currency` → `ReportResponse`:
+  - grouped queries in one `db.batch`: transactions by month × top-level category (`COALESCE(parent_id, id)`) × type, with the base-amount fallback and an unconverted count; merchants; labels; the month closes; snapshots when filtered by account;
+  - it reads the closes' columns and never parses `figures_json`;
+  - the payload stays small (R19).
+- [ ] 6.3.2 Currency view rates, in this order:
+  1. the month's `month_rates` row;
+  2. its `report_rates` row;
+  3. for the ended months still missing, **one** Frankfurter time-series request (AED through the USD peg), stored in `report_rates` (check the current v1/v2 docs, R8);
+  4. the latest rate for the current month (not stored).
+
+  A month with no rate at all is listed in the response and left unconverted.
+- [ ] 6.3.3 `GET /api/transactions` gains `from` and `to` (dates), `kind=spending|income` (spending = expenses and refunds) and `merchant` (exact, case-insensitive), next to Phase 5's `label`.
+- [ ] 6.3.4 `GET /api/export/:table?after=&limit=` for the backup:
+  - allowlisted tables only, ordered by `id`;
+  - soft-deleted rows included;
+  - at most 1000 rows per page;
+  - 404 for any other table.
+- [ ] 6.3.5 After the deploy, check the CPU time of an all-time report on production data in the Workers dashboard (R19). If it's near the limit, split the endpoint.
+- [ ] 6.3.6 API tests (see 6.9.2).
+
+**6.4 Web data layer** (R18)
+- [ ] 6.4.1 `data/reports.ts` (`useReport`) and a `reports` query key. Every transaction, month, account, category and label change invalidates `reports`.
+- [ ] 6.4.2 `data/export.ts`:
+  - transactions for CSV, fetched month by month with at most 4 requests at a time (small responses);
+  - the backup's table pages.
+- [ ] 6.4.3 Bump `CACHE_VERSION` if cached shapes change.
+
+**6.5 Reports screen** (`/reports`)
+- [ ] 6.5.1 A lazy-loaded route chunk, so Recharts stays out of the main bundle (already ~620 kB). Chart primitives are written by hand in `components/ui/chart.tsx`, like the other shadcn-style components.
+- [ ] 6.5.2 Controls: period (Last 12 months · This year · All time · Custom from–to), filters (account, category, label), currency. All are kept in the URL through `lib/use-url-params.ts`.
+- [ ] 6.5.3 The SPEC §6.9 charts, each in a `ChartCard` with a **Table** toggle showing its exact figures (accessibility; the E2E tests read it):
+  - income vs spending with the savings-rate line;
+  - spending by category over time (stacked, top 8 + Other);
+  - the period's category breakdown;
+  - Total Cash and CashAsset Eq;
+  - Unaccounted per month (recorded + unexplained);
+  - top merchants;
+  - spending by label;
+  - the account's balance over time (with an account filter).
+- [ ] 6.5.4 Bars group by quarter when the period is longer than 24 months; lines stay monthly. While a filter is set, the month-figure charts are hidden.
+- [ ] 6.5.5 Drill-down: tapping a bar or point selects its month or quarter. A panel under the chart shows its figures and links at least 44 px tall (R21), which open the transactions or the month page as SPEC §6.9 says.
+- [ ] 6.5.6 Colours:
+  - one stable colour per top-level category, from the category order (not the period's ranking);
+  - `--chart-1…n` CSS variables with light and dark values;
+  - Other in grey, income in green, Unaccounted in its own colour (R22).
+- [ ] 6.5.7 Imported months are marked in tooltips and tables. Combined months show as gaps, with a note. The current month is labelled "so far". The Home notice about unconverted transactions appears here too.
+- [ ] 6.5.8 Navigation: "Reports" in the sidebar, More → Reports, and a "Trends" link under Home's spending by category.
+
+**6.6 Drill-down on the transactions list**
+- [ ] 6.6.1 Range mode: with `from`/`to` in the URL, a range chip (with a button that clears it) replaces the month picker.
+- [ ] 6.6.2 The list honours `kind`, `merchant` and `label` from the URL.
+- [ ] 6.6.3 An **Export CSV** button exports what the list shows (the month or range, and the filters).
+
+**6.7 CSV export** (`apps/web/src/lib/csv.ts`, pure, tested)
+- [ ] 6.7.1 The writer follows SPEC §6.10: BOM, CRLF, RFC 4180 quoting, `toDecimalString` amounts, `YYYY-MM-DD` dates, and the `'` prefix on text cells starting with `=`, `+`, `-` or `@`.
+- [ ] 6.7.2 Transactions columns: Date, Type, Account, To account, Amount, Currency, Received amount, Received currency, Original amount, Original currency, Amount in base, Rate, Category, Sub-category, Merchant, Note, Labels (separated by `;`), Source, Status, Adjustment, Id.
+- [ ] 6.7.3 Monthly summary columns, in the currency being viewed: Month, Kind, Status, Combined into, Income, Spending, Unaccounted recorded, Unaccounted unexplained, Savings, Savings rate %, Net invested, Total Cash, CashAsset Eq, Notes.
+- [ ] 6.7.4 File names: `moneymanager-transactions-<from>_<to>.csv` and `moneymanager-months-<from>_<to>.csv`. Downloaded as a Blob; check the iPhone's behaviour, with `navigator.share({ files })` as the fallback.
+
+**6.8 Download backup**
+- [ ] 6.8.1 More → **Backup & export**: Download backup, Export all transactions (CSV), Monthly summaries (CSV).
+- [ ] 6.8.2 A pure SQL builder: `INSERT` statements per table in foreign-key order, with exact quoting, `NULL` and integers. It produces `moneymanager-backup-<date>.sql`.
+- [ ] 6.8.3 README.md: the restore steps (migrate an empty database, then `wrangler d1 execute --file`).
+
+**6.9 Tests**
+- [ ] 6.9.1 Unit tests:
+  - core: 6.1.5, `fromBase`, the SQL builder;
+  - web `lib`: period parsing, top 8 + Other, quarter grouping, category colours, the CSV writer (quotes, commas, line breaks, formula prefix, BOM, negative amounts).
+- [ ] 6.9.2 API `test/reports.test.ts`:
+  - every month's figures = `GET /api/summary`;
+  - a locked live month = its `GET /api/months/:month` tally;
+  - synthetic imported months: income from the sheet, Unaccounted = −Deficit, combined months;
+  - the account, category and label filters; merchants; account balances;
+  - the currency view: a stored rate; missing rates fetched with **one** stubbed request and stored; the current month at the latest rate;
+  - 400s for bad periods and currencies;
+  - the new transaction filters;
+  - export paging with soft-deleted rows, and the table allowlist;
+  - a **backup round trip**: export → SQL → a fresh migrated database → identical rows.
+- [ ] 6.9.3 E2E `e2e/09-reports.spec.ts` (after Phase 5's import spec):
+  - the period selector;
+  - a live month's figures in the chart table = its month page;
+  - the biggest category → exactly its transactions;
+  - a label → its transactions; an account filter → its balance chart;
+  - the AED view with the fixture rates;
+  - both CSV downloads parsed (headers, rows, amounts, dates);
+  - the backup download, with every table;
+  - a pass at phone size (390×844).
+
+**6.10 Finish**
+- [ ] 6.10.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` pass. The main bundle doesn't grow; Recharts is only in the Reports chunk.
+- [ ] 6.10.2 🙋 With approval: production migration `0004` (`pnpm db:migrate:remote`, which backs up first, R7) and `pnpm run deploy`. Then 6.3.5.
+- [ ] 6.10.3 DESIGN.md, README.md, Definition of Done, the completion record, status 🔍.
 
 ### 🧪 How you verify
+*(The agent automates the functional checks first; these compare with your sheet and try the phone.)*
 1. The Total Cash chart starts in June 2020 and has the same shape as the sheet's numbers.
 2. Pick one live month: its income and spending in the charts equal its month summary page.
 3. Tap the biggest category bar → you see exactly the transactions behind it.
-4. Export CSV → it opens in Numbers or Excel with correct amounts and dates.
-5. 🎉 **Milestone B:** you can stop updating the monthly cash sheet.
+4. The Unaccounted bars of imported months equal the sheet's Deficit with the sign flipped.
+5. Tap one of your trip labels → its total, and its transactions.
+6. Filter by HDFC → its balance line matches the sheet's HDFC column.
+7. Switch to AED → for a month when you had Mashreq, Total Cash in AED = the INR figure ÷ that month's rate in the sheet.
+8. Export both CSVs → they open in Numbers or Excel with correct amounts and dates.
+9. Download a backup on the Mac and on the iPhone → the file is saved. (The agent's tests restore one into a fresh database and compare it.)
+10. 🎉 **Milestone B:** you can stop updating the monthly cash sheet.
 
 ### Completion record
 - Completed on:
@@ -617,7 +845,7 @@ Charts that answer "where is my money going?": income vs. expense each month wit
 **Status:** ⬜ · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
 
 ### In plain words
-Your stocks and mutual funds come into the app from the portfolio sheet. The app keeps every buy and sell, and works out quantity, average price, invested amount, profit or loss, and each holding's share of the portfolio. These are the same columns as your sheet, without its errors (the 73.5% share, the #DIV/0! cells). Buying through the app moves money from a bank into the investment without counting as spending, and dividends count as passive income. In this phase, prices come from the sheet or are entered by hand; Phase 8 automates them.
+Your stocks and mutual funds come into the app from the portfolio sheet. The app keeps every buy and sell, and works out quantity, average price, invested amount, profit or loss, and each holding's share of the portfolio. These are the same columns as your sheet, without its errors (wrong share percentages, #DIV/0! cells). Buying through the app moves money from a bank into the investment without counting as spending, and dividends count as passive income. In this phase, prices come from the sheet or are entered by hand; Phase 8 automates them.
 
 ### 🙋 Your actions
 - **Before:** export the portfolio sheet as **.xlsx**, with all tabs (including the per-stock tabs like `Eq_Infoedge`), into `data/import/`.
@@ -643,7 +871,7 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 - [ ] 7.8 🙋 Production import and deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
-1. The portfolio totals match your exported sheet at the sheet's prices. When you shared it earlier, the totals were: equity invested **₹1,525,732**, mutual funds invested **₹1,030,886**. Current values and P&L match too.
+1. The portfolio totals (equity and mutual funds: invested, current value and P&L) match your exported sheet at the sheet's prices. The agent reads the expected totals from the file in `data/import/`; they're never written into a tracked file.
 2. Open three holdings → quantity and average price equal the sheet's.
 3. *(Local test)* Record a buy of 10 shares → quantity and average price update, the bank balance drops, and this month's spending doesn't change.
 4. *(Local test)* Record a dividend → it shows as passive income, not as spending.
@@ -1000,3 +1228,5 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 | Date | Change |
 |---|---|
 | 2026-12-17 | First version: milestones A–E, phases 1–14, agent rules, Definition of Done, owner actions and verification for every phase |
+| 2026-12-18 | Phase 6 expanded (SPEC v0.8): report rules, schema, API, Reports screen, drill-down, CSV, Download backup, tests; spending by label, account balance over time and the currency view added; size M → L |
+| 2026-12-18 | Phase 5 started (SPEC v0.9): owner decisions on labels in locked months, unlockable imported months and re-runs recorded; 5.5.5, 5.7.2, 5.7.3 and 5.8.3 reworded; balance history deferred to Phase 6 |

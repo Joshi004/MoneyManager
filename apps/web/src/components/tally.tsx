@@ -1,4 +1,4 @@
-import type { CategoryTotal, MonthTally } from '@mm/core';
+import type { CategoryTotal, ImportedFiguresView, MonthTally } from '@mm/core';
 import { Card } from '@/components/ui/misc';
 import { useMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -105,7 +105,13 @@ export function LegacyCard({ tally }: { tally: MonthTally }) {
   const c = tally.baseCurrency;
   return (
     <Card className="px-4 py-2" aria-label="Sheet figures">
-      <Line label="Total Cash" value={l.totalCash} currency={c} hint="Without credit-card debt" />
+      <Line
+        label="Total Cash"
+        value={l.totalCash}
+        currency={c}
+        hint="Credit-card debt included"
+        testId="legacy-total-cash"
+      />
       <Line
         label="Total Reduction"
         value={l.totalReduction}
@@ -113,12 +119,29 @@ export function LegacyCard({ tally }: { tally: MonthTally }) {
         hint="Previous Total Cash + income − Total Cash"
         testId="total-reduction"
       />
-      <Line label="Deficit" value={l.deficit} currency={c} hint="Invested − Total Reduction" />
+      <Line
+        label="Deficit"
+        value={l.deficit}
+        currency={c}
+        hint="Invested + counted expense − Total Reduction"
+        testId="deficit"
+      />
       <Line label="Asset Value" value={l.assetValue} currency={c} />
       <Line label="CashAsset Eq" value={l.cashAssetEq} currency={c} />
       <Line label="Fixed income" value={l.fixedIncome} currency={c} />
       <Line label="Other income" value={l.otherIncome} currency={c} />
-      <Line label="Passive income" value={l.passiveIncome} currency={c} />
+      <Line
+        label="Passive income: realized"
+        value={l.realizedPassiveIncome}
+        currency={c}
+        hint="Interest + dividends"
+      />
+      <Line
+        label="Passive income: market gain"
+        value={l.marketGain}
+        currency={c}
+        hint="Asset Value change − invested"
+      />
     </Card>
   );
 }
@@ -135,6 +158,66 @@ export function CategoryList({ items, currency }: { items: CategoryTotal[]; curr
           <span className="tabular-nums">{money(c.amount, currency)}</span>
         </div>
       ))}
+    </Card>
+  );
+}
+
+/** An imported month's figures as the cash sheet had them (SPEC §6.5). */
+export function ImportedFiguresCard({
+  figures: f,
+  currency,
+}: {
+  figures: ImportedFiguresView;
+  currency: string;
+}) {
+  return (
+    <Card className="divide-y px-4 py-1">
+      <div>
+        <Line
+          label="Total Cash"
+          value={f.totalCash}
+          currency={currency}
+          strong
+          testId="imported-total-cash"
+        />
+        <Line label="Fixed income" value={f.fixedIncome} currency={currency} />
+        <Line label="Other income" value={f.otherIncome} currency={currency} />
+        <Line label="Total Reduction" value={f.totalReduction} currency={currency} />
+      </div>
+      <div>
+        <Line label="Counted expense" value={f.sheetCountedExpense} currency={currency} />
+        <Line label="Extracted money" value={f.extracted} currency={currency} />
+        {f.countedExpense !== f.sheetCountedExpense + f.extracted ? (
+          <Line
+            label="Spending with corrections"
+            hint="Counted + Extracted + corrections at import"
+            value={f.countedExpense}
+            currency={currency}
+          />
+        ) : null}
+        <Line label="Invested" value={f.invested} currency={currency} />
+        <Line
+          label="Deficit"
+          hint="Invested + counted expense − Total Reduction"
+          value={f.deficit}
+          currency={currency}
+          signed
+          testId="imported-deficit"
+        />
+        <Line
+          label="Unaccounted"
+          hint="−Deficit"
+          value={f.unaccountedSpend}
+          currency={currency}
+          strong
+          testId="imported-unaccounted"
+        />
+      </div>
+      <div>
+        <Line label="Asset value" value={f.assetValue} currency={currency} />
+        <Line label="Cash + asset equivalent" value={f.cashAssetEq} currency={currency} />
+        <Line label="Passive income: market gain" value={f.marketGain} currency={currency} signed />
+      </div>
     </Card>
   );
 }

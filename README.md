@@ -50,6 +50,16 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm db:migrate:local` | Apply new database migrations to the local database |
 | `pnpm db:seed:local` | Add starter categories and default settings (safe to repeat) |
 | `pnpm db:reset:local` | **Delete the local database** and recreate it (migrate + seed) |
+| `pnpm import:history --dry-run` | Read the cash sheet and the expense export, verify them, and write the report and SQL to `data/import/out/` without touching any database |
+| `pnpm import:history` | The same, then apply to the local database and read it back (`--persist-to <dir>` for another local database) |
+
+### History import (Phase 5)
+
+The import reads `data/import/import-config.json` (git-ignored, never committed): the two file names, which sheet column is which account, the category map and keyword rules, placeholder months and the corrections you approved. `scripts/import/import-config.example.json` shows the shape with synthetic values; copy it into `data/import/` to start. File paths in the config are relative to the config file. `--config <file>` and `--out <dir>` override the defaults.
+
+Each run writes, into `data/import/out/` only: `report.md` (every month's checks, corrections, combined months, the category mapping and counts by currency and label), `import.sql`, and `read-back.txt` if the database doesn't match after applying. The terminal shows counts only. Any mismatch stops the run before anything is applied.
+
+Re-running is safe: imported rows keep stable ids, so a run updates them in place, and rows that no longer come out of the files are soft-deleted. It refuses to run while an imported month is unlocked, or when a month it would import has a close of its own. `pnpm import:history --remote` imports into production after a typed confirmation and a backup (`pnpm db:backup`); ask first (AGENTS.md).
 
 ### Production
 
@@ -97,7 +107,8 @@ To change the database schema: edit `apps/api/src/db/schema.ts`, run `pnpm --fil
 apps/api        Hono API on Cloudflare Workers + D1 database; also serves the web app in production
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
 packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries,
-                month-end tally (pure, tested)
+                month-end tally, history-import rules (pure, tested)
+scripts/import  The history import command (`pnpm import:history`): .xlsx reader, SQL, checks, fixtures
 scripts/mac/    Weekly backup job (launchd)
 docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)

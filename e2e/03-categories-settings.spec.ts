@@ -78,11 +78,11 @@ test('Indian digit grouping changes how amounts are shown', async ({ page }) => 
   await page.getByRole('radio', { name: /Indian/ }).click();
   await expectToast(page, 'Saved');
   await page.goto('/accounts');
-  await expect(accountRow(page, 'HDFC')).toContainText('₹1,84,');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹1,83,');
 
   await page.goto('/more/settings');
   await page.getByRole('radio', { name: /International/ }).click();
   await expectToast(page, 'Saved');
   await page.goto('/accounts');
-  await expect(accountRow(page, 'HDFC')).toContainText('₹184,');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹183,');
 });

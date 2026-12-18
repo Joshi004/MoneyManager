@@ -68,16 +68,18 @@ export function AccountsPage() {
           {a.status === 'closed' && a.closedOn ? ` · closed ${shortDate(a.closedOn)}` : ''}
         </span>
       </span>
-      <span className="shrink-0 text-right tabular-nums">
-        <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
-          {money(a.balance, a.currency)}
-        </span>
-        {a.currency !== base && a.baseBalance != null ? (
-          <span className="block text-xs text-muted-foreground">
-            ≈ {money(a.baseBalance, base)}
+      {a.hideBalance ? null : (
+        <span className="shrink-0 text-right tabular-nums">
+          <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
+            {money(a.balance, a.currency)}
           </span>
-        ) : null}
-      </span>
+          {a.currency !== base && a.baseBalance != null ? (
+            <span className="block text-xs text-muted-foreground">
+              ≈ {money(a.baseBalance, base)}
+            </span>
+          ) : null}
+        </span>
+      )}
     </button>
   );
 

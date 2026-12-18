@@ -90,6 +90,27 @@ export function TransactionRow({
           {subtitle}
           {txn.note ? ` · ${txn.note}` : ''}
         </span>
+        {txn.labels.length > 0 || txn.source === 'import' ? (
+          <span className="mt-0.5 flex flex-wrap gap-1">
+            {txn.source === 'import' ? (
+              <span
+                className="rounded bg-secondary px-1.5 text-xs text-muted-foreground"
+                data-testid="txn-imported"
+              >
+                Imported
+              </span>
+            ) : null}
+            {txn.labels.map((l) => (
+              <span
+                key={l.id}
+                className="rounded-full border px-2 text-xs text-muted-foreground"
+                data-testid="txn-label"
+              >
+                {l.name}
+              </span>
+            ))}
+          </span>
+        ) : null}
       </span>
       <span className="shrink-0 text-right tabular-nums">
         <span

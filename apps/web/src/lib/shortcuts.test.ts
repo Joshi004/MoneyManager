@@ -8,7 +8,7 @@ const a = (id: string, type: string, balance = 0, currency = 'INR', status = 'ac
 
 describe('shortcutPrefill', () => {
   const accounts = [
-    a('hdfc', 'bank', 185_350_00),
+    a('hdfc', 'bank', 184_550_00),
     a('axis', 'bank', 10_00),
     a('card', 'credit_card', -5_450_00),
     a('card2', 'credit_card', -100),

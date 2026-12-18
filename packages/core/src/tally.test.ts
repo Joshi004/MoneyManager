@@ -6,6 +6,8 @@ import {
   foreignCurrencies,
   gapAdjustment,
   lockBlockers,
+  normalizeStoredTally,
+  type MonthTally,
   type TallyAccount,
   type TallyInput,
   type TallyTransaction,
@@ -81,44 +83,89 @@ function matching(input: Partial<TallyInput>) {
 }
 
 describe('computeTally: legacy metrics', () => {
-  it("reproduces the old sheet's July 2020 row (Total Reduction 18,958; Deficit −8,958)", () => {
+  it('reproduces an old-sheet-style row (Total Reduction 20,000; Deficit −10,000)', () => {
+    // Like the sheet's first rows: nothing recorded as spent, so the 10,000 is unexplained.
     const result = tally({
       accounts: [account('pnb'), account('investments', 'other')],
-      previousSnapshots: new Map([['pnb', 443_106_00]]),
+      previousSnapshots: new Map([['pnb', 400_000_00]]),
       transactions: [
-        t({ type: 'income', accountId: 'pnb', amount: 90_800_00, categoryId: SALARY_ID }),
+        t({ type: 'income', accountId: 'pnb', amount: 85_000_00, categoryId: SALARY_ID }),
         t({
           type: 'transfer',
           accountId: 'pnb',
           counterAccountId: 'investments',
           amount: 10_000_00,
         }),
-        t({ type: 'expense', accountId: 'pnb', amount: 8_958_00 }),
       ],
       snapshots: new Map([
-        ['pnb', 514_948_00],
+        ['pnb', 465_000_00],
         ['investments', 10_000_00],
       ]),
-      previous: { legacyTotalCash: 443_106_00, assetValue: 0 },
+      previous: { legacyTotalCash: 400_000_00, assetValue: 0 },
     });
     expect(result.legacy).toMatchObject({
-      previousTotalCash: 443_106_00,
-      totalCash: 514_948_00,
-      fixedIncome: 90_800_00,
+      previousTotalCash: 400_000_00,
+      totalCash: 465_000_00,
+      fixedIncome: 85_000_00,
       otherIncome: 0,
-      totalReduction: 18_958_00,
+      totalReduction: 20_000_00,
       invested: 10_000_00,
-      deficit: -8_958_00,
+      deficit: -10_000_00,
       assetValue: 10_000_00,
-      cashAssetEq: 524_948_00,
+      cashAssetEq: 475_000_00,
+      realizedPassiveIncome: 0,
+      marketGain: 0,
     });
-    // 443,106 + 90,800 − 514,948 = 18,958 implied outflow; − 10,000 invested = 8,958 spent.
+    // 400,000 + 85,000 − 465,000 = 20,000 implied outflow; − 10,000 invested = 10,000 spent.
     expect(result.totals).toMatchObject({
-      impliedOutflow: 18_958_00,
+      impliedOutflow: 20_000_00,
       netInvested: 10_000_00,
-      impliedSpend: 8_958_00,
-      countedExpense: 8_958_00,
-      unaccountedSpend: 0,
+      impliedSpend: 10_000_00,
+      countedExpense: 0,
+      unaccountedSpend: 10_000_00,
+    });
+  });
+
+  it('counts recorded expenses in the Deficit (Invested + Counted expense − Total Reduction)', () => {
+    const result = tally({
+      accounts: [account('pnb'), account('investments', 'other')],
+      previousSnapshots: new Map([['pnb', 400_000_00]]),
+      transactions: [
+        t({ type: 'income', accountId: 'pnb', amount: 85_000_00, categoryId: SALARY_ID }),
+        t({
+          type: 'transfer',
+          accountId: 'pnb',
+          counterAccountId: 'investments',
+          amount: 10_000_00,
+        }),
+        t({ type: 'expense', accountId: 'pnb', amount: 6_000_00 }),
+      ],
+      snapshots: new Map([
+        ['pnb', 465_000_00],
+        ['investments', 10_000_00],
+      ]),
+      previous: { legacyTotalCash: 400_000_00, assetValue: 0 },
+    });
+    // 10,000 + 6,000 − 20,000 = −4,000: the part of the outflow nobody explained.
+    expect(result.legacy.deficit).toBe(-4_000_00);
+    expect(result.totals.unaccountedSpend).toBe(4_000_00);
+    expect(result.legacy.deficit).toBe(result.totals.fxEffect - result.totals.unaccountedSpend);
+  });
+
+  it('is 0 for a plain month where everything is recorded', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 10_000_00)],
+      transactions: [
+        t({ type: 'income', accountId: 'hdfc', amount: 5_000_00, categoryId: SALARY_ID }),
+        t({ type: 'expense', accountId: 'hdfc', amount: 2_000_00 }),
+      ],
+    });
+    expect(result.legacy).toMatchObject({
+      previousTotalCash: 10_000_00,
+      totalCash: 13_000_00,
+      fixedIncome: 5_000_00,
+      totalReduction: 2_000_00,
+      deficit: 0,
     });
   });
 
@@ -126,11 +173,12 @@ describe('computeTally: legacy metrics', () => {
     const result = matching({
       accounts: [account('pnb', 'bank', 1_000_00), account('card', 'credit_card', -500_00)],
     });
-    expect(result.legacy.previousTotalCash).toBe(1_000_00); // card debt left out
-    expect(result.totals.openingTotalCash).toBe(500_00); // card debt included
+    expect(result.legacy.previousTotalCash).toBe(500_00); // card debt included (SPEC v0.7)
+    expect(result.totals.openingTotalCash).toBe(500_00);
+    expect(result.legacy.totalCash).toBe(500_00);
   });
 
-  it('counts passive income from Interest and Dividend, and the running Asset Value', () => {
+  it('counts realized passive income from Interest and Dividend, and the running Asset Value', () => {
     const result = matching({
       accounts: [account('hdfc'), account('investments', 'other')],
       transactions: [
@@ -145,9 +193,35 @@ describe('computeTally: legacy metrics', () => {
       ],
       previous: { legacyTotalCash: 0, assetValue: 1_000_00 },
     });
-    expect(result.legacy.passiveIncome).toBe(150_00);
+    expect(result.legacy.realizedPassiveIncome).toBe(150_00);
     expect(result.legacy.otherIncome).toBe(150_00);
     expect(result.legacy.assetValue).toBe(1_030_00);
+    expect(result.legacy.marketGain).toBe(0); // until Phases 7–8 value holdings
+  });
+
+  it('includes credit-card debt in the legacy Total Cash', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 50_000_00), account('card', 'credit_card', -5_000_00)],
+      transactions: [t({ type: 'expense', accountId: 'card', amount: 3_000_00 })],
+      previous: { legacyTotalCash: 45_000_00, assetValue: 0 },
+    });
+    expect(result.legacy).toMatchObject({
+      previousTotalCash: 45_000_00,
+      totalCash: 42_000_00,
+      totalReduction: 3_000_00,
+      deficit: 0,
+    });
+  });
+
+  it('reads a tally stored before SPEC v0.7 (one passive income figure)', () => {
+    const current = matching({ accounts: [account('hdfc', 'bank', 1_000_00)] });
+    const { realizedPassiveIncome: _r, marketGain: _m, ...rest } = current.legacy;
+    const old = { ...current, legacy: { ...rest, passiveIncome: 70_00 } } as unknown as MonthTally;
+    const read = normalizeStoredTally(old);
+    expect(read.legacy.realizedPassiveIncome).toBe(70_00);
+    expect(read.legacy.marketGain).toBe(0);
+    expect('passiveIncome' in read.legacy).toBe(false);
+    expect(normalizeStoredTally(current)).toBe(current);
   });
 });
 
@@ -258,7 +332,7 @@ describe('computeTally: transfers', () => {
     const result = matching({
       accounts: [account('hdfc', 'bank', 50_000_00), account('lent', 'lent')],
       transactions: [
-        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 31_100_00 }),
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 25_000_00 }),
         t({ type: 'transfer', accountId: 'lent', counterAccountId: 'hdfc', amount: 10_000_00 }),
       ],
     });
@@ -342,6 +416,24 @@ describe('computeTally: FX effect', () => {
     });
     expect(result.totals.fxEffect).toBe(-1_700_00);
     expect(result.totals.unaccountedSpend).toBe(0);
+    expect(result.legacy.deficit).toBe(-1_700_00); // = FX effect − Unaccounted spend
+  });
+
+  it('keeps Deficit = FX effect − Unaccounted spend with an FX gain and a gap', () => {
+    const result = tally({
+      accounts: [mashreq, account('hdfc', 'bank', 50_000_00)],
+      transactions: [spend, t({ type: 'expense', accountId: 'hdfc', amount: 1_000_00 })],
+      openingRates: { AED: rate('23') },
+      closingRates: { AED: rate('23.3') },
+      snapshots: new Map([
+        ['mashreq', 9_000_00],
+        ['hdfc', 48_500_00],
+      ]),
+    });
+    expect(result.totals.fxEffect).toBe(2_800_00);
+    expect(result.totals.unaccountedSpend).toBe(500_00);
+    expect(result.legacy.deficit).toBe(2_300_00);
+    expect(result.legacy.deficit).toBe(result.totals.fxEffect - result.totals.unaccountedSpend);
   });
 
   it('counts the conversion difference of a cross-currency transfer', () => {
@@ -390,7 +482,7 @@ describe('computeTally: identity', () => {
         account('hdfc', 'bank', 123_456_78),
         account('card', 'credit_card', -9_876_54),
         account('cash', 'cash', 4_321_00),
-        account('lent', 'lent', 31_100_00),
+        account('lent', 'lent', 25_000_00),
         account('investments', 'other', 50_000_00),
         account('mashreq', 'bank', 7_777_77, { currency: 'AED' }),
         account('usd', 'wallet', 333_33, { currency: 'USD' }),
@@ -437,7 +529,7 @@ describe('computeTally: identity', () => {
         ['hdfc', 330_000_00],
         ['card', -11_000_00],
         ['cash', 4_000_00],
-        ['lent', 31_100_00],
+        ['lent', 25_000_00],
         ['investments', 75_000_00],
         ['mashreq', 5_400_00],
         ['usd', 300_00],

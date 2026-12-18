@@ -39,6 +39,10 @@ export const accounts = sqliteTable(
       .default('active'),
     closedOn: text('closed_on'),
     notes: text('notes'),
+    /** The balance has no meaning (e.g. "Imported expenses", SPEC §6.5): not shown, not offered in pickers. */
+    hideBalance: integer('hide_balance', { mode: 'boolean' }).notNull().default(false),
+    /** Set on rows written by the history import (Phase 5); null for everything else. */
+    importBatchId: text('import_batch_id'),
     ...timestamps,
   },
   (t) => [
@@ -103,10 +107,12 @@ export const transactions = sqliteTable(
     counterBaseAmount: integer('counter_base_amount'),
     amountIsEstimate: integer('amount_is_estimate', { mode: 'boolean' }).notNull().default(false),
     isAdjustment: integer('is_adjustment', { mode: 'boolean' }).notNull().default(false),
+    importBatchId: text('import_batch_id'),
     ...timestamps,
   },
   (t) => [
     index('transactions_date_idx').on(t.date),
+    index('transactions_import_batch_idx').on(t.importBatchId),
     index('transactions_account_idx').on(t.accountId),
     index('transactions_counter_account_idx').on(t.counterAccountId),
     index('transactions_category_idx').on(t.categoryId),
@@ -186,6 +192,19 @@ export const monthCloses = sqliteTable(
     totalReduction: integer('total_reduction'),
     deficit: integer('deficit'),
     assetValue: integer('asset_value'),
+    // Legacy figures added in SPEC v0.7 (Phase 5); an imported month stores the sheet's values.
+    fixedIncome: integer('fixed_income'),
+    otherIncome: integer('other_income'),
+    invested: integer('invested'),
+    /** The sheet's Extracted Money (imported months only; live months record it as expenses). */
+    extracted: integer('extracted'),
+    /** The sheet's Counted Expense as typed (imported months; corrections are listed separately). */
+    sheetCountedExpense: integer('sheet_counted_expense'),
+    realizedPassiveIncome: integer('realized_passive_income'),
+    marketGain: integer('market_gain'),
+    /** A month skipped in the sheet: the later month its figures are combined into. */
+    combinedInto: text('combined_into'),
+    importBatchId: text('import_batch_id'),
     notes: text('notes'),
     lockedAt: text('locked_at'),
     /** JSON list of `{ at, reason }`, one per unlock. */
@@ -211,6 +230,7 @@ export const accountSnapshots = sqliteTable(
     source: text('source', { enum: ['manual', 'statement', 'import'] })
       .notNull()
       .default('manual'),
+    importBatchId: text('import_batch_id'),
     ...timestamps,
   },
   (t) => [
@@ -233,12 +253,75 @@ export const monthRates = sqliteTable(
     closingSource: text('closing_source', { enum: ['fetched', 'latest', 'owner'] }).notNull(),
     rateDate: text('rate_date'),
     openingRate: integer('opening_rate'),
+    /** Imported months store the owner's rate from the sheet (`closing_source = 'owner'`). */
+    importBatchId: text('import_batch_id'),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('month_rates_month_currency_idx').on(t.month, t.currency),
     check('month_rates_closing_check', sql`${t.closingRate} > 0`),
     check('month_rates_source_check', sql`${t.closingSource} IN ('fetched','latest','owner')`),
+  ],
+);
+
+/** Free-text labels on transactions, for trips and events (SPEC §6.2, v0.7). */
+export const labels = sqliteTable(
+  'labels',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    // Unique case-insensitively among labels that aren't deleted.
+    uniqueIndex('labels_name_idx')
+      .on(sql`lower(${t.name})`)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+/**
+ * Which labels a transaction has. One row per pair, kept on soft delete: attaching a label again
+ * clears `deleted_at` instead of inserting a duplicate.
+ */
+export const transactionLabels = sqliteTable(
+  'transaction_labels',
+  {
+    id: text('id').primaryKey(),
+    transactionId: text('transaction_id')
+      .notNull()
+      .references(() => transactions.id),
+    labelId: text('label_id')
+      .notNull()
+      .references(() => labels.id),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('transaction_labels_pair_idx').on(t.transactionId, t.labelId),
+    index('transaction_labels_label_idx').on(t.labelId),
+  ],
+);
+
+/** One run of the history import (SPEC §6.5): what it read and wrote. */
+export const importBatches = sqliteTable(
+  'import_batches',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', { enum: ['history'] }).notNull(),
+    /** JSON `{ fileName: sha256 }` of the source files. */
+    sourceHashesJson: text('source_hashes_json').notNull(),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at'),
+    /** JSON counts per table written. */
+    countsJson: text('counts_json').notNull().default('{}'),
+    status: text('status', { enum: ['applied', 'failed'] }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    check('import_batches_kind_check', sql`${t.kind} IN ('history')`),
+    check('import_batches_status_check', sql`${t.status} IN ('applied','failed')`),
   ],
 );
 
@@ -259,3 +342,6 @@ export type JobRunRow = typeof jobRuns.$inferSelect;
 export type MonthCloseRow = typeof monthCloses.$inferSelect;
 export type AccountSnapshotRow = typeof accountSnapshots.$inferSelect;
 export type MonthRateRow = typeof monthRates.$inferSelect;
+export type LabelRow = typeof labels.$inferSelect;
+export type TransactionLabelRow = typeof transactionLabels.$inferSelect;
+export type ImportBatchRow = typeof importBatches.$inferSelect;

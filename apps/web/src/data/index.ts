@@ -3,6 +3,7 @@ export * from './api';
 export * from './categories';
 export * from './fx';
 export * from './jobs';
+export * from './labels';
 export * from './local-prefs';
 export * from './months';
 export * from './query-client';

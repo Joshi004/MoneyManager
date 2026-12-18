@@ -47,7 +47,9 @@ export function HomePage() {
   );
   const baseTotals = summary.data?.base;
   const unconverted = summary.data?.unconvertedCount ?? 0;
-  const activeAccounts = (accounts.data ?? []).filter((a) => a.status === 'active');
+  const activeAccounts = (accounts.data ?? []).filter(
+    (a) => a.status === 'active' && !a.hideBalance,
+  );
   const [showCurrencies, setShowCurrencies] = useState(false);
 
   return (

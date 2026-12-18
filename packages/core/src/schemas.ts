@@ -90,9 +90,23 @@ export const AccountSchema = z.object({
   status: AccountStatusSchema,
   closedOn: DateSchema.nullable(),
   notes: z.string().nullable(),
+  /** The balance has no meaning ("Imported expenses"): not shown, not offered in pickers. */
+  hideBalance: z.boolean(),
   ...timestamps,
 });
 export type Account = z.infer<typeof AccountSchema>;
+
+/** A label on transactions, for trips and events (SPEC §6.2). */
+export const LabelSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  ...timestamps,
+});
+export type Label = z.infer<typeof LabelSchema>;
+
+/** How a transaction carries its labels (sorted by name). */
+export const LabelRefSchema = z.object({ id: IdSchema, name: z.string() });
+export type LabelRef = z.infer<typeof LabelRefSchema>;
 
 export const CategorySchema = z.object({
   id: IdSchema,
@@ -140,6 +154,7 @@ export const TransactionSchema = z.object({
   /** Unused since Phase 3 (superseded by `baseRate`); always null. */
   fxRate: z.number().nullable(),
   isAdjustment: z.boolean(),
+  labels: z.array(LabelRefSchema),
   ...timestamps,
 });
 export type Transaction = z.infer<typeof TransactionSchema>;
@@ -226,8 +241,25 @@ export const TransactionCreateSchema = z.object({
   location: optionalText(100),
   status: TxnStatusSchema.default('confirmed'),
   source: TxnSourceSchema.default('manual'),
+  /** Replaces the transaction's labels. */
+  labelIds: z.array(IdSchema).max(20, { message: 'At most 20 labels' }).optional(),
 });
 export type TransactionCreate = z.input<typeof TransactionCreateSchema>;
+
+/** PUT /api/transactions/:id/labels: allowed in locked months (labels never change totals). */
+export const TransactionLabelsSchema = z.object({
+  labelIds: z.array(IdSchema).max(20, { message: 'At most 20 labels' }),
+});
+
+export const LabelCreateSchema = z.object({
+  id: IdSchema.optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, { message: 'Enter a name' })
+    .max(60, { message: 'At most 60 characters' }),
+});
+export type LabelCreate = z.input<typeof LabelCreateSchema>;
 
 export const TransactionUpdateSchema = TransactionCreateSchema.omit({ id: true, source: true })
   .partial()
@@ -239,6 +271,7 @@ export const TransactionQuerySchema = z.object({
   accountId: IdSchema.optional(),
   categoryId: IdSchema.optional(),
   type: TxnTypeSchema.optional(),
+  label: IdSchema.optional(),
   q: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });

@@ -19,6 +19,7 @@ import { HandCoinsIcon, CreditCardIcon, Trash2Icon, UndoIcon, WalletIcon } from 
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
+import { LabelPicker } from '@/components/label-picker';
 import { LockedMonthBanner } from '@/components/month-lock';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
@@ -36,6 +37,7 @@ import {
   useDeleteTransaction,
   useFxRate,
   useLockedMonths,
+  useSetTransactionLabels,
   useSettings,
   useTransaction,
   useTransactions,
@@ -135,6 +137,7 @@ interface FormState {
   baseRateFor: string;
   /** The rate input is open (the owner chose "Change"). */
   editRate: boolean;
+  labelIds: string[];
 }
 
 type Errors = Partial<Record<keyof FormState, string>>;
@@ -157,10 +160,13 @@ function TransactionForm({
   const create = useCreateTransaction();
   const update = useUpdateTransaction();
   const remove = useDeleteTransaction();
+  const setLabels = useSetTransactionLabels();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
 
-  const active = accounts.filter((a) => a.status === 'active');
+  // A hidden-balance ledger (the history import's "Imported expenses") is never a default or a
+  // choice for new entries.
+  const active = accounts.filter((a) => a.status === 'active' && !a.hideBalance);
   const [form, setForm] = useState<FormState>(() =>
     initialState(existing, active, params, accounts),
   );
@@ -171,7 +177,7 @@ function TransactionForm({
 
   // Accounts you can pick: active ones, plus the current ones when editing (even if closed since).
   const pickable = (currentId: string | undefined) =>
-    accounts.filter((a) => a.status === 'active' || a.id === currentId);
+    accounts.filter((a) => (a.status === 'active' && !a.hideBalance) || a.id === currentId);
   const fromOptions = pickable(existing?.accountId);
   const from = accounts.find((a) => a.id === form.accountId);
   const toOptions = pickable(existing?.counterAccountId ?? undefined).filter(
@@ -376,6 +382,7 @@ function TransactionForm({
       categoryId: isTransfer ? null : form.categoryId,
       merchant: isTransfer ? null : form.merchant,
       note: form.note,
+      labelIds: form.labelIds,
     };
     try {
       if (existing) await update.mutateAsync({ id: existing.id, ...body });
@@ -408,6 +415,20 @@ function TransactionForm({
   }
 
   const saving = create.isPending || update.isPending;
+
+  /** In a locked month labels save at once: they never change totals (SPEC v0.9). */
+  async function saveLockedLabels(labelIds: string[]) {
+    if (!existing) return;
+    const previous = form.labelIds;
+    set('labelIds', labelIds);
+    try {
+      await setLabels.mutateAsync({ id: existing.id, labelIds });
+      toast.success('Labels saved');
+    } catch (err) {
+      set('labelIds', previous);
+      toast.error(err instanceof Error ? err.message : 'Could not save the labels');
+    }
+  }
 
   return (
     <div>
@@ -769,7 +790,16 @@ function TransactionForm({
             />
             <FieldError>{errors.note}</FieldError>
           </div>
+        </fieldset>
 
+        {/* Outside the locked fieldset: labels can change in a locked month. */}
+        <LabelPicker
+          value={form.labelIds}
+          onChange={(ids) => (locked ? void saveLockedLabels(ids) : set('labelIds', ids))}
+          disabled={saving || setLabels.isPending}
+        />
+
+        <fieldset disabled={locked} className="contents">
           {/* Save: sticky, within thumb reach above the tab bar (R21). */}
           <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 bg-background/95 px-4 py-2 backdrop-blur md:bottom-0 md:mx-0 md:px-0">
             <Button type="submit" size="lg" className="w-full" disabled={saving || locked}>
@@ -845,6 +875,7 @@ function initialState(
       baseRate: '',
       baseRateFor: '',
       editRate: false,
+      labelIds: existing.labels.map((l) => l.id),
     };
   }
   // ?accountId= and ?date= prefill (e.g. "Add a forgotten transaction" from the Close Month wizard).
@@ -873,6 +904,7 @@ function initialState(
     baseRate: '',
     baseRateFor: '',
     editRate: false,
+    labelIds: [],
   };
 }
 

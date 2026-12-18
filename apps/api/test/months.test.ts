@@ -1,4 +1,4 @@
-import type { MonthDetail, MonthListItem, Transaction } from '@mm/core';
+import type { LiveMonthDetail, MonthListItem, Transaction } from '@mm/core';
 import { UNACCOUNTED_ID, addMonths, currentMonth, lastDayOfMonth } from '@mm/core';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ const LAST_END = lastDayOfMonth(LAST);
 const AED_INR = 232_811_436_351; // 85.5 / 3.6725, scaled by 10¹⁰
 
 type Err = { error?: { code: string; message: string; field?: string } };
-type Detail = MonthDetail & Err;
+type Detail = LiveMonthDetail & Err;
 
 const food = () => categoryId('Food');
 const detail = async (month = LAST) => (await api<Detail>('GET', `/months/${month}`)).body;
@@ -149,6 +149,27 @@ describe('locking', () => {
     expect(list.find((m) => m.month === PREV)).toMatchObject({ status: 'open', headline: null });
     expect(list.map((m) => m.month)).toEqual([...list.map((m) => m.month)].sort().reverse());
     expect((await lock()).status).toBe(409);
+  });
+
+  it('stores the legacy figures of SPEC v0.7 as columns', async () => {
+    await lockedScenario();
+    const row = await env.DB.prepare(
+      `SELECT legacy_total_cash, total_reduction, deficit, fixed_income, other_income, invested,
+              realized_passive_income, market_gain FROM month_closes WHERE month = ?`,
+    )
+      .bind(LAST)
+      .first();
+    // Total Reduction 2,000 = counted expense 2,000, so Deficit = 0 + 2,000 − 2,000 = 0.
+    expect(row).toEqual({
+      legacy_total_cash: 98_000_00,
+      total_reduction: 2_000_00,
+      deficit: 0,
+      fixed_income: 0,
+      other_income: 0,
+      invested: 0,
+      realized_passive_income: 0,
+      market_gain: 0,
+    });
   });
 
   it('refuses to lock a month that has not ended or is incomplete', async () => {

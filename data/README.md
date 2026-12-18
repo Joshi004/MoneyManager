@@ -12,6 +12,6 @@ Expected layout (created as phases need it):
 
 | Path | What | Phase |
 |---|---|---|
-| `data/import/` | Cash sheet and portfolio sheet exported as `.xlsx` | 5, 7 |
+| `data/import/` | Cash sheet, expense app export and portfolio sheet as `.xlsx`; the history import's `import-config.json`, generated SQL and reports | 5, 7 |
 | `data/samples/sms/` | 3–5 sample SMS per bank and card | 9 |
 | `data/samples/statements/` | Recent statements per bank and card | 11–12 |

@@ -78,6 +78,8 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
 
   // 🧪 4: Total Reduction = previous Total Cash 50,000 + income 0 − Total Cash 47,500.
   await expect(page.getByTestId('total-reduction')).toContainText('₹2,500');
+  // Deficit = invested 0 + counted expense 2,500 (gap included) − Total Reduction 2,500.
+  await expect(page.getByTestId('deficit')).toContainText('₹0');
 
   // Lock with a note.
   await page.getByRole('button', { name: 'Next' }).click();

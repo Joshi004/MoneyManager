@@ -38,11 +38,11 @@ describe('summary: the owner verification scenario (PLAN Phase 1 🧪 steps 2–
     await createTxn({
       type: 'income',
       accountId: hdfc.id,
-      amount: 90_800_00,
+      amount: 90_000_00,
       categoryId: categoryId('Salary'),
     });
     ({ b } = await balances());
-    expect(b[hdfc.id]).toBe(190_800_00);
+    expect(b[hdfc.id]).toBe(190_000_00);
 
     // Pay card bill: the key check, spending is still ₹450.
     await createTxn({
@@ -53,7 +53,7 @@ describe('summary: the owner verification scenario (PLAN Phase 1 🧪 steps 2–
     });
     ({ s, b } = await balances());
     expect(b[card.id]).toBe(0);
-    expect(b[hdfc.id]).toBe(185_350_00);
+    expect(b[hdfc.id]).toBe(184_550_00);
     expect(s.totals[0]?.spending).toBe(450_00);
 
     // Lend.
@@ -77,7 +77,7 @@ describe('summary: the owner verification scenario (PLAN Phase 1 🧪 steps 2–
     ({ s } = await balances());
     expect(s.totals.map((t) => [t.currency, t.spending, t.income])).toEqual([
       ['AED', 50_00, 0],
-      ['INR', 450_00, 90_800_00],
+      ['INR', 450_00, 90_000_00],
     ]);
 
     // A refund reduces spending; a pending item doesn't count.

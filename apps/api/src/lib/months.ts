@@ -9,12 +9,15 @@ import {
   crossRate,
   currentMonth,
   foreignCurrencies,
+  importedMonthView,
   lastDayOfMonth,
   lockBlockers,
+  normalizeStoredTally,
   monthLabel,
   monthOf,
   newId,
   nowIso,
+  type ImportedMonthView,
   type MonthDetail,
   type MonthRate,
   type MonthTally,
@@ -339,6 +342,72 @@ export async function liveTally(
   return { tally, rates: resolved.rates, accountName: (id) => names.get(id) ?? id };
 }
 
+/**
+ * An imported month (SPEC §6.5): the sheet's figures from the close's columns, the month's
+ * balances, and spending by category over all accounts, merging the months combined into it.
+ */
+async function importedDetail(
+  db: Db,
+  close: MonthCloseRow,
+  base: string,
+): Promise<{ view: ImportedMonthView; rates: MonthRate[] }> {
+  const month = close.month;
+  const combinedFrom = (
+    await db
+      .select({ month: monthCloses.month })
+      .from(monthCloses)
+      .where(and(eq(monthCloses.combinedInto, month), isNull(monthCloses.deletedAt)))
+  ).map((r) => r.month);
+  const first = [month, ...combinedFrom].sort()[0]!;
+  const [snapshotRows, txnRows, categoryRows, rateRows] = await Promise.all([
+    db
+      .select({
+        accountId: accountSnapshots.accountId,
+        name: accounts.name,
+        currency: accounts.currency,
+        balance: accountSnapshots.balance,
+      })
+      .from(accountSnapshots)
+      .innerJoin(accounts, eq(accounts.id, accountSnapshots.accountId))
+      .where(and(eq(accountSnapshots.month, month), isNull(accountSnapshots.deletedAt))),
+    db
+      .select({
+        type: transactions.type,
+        status: transactions.status,
+        date: transactions.date,
+        currency: transactions.currency,
+        amount: transactions.amount,
+        baseAmount: transactions.baseAmount,
+        categoryId: transactions.categoryId,
+        deletedAt: transactions.deletedAt,
+      })
+      .from(transactions)
+      .where(
+        and(
+          isNull(transactions.deletedAt),
+          gte(transactions.date, `${first}-01`),
+          lte(transactions.date, lastDayOfMonth(month)),
+        ),
+      ),
+    db
+      .select({ id: categories.id, name: categories.name, parentId: categories.parentId })
+      .from(categories),
+    loadMonthRates(db, [month]),
+  ]);
+  const view = importedMonthView({
+    month,
+    baseCurrency: base,
+    close,
+    combinedFrom,
+    snapshots: snapshotRows,
+    closingRates: Object.fromEntries(rateRows.map((r) => [r.currency, r.closingRate])),
+    transactions: txnRows,
+    categories: categoryRows,
+  });
+  const currencies = [...new Set(snapshotRows.map((r) => r.currency))].filter((c) => c !== base);
+  return { view, rates: await storedRates(db, month, currencies.sort()) };
+}
+
 /** GET /api/months/:month: a live draft for an open month, the stored figures for a locked one. */
 export async function monthDetail(
   db: Db,
@@ -356,12 +425,28 @@ export async function monthDetail(
     lockedAt: close?.lockedAt ?? null,
     unlockLog: parseLog(close?.unlockLogJson ?? '[]'),
   } as const;
+  if (close?.kind === 'snapshot_only') {
+    // Lock and unlock only switch the status: the sheet's figures stay (decision 2026-12-18).
+    const { view, rates } = await importedDetail(db, close, base);
+    const locked = close.status === 'locked';
+    const blockers = locked || ended ? [] : ['The month hasn’t ended yet.'];
+    return {
+      ...common,
+      status: close.status,
+      tally: null,
+      imported: view,
+      rates,
+      canLock: !locked && blockers.length === 0,
+      lockBlockers: blockers,
+    };
+  }
   if (close?.status === 'locked' && close.figuresJson) {
-    const tally = JSON.parse(close.figuresJson) as MonthTally;
+    const tally = normalizeStoredTally(JSON.parse(close.figuresJson) as MonthTally);
     return {
       ...common,
       status: 'locked',
       tally,
+      imported: null,
       rates: await storedRates(db, month, foreignCurrencies(tally)),
       canLock: false,
       lockBlockers: [],
@@ -373,6 +458,7 @@ export async function monthDetail(
     ...common,
     status: 'open',
     tally,
+    imported: null,
     rates,
     canLock: blockers.length === 0,
     lockBlockers: blockers,

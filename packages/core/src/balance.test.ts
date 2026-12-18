@@ -35,7 +35,7 @@ describe('accountBalance', () => {
   // The owner's verification scenario (IMPLEMENTATION_PLAN Phase 1, 🧪 steps 2–6).
   const txns = [
     txn({ type: 'expense', accountId: 'card', amount: 450_00 }),
-    txn({ type: 'income', accountId: 'hdfc', amount: 90_800_00 }),
+    txn({ type: 'income', accountId: 'hdfc', amount: 90_000_00 }),
     txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'card', amount: 5_450_00 }),
     txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 1_000_00 }),
   ];
@@ -46,12 +46,12 @@ describe('accountBalance', () => {
 
   it('paying the card bill brings the card to zero and reduces the bank', () => {
     expect(accountBalance(CARD, txns.slice(0, 3))).toBe(0);
-    expect(accountBalance(HDFC, txns.slice(0, 3))).toBe(185_350_00);
+    expect(accountBalance(HDFC, txns.slice(0, 3))).toBe(184_550_00);
   });
 
   it('lending moves money to the Lent account', () => {
     expect(accountBalance(LENT, txns)).toBe(1_000_00);
-    expect(accountBalance(HDFC, txns)).toBe(184_350_00);
+    expect(accountBalance(HDFC, txns)).toBe(183_550_00);
   });
 
   it('repayment moves it back', () => {
@@ -60,7 +60,7 @@ describe('accountBalance', () => {
       txn({ type: 'transfer', accountId: 'lent', counterAccountId: 'hdfc', amount: 1_000_00 }),
     ];
     expect(accountBalance(LENT, repaid)).toBe(0);
-    expect(accountBalance(HDFC, repaid)).toBe(185_350_00);
+    expect(accountBalance(HDFC, repaid)).toBe(184_550_00);
   });
 
   it('ignores pending, ignored and deleted transactions', () => {
@@ -95,7 +95,7 @@ describe('balancesFor', () => {
     const accounts = [HDFC, CARD, LENT];
     const txns = [
       txn({ type: 'expense', accountId: 'card', amount: 450_00 }),
-      txn({ type: 'income', accountId: 'hdfc', amount: 90_800_00 }),
+      txn({ type: 'income', accountId: 'hdfc', amount: 90_000_00 }),
       txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'card', amount: 5_450_00 }),
       txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 1_000_00 }),
       txn({
@@ -108,6 +108,6 @@ describe('balancesFor', () => {
     ];
     const balances = balancesFor(accounts, txns);
     for (const a of accounts) expect(balances.get(a.id)).toBe(accountBalance(a, txns));
-    expect(Object.fromEntries(balances)).toEqual({ hdfc: 184_350_00, card: 0, lent: 1_000_00 });
+    expect(Object.fromEntries(balances)).toEqual({ hdfc: 183_550_00, card: 0, lent: 1_000_00 });
   });
 });

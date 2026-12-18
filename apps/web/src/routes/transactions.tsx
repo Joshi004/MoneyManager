@@ -12,7 +12,7 @@ import { TransactionRow } from '@/components/transaction-row';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
-import { useAccounts, useCategories, useTransactions } from '@/data';
+import { useAccounts, useCategories, useLabels, useTransactions } from '@/data';
 import { buildCategoryTree } from '@/lib/categories';
 import { dayLabel } from '@/lib/dates';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
@@ -25,6 +25,8 @@ export function TransactionsPage() {
   const categoryId = params.get('categoryId') ?? '';
   const type = (params.get('type') ?? '') as TxnType | '';
   const q = params.get('q') ?? '';
+  // A label (trip, event) can span months, so filtering by one lists every month.
+  const label = params.get('label') ?? '';
 
   // Search input is debounced into the URL.
   const [search, setSearch] = useState(q);
@@ -48,8 +50,10 @@ export function TransactionsPage() {
 
   const accounts = useAccounts();
   const categories = useCategories();
+  const labels = useLabels();
   const txns = useTransactions({
-    month,
+    month: label ? undefined : month,
+    label: label || undefined,
     accountId: accountId || undefined,
     categoryId: categoryId || undefined,
     type: type || undefined,
@@ -63,12 +67,19 @@ export function TransactionsPage() {
   }, [txns.data]);
 
   const tree = useMemo(() => buildCategoryTree(categories.data ?? []), [categories.data]);
-  const filtered = Boolean(accountId || categoryId || type || q);
+  const filtered = Boolean(accountId || categoryId || type || q || label);
+  const labelName = labels.data?.find((l) => l.id === label)?.name;
 
   return (
     <div>
       <PageHeader title="Transactions" actions={<SyncIndicator />} />
-      <MonthPicker month={month} onChange={setMonth} />
+      {label ? (
+        <p className="flex min-h-11 items-center px-2 text-sm text-muted-foreground">
+          All months with the label {labelName ? `“${labelName}”` : ''}
+        </p>
+      ) : (
+        <MonthPicker month={month} onChange={setMonth} />
+      )}
 
       <div className="mt-3 grid gap-2">
         <div className="relative">
@@ -126,6 +137,20 @@ export function TransactionsPage() {
             ))}
           </NativeSelect>
         </div>
+        {(labels.data ?? []).length > 0 || label ? (
+          <NativeSelect
+            aria-label="Label"
+            value={label}
+            onChange={(e) => setParam('label', e.target.value)}
+          >
+            <option value="">All labels</option>
+            {(labels.data ?? []).map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </NativeSelect>
+        ) : null}
         {filtered ? (
           <Button
             variant="ghost"
@@ -134,7 +159,7 @@ export function TransactionsPage() {
             onClick={() => {
               setSearch('');
               update((p) => {
-                for (const key of ['accountId', 'categoryId', 'type', 'q']) p.delete(key);
+                for (const key of ['accountId', 'categoryId', 'type', 'q', 'label']) p.delete(key);
               });
             }}
           >

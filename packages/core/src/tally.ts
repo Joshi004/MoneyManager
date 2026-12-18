@@ -5,6 +5,7 @@
  * Rates here are "1 unit of the currency = x base", scaled by 10¹⁰ (the same convention as
  * `transactions.base_rate`), so `applyRate` converts directly.
  */
+import type { ImportedMonthView } from './imported-month';
 import { accountBalance, countsTowardBalance, transactionEffect } from './balance';
 import type { BalanceTransaction } from './balance';
 import { DIVIDEND_ID, INTEREST_ID, SALARY_ID } from './categories';
@@ -99,18 +100,23 @@ export interface TallyTotals {
   unaccountedSpend: number;
 }
 
+/** The old cash sheet's figures as the app reads them (SPEC §6.4 legacy table, v0.7). */
 export interface LegacyMetrics {
   previousTotalCash: number;
-  /** Total Cash without credit-card debt. */
+  /** Total Cash, credit-card debt included (the sheet netted card dues into HDFC and Axis). */
   totalCash: number;
   fixedIncome: number;
   otherIncome: number;
   totalReduction: number;
   invested: number;
+  /** Invested + Counted expense − Total Reduction (= FX effect − Unaccounted spend). */
   deficit: number;
   assetValue: number;
   cashAssetEq: number;
-  passiveIncome: number;
+  /** Interest + Dividend income (plus booked profit from Phase 7). */
+  realizedPassiveIncome: number;
+  /** Asset Value − previous Asset Value − Invested (0 until Phases 7–8 value holdings). */
+  marketGain: number;
 }
 
 export interface MonthTally {
@@ -280,13 +286,13 @@ export function computeTally(input: TallyInput): MonthTally {
         .map((c) => c.amount),
     );
 
-  const legacyRows = tcRows.filter((r) => r.type !== 'credit_card');
-  const legacyTotalCash = sum(legacyRows.map(closingOf));
-  const previousTotalCash =
-    input.previous?.legacyTotalCash ?? sum(legacyRows.map((r) => r.openingBase));
+  // Legacy Total Cash = Total Cash, card debt included (SPEC v0.7).
+  const legacyTotalCash = closingTotalCash;
+  const previousTotalCash = input.previous?.legacyTotalCash ?? openingTotalCash;
   const fixedIncome = incomeIn([SALARY_ID]);
   const totalReduction = previousTotalCash + income - legacyTotalCash;
-  const assetValue = (input.previous?.assetValue ?? 0) + netInvested;
+  const previousAssetValue = input.previous?.assetValue ?? 0;
+  const assetValue = previousAssetValue + netInvested;
 
   return {
     month,
@@ -314,10 +320,11 @@ export function computeTally(input: TallyInput): MonthTally {
       otherIncome: income - fixedIncome,
       totalReduction,
       invested: netInvested,
-      deficit: netInvested - totalReduction,
+      deficit: netInvested + countedExpense - totalReduction,
       assetValue,
       cashAssetEq: legacyTotalCash + assetValue,
-      passiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]),
+      realizedPassiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]),
+      marketGain: assetValue - previousAssetValue - netInvested,
     },
     spendingByCategory: byCategory.spendingByCategory,
     incomeByCategory: byCategory.incomeByCategory,
@@ -326,6 +333,20 @@ export function computeTally(input: TallyInput): MonthTally {
       .filter((r) => r.openAtMonthEnd && r.actual === null)
       .map((r) => r.accountId),
     missingRates: [...missingRates].sort(),
+  };
+}
+
+/**
+ * A tally stored by a lock before SPEC v0.7 had one `passiveIncome` figure (Interest + Dividend).
+ * Read it as the realized part, with no market gain, so old stored figures still display.
+ */
+export function normalizeStoredTally(stored: MonthTally): MonthTally {
+  const legacy = stored.legacy as LegacyMetrics & { passiveIncome?: number };
+  if (legacy.realizedPassiveIncome !== undefined) return stored;
+  const { passiveIncome, ...rest } = legacy;
+  return {
+    ...stored,
+    legacy: { ...rest, realizedPassiveIncome: passiveIncome ?? 0, marketGain: 0 },
   };
 }
 
@@ -396,12 +417,20 @@ export interface MonthDetail {
   notes: string | null;
   lockedAt: string | null;
   unlockLog: UnlockEntry[];
-  /** Live for an open month; the stored figures for a locked one. */
-  tally: MonthTally;
+  /**
+   * Live for an open month; the stored figures for a locked one. Null for an imported month,
+   * whose figures are the sheet's (`imported`).
+   */
+  tally: MonthTally | null;
+  /** An imported month (kind `snapshot_only`); null otherwise. */
+  imported: ImportedMonthView | null;
   rates: MonthRate[];
   canLock: boolean;
   lockBlockers: string[];
 }
+
+/** A month with a live or stored tally: what the Close Month wizard works on. */
+export type LiveMonthDetail = MonthDetail & { tally: MonthTally };
 
 export interface MonthHeadline {
   totalCash: number;
@@ -416,6 +445,9 @@ export interface MonthListItem {
   month: string;
   status: MonthStatus;
   lockedAt: string | null;
-  /** Stored figures of a locked month; null while open. */
+  kind: MonthKind;
+  /** For an imported month the sheet skipped: the month its figures are part of. */
+  combinedInto: string | null;
+  /** Stored figures of a locked month (or of an imported one); null while open. */
   headline: MonthHeadline | null;
 }

@@ -23,6 +23,13 @@ export const SALARY_ID = seedId(0x200);
 export const INTEREST_ID = seedId(0x201);
 export const DIVIDEND_ID = seedId(0x202);
 
+/**
+ * Expense categories added in SPEC v0.7 (Phase 5). Fixed ids outside the sequential tree, so the
+ * ids of the original set never shift; the seed (INSERT OR IGNORE) adds them to existing databases.
+ */
+export const PROPERTY_ID = seedId(0x180);
+export const OTHER_ID = seedId(0x181);
+
 type Tree = Array<[name: string, children?: string[]]>;
 
 const EXPENSE: Tree = [
@@ -92,9 +99,37 @@ function build(): SeedCategory[] {
     });
   };
   add(EXPENSE, 'expense');
+  // Real estate is an expense, never an asset; Other is the catch-all (SPEC §6.2, v0.7).
+  out.push(
+    {
+      id: PROPERTY_ID,
+      name: 'Property',
+      kind: 'expense',
+      parentId: null,
+      isSystem: false,
+      sortOrder: EXPENSE.length,
+    },
+    {
+      id: OTHER_ID,
+      name: 'Other',
+      kind: 'expense',
+      parentId: null,
+      isSystem: false,
+      sortOrder: EXPENSE.length + 1,
+    },
+  );
   n = 0x200;
   add(INCOME, 'income');
   return out;
 }
 
 export const STARTER_CATEGORIES: readonly SeedCategory[] = build();
+
+function seededId(name: string): string {
+  const c = STARTER_CATEGORIES.find((x) => x.name === name && x.parentId === null);
+  if (!c) throw new Error(`No starter category ${name}`);
+  return c.id;
+}
+
+/** Where the history import puts Extracted Money (SPEC §6.5). */
+export const GIFTS_ID = seededId('Gifts & donations');

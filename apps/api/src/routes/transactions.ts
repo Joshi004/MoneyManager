@@ -1,5 +1,6 @@
 import {
   TransactionCreateSchema,
+  TransactionLabelsSchema,
   TransactionQuerySchema,
   TransactionUpdateSchema,
   counterAmountFor,
@@ -17,6 +18,13 @@ import { accounts, categories, transactions, type TransactionRow } from '../db/s
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { resolveBase } from '../lib/fx';
+import {
+  hasLabel,
+  loadTransaction,
+  setTransactionLabels,
+  transactionWithLabels,
+  withLabels,
+} from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
 import { readSettings } from '../lib/settings';
 import { validate } from '../lib/validator';
@@ -27,6 +35,13 @@ async function findTransaction(db: Db, id: string) {
   const row = await db.query.transactions.findFirst({
     where: and(eq(transactions.id, id), isNull(transactions.deletedAt)),
   });
+  if (!row) throw notFound('Transaction not found');
+  return row;
+}
+
+/** The response for one transaction: its stored row plus its labels. */
+async function respond(db: Db, id: string) {
+  const row = await loadTransaction(db, id);
   if (!row) throw notFound('Transaction not found');
   return row;
 }
@@ -101,6 +116,7 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
 
   if (query.month) filters.push(like(transactions.date, `${query.month}-%`));
   if (query.type) filters.push(eq(transactions.type, query.type));
+  if (query.label) filters.push(hasLabel(query.label));
   if (query.accountId) {
     filters.push(
       or(
@@ -124,21 +140,21 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
   }
 
   const base = db
-    .select()
+    .select(transactionWithLabels)
     .from(transactions)
     .where(and(...filters))
     .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id));
   const rows = query.limit ? await base.limit(query.limit) : await base;
-  return c.json(rows);
+  return c.json(rows.map(withLabels));
 });
 
 transactionsRoute.get('/:id', async (c) => {
   const db = getDb(c.env.DB);
-  return c.json(await findTransaction(db, c.req.param('id')));
+  return c.json(await respond(db, c.req.param('id')));
 });
 
 transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c) => {
-  const input = c.req.valid('json');
+  const { labelIds, ...input } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const draft = normalizeTxnDraft({
     ...input,
@@ -169,12 +185,13 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
       updatedAt: now,
       deletedAt: null,
     })
-    .returning();
-  return c.json(row!, 201);
+    .returning({ id: transactions.id });
+  if (labelIds) await setTransactionLabels(db, row!.id, labelIds);
+  return c.json(await respond(db, row!.id), 201);
 });
 
 transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async (c) => {
-  const input = c.req.valid('json');
+  const { labelIds, ...input } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const existing = await findTransaction(db, c.req.param('id'));
 
@@ -216,8 +233,25 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
       updatedAt: nowIso(),
     })
     .where(eq(transactions.id, existing.id))
-    .returning();
-  return c.json(row!);
+    .returning({ id: transactions.id });
+  if (labelIds) await setTransactionLabels(db, row!.id, labelIds);
+  return c.json(await respond(db, row!.id));
+});
+
+/**
+ * Replace a transaction's labels. No month-lock check: labels never change totals, so they can
+ * change in locked months (SPEC v0.9). Every other field stays lock-checked through PATCH.
+ */
+transactionsRoute.put('/:id/labels', validate('json', TransactionLabelsSchema), async (c) => {
+  const { labelIds } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  const existing = await findTransaction(db, c.req.param('id'));
+  await setTransactionLabels(db, existing.id, labelIds);
+  await db
+    .update(transactions)
+    .set({ updatedAt: nowIso() })
+    .where(eq(transactions.id, existing.id));
+  return c.json(await respond(db, existing.id));
 });
 
 /** Soft delete (R15): the row stays, with deleted_at set. */

@@ -4,6 +4,7 @@ import type { TransactionQuery } from '@mm/core';
 export const keys = {
   accounts: ['accounts'] as const,
   categories: ['categories'] as const,
+  labels: ['labels'] as const,
   settings: ['settings'] as const,
   summary: (month: string) => ['summary', month] as const,
   transactions: (filters: TransactionQuery) => ['transactions', 'list', filters] as const,

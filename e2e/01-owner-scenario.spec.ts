@@ -39,11 +39,11 @@ test('step 3: a ₹450 Food expense on the card', async ({ page }) => {
   await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
 
-test('step 4: ₹90,800 salary into HDFC', async ({ page }) => {
-  await addTxn(page, { type: 'Income', amount: '90,800', category: 'Salary', account: 'HDFC' });
-  await expectBalance(page, 'HDFC', '₹190,800');
+test('step 4: ₹90,000 salary into HDFC', async ({ page }) => {
+  await addTxn(page, { type: 'Income', amount: '90,000', category: 'Salary', account: 'HDFC' });
+  await expectBalance(page, 'HDFC', '₹190,000');
   await page.goto('/');
-  await expect(await currencyTotals(page, 'INR')).toContainText('Income₹90,800');
+  await expect(await currencyTotals(page, 'INR')).toContainText('Income₹90,000');
 });
 
 test('step 5: Pay card bill does not count as spending again', async ({ page }) => {
@@ -61,7 +61,7 @@ test('step 5: Pay card bill does not count as spending again', async ({ page }) 
 
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
-  await expect(accountRow(page, 'HDFC')).toContainText('₹185,350');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹184,550');
   await page.goto('/');
   await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
@@ -74,7 +74,7 @@ test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ p
   await expectToast(page, 'Added');
 
   await expectBalance(page, 'Lent', '₹1,000');
-  await expectBalance(page, 'HDFC', '₹184,350');
+  await expectBalance(page, 'HDFC', '₹183,550');
   await page.goto('/');
   await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹450');
 });
@@ -131,7 +131,7 @@ test('step 8: closing Mashreq hides it from Add but keeps its history; reopening
 test('step 9: data is still there after a reload', async ({ page }) => {
   await page.goto('/accounts');
   await page.reload();
-  await expect(accountRow(page, 'HDFC')).toContainText('₹184,350');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹183,550');
   await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
   await expect(accountRow(page, 'Lent')).toContainText('₹1,000');
 });

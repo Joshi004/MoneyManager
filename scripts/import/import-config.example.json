@@ -1,0 +1,68 @@
+{
+  "files": {
+    "cashSheet": "03 Cash sheet.xlsx",
+    "expenses": "expense-export.xlsx"
+  },
+  "baseCurrency": "INR",
+  "cashSheet": {
+    "tab": "Net Asset",
+    "accounts": [
+      {
+        "column": "Bank A",
+        "name": "Example Bank A",
+        "type": "bank",
+        "currency": "INR"
+      },
+      {
+        "column": "Bank B",
+        "name": "Example Bank B",
+        "type": "bank",
+        "currency": "INR"
+      },
+      {
+        "column": "Gulf",
+        "name": "Example Gulf",
+        "type": "bank",
+        "currency": "AED"
+      },
+      {
+        "column": "Wallets",
+        "name": "Example Wallets",
+        "type": "wallet",
+        "currency": "INR"
+      },
+      {
+        "column": "Lent Amount",
+        "name": "Example Lent",
+        "type": "lent",
+        "currency": "INR"
+      }
+    ],
+    "placeholderMonths": ["2019-05"]
+  },
+  "expenses": {
+    "mainAccount": "Main",
+    "accountName": "Imported expenses",
+    "categoryMap": {
+      "Food": "Food",
+      "Groceries": "Groceries",
+      "Taxi": "Transport > Cab & auto",
+      "Stay": "Travel > Hotels"
+    },
+    "keywordRules": [
+      {
+        "from": "Food",
+        "match": "swiggy|zomato",
+        "to": "Food > Food delivery"
+      }
+    ]
+  },
+  "corrections": [
+    {
+      "kind": "addProperty",
+      "month": "2019-06",
+      "amount": "50000",
+      "note": "Example plot"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ describe('monthSummary', () => {
     const result = monthSummary(
       [
         txn({ type: 'expense', accountId: 'card', amount: 450_00, categoryId: 'food' }),
-        txn({ type: 'income', accountId: 'hdfc', amount: 90_800_00, categoryId: 'salary' }),
+        txn({ type: 'income', accountId: 'hdfc', amount: 90_000_00, categoryId: 'salary' }),
         txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'card', amount: 5_450_00 }),
         txn({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 1_000_00 }),
       ],
@@ -24,12 +24,12 @@ describe('monthSummary', () => {
     expect(result).toEqual([
       {
         currency: 'INR',
-        income: 90_800_00,
+        income: 90_000_00,
         spending: 450_00,
         expenses: 450_00,
         refunds: 0,
         spendingByCategory: [{ categoryId: 'food', name: 'Food', amount: 450_00 }],
-        incomeByCategory: [{ categoryId: 'salary', name: 'Salary', amount: 90_800_00 }],
+        incomeByCategory: [{ categoryId: 'salary', name: 'Salary', amount: 90_000_00 }],
       },
     ]);
   });

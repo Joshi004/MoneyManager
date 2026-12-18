@@ -49,7 +49,7 @@ export function SettingsPage() {
           >
             <span className="font-medium">{g.label}</span>
             <span className="text-sm text-muted-foreground tabular-nums">
-              {formatMoney(44310600, 'INR', { grouping: g.value })}
+              {formatMoney(12345600, 'INR', { grouping: g.value })}
             </span>
           </button>
         ))}

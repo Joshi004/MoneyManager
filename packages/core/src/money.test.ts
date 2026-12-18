@@ -25,8 +25,8 @@ describe('parseAmount', () => {
     ['1,234.50', 123450],
     ['1234.5', 123450],
     ['1234', 123400],
-    ['4,43,106', 44310600],
-    ['443,106', 44310600],
+    ['1,23,456', 12345600],
+    ['123,456', 12345600],
     [' 450 ', 45000],
     ['0.01', 1],
     ['.5', 50],
@@ -89,7 +89,7 @@ describe('toDecimalString', () => {
   });
 
   it('round-trips through parseAmount', () => {
-    for (const minor of [1, 99, 100, 123450, 44310600]) {
+    for (const minor of [1, 99, 100, 123450, 12345600]) {
       expect(parseAmount(toDecimalString(minor, 'INR'), 'INR')).toEqual({ ok: true, minor });
     }
   });
@@ -97,11 +97,11 @@ describe('toDecimalString', () => {
 
 describe('formatMoney', () => {
   it('uses international grouping by default, like the sheet', () => {
-    expect(formatMoney(44310600, 'INR')).toBe('₹443,106');
+    expect(formatMoney(12345600, 'INR')).toBe('₹123,456');
   });
 
   it('supports Indian grouping', () => {
-    expect(formatMoney(44310600, 'INR', { grouping: 'indian' })).toBe('₹4,43,106');
+    expect(formatMoney(12345600, 'INR', { grouping: 'indian' })).toBe('₹1,23,456');
   });
 
   it('shows decimals only when needed, unless asked', () => {

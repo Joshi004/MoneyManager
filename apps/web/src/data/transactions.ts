@@ -51,6 +51,16 @@ export function useUpdateTransaction() {
   });
 }
 
+/** Replace a transaction's labels; allowed in locked months (labels never change totals). */
+export function useSetTransactionLabels() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, labelIds }: { id: string; labelIds: string[] }) =>
+      request<Transaction>('PUT', `/transactions/${id}/labels`, { body: { labelIds } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['transactions'] }),
+  });
+}
+
 export function useDeleteTransaction() {
   const invalidate = useInvalidateLedger();
   return useMutation({

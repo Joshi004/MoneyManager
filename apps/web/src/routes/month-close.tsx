@@ -6,7 +6,7 @@ import {
   parseAmount,
   scaledToDecimal,
   toDecimalString,
-  type MonthDetail,
+  type LiveMonthDetail,
   type MonthRate,
   type TallyAccountRow,
 } from '@mm/core';
@@ -53,6 +53,11 @@ export function MonthClosePage() {
     window.scrollTo({ top: 0 });
   };
 
+  // Imported months have no tally (their figures are the sheet's): only live ones reach the steps.
+  const live: LiveMonthDetail | undefined = detail.data?.tally
+    ? { ...detail.data, tally: detail.data.tally }
+    : undefined;
+
   return (
     <div>
       <PageHeader title={`Close ${monthLabel(month)}`} back={`/months/${month}`} />
@@ -60,6 +65,13 @@ export function MonthClosePage() {
         <LoadingList rows={5} />
       ) : detail.isLoadingError ? (
         <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
+      ) : !live ? (
+        <Card className="flex flex-col items-center gap-3 p-6 text-center">
+          <p>{monthLabel(month)} was imported from the cash sheet: it keeps the sheet's figures.</p>
+          <Button asChild variant="outline">
+            <Link to={`/months/${month}`}>View the month</Link>
+          </Button>
+        </Card>
       ) : detail.data.status === 'locked' ? (
         <Card className="flex flex-col items-center gap-3 p-6 text-center">
           <LockIcon className="size-6 text-muted-foreground" />
@@ -76,15 +88,11 @@ export function MonthClosePage() {
         <>
           <StepBar step={step} />
           {step === 'balances' ? (
-            <BalancesStep key={month} detail={detail.data} onDone={() => go('review')} />
+            <BalancesStep key={month} detail={live} onDone={() => go('review')} />
           ) : step === 'review' ? (
-            <ReviewStep
-              detail={detail.data}
-              onBack={() => go('balances')}
-              onNext={() => go('lock')}
-            />
+            <ReviewStep detail={live} onBack={() => go('balances')} onNext={() => go('lock')} />
           ) : (
-            <LockStep detail={detail.data} onBack={() => go('review')} />
+            <LockStep detail={live} onBack={() => go('review')} />
           )}
         </>
       )}
@@ -115,7 +123,7 @@ function StepBar({ step }: { step: Step }) {
 }
 
 /** Rows that need (or have) an actual balance: open at month end, or already entered. */
-const balanceRows = (detail: MonthDetail) =>
+const balanceRows = (detail: LiveMonthDetail) =>
   detail.tally.accounts.filter((r) => r.openAtMonthEnd || r.actual !== null);
 
 function rateText(rate: number | null) {
@@ -131,7 +139,7 @@ function parseRate(text: string): { ok: true; scaled: number } | { ok: false; er
   }
 }
 
-function BalancesStep({ detail, onDone }: { detail: MonthDetail; onDone: () => void }) {
+function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () => void }) {
   const money = useMoney();
   const saveSnapshots = useSaveSnapshots(detail.month);
   const saveRates = useSaveMonthRates(detail.month);
@@ -351,7 +359,7 @@ function ReviewStep({
   onBack,
   onNext,
 }: {
-  detail: MonthDetail;
+  detail: LiveMonthDetail;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -430,7 +438,7 @@ function ReviewStep({
   );
 }
 
-function LockStep({ detail, onBack }: { detail: MonthDetail; onBack: () => void }) {
+function LockStep({ detail, onBack }: { detail: LiveMonthDetail; onBack: () => void }) {
   const navigate = useNavigate();
   const lock = useLockMonth(detail.month);
   const money = useMoney();

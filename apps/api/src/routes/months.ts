@@ -73,20 +73,25 @@ monthsRoute.get('/', async (c) => {
     .map((month) => {
       const r = byMonth.get(month);
       const locked = r?.status === 'locked';
+      // An imported month keeps the sheet's figures while unlocked; a combined one has none.
+      const imported = r?.kind === 'snapshot_only';
       return {
         month,
         status: locked ? 'locked' : 'open',
         lockedAt: r?.lockedAt ?? null,
-        headline: locked
-          ? {
-              totalCash: r.totalCash ?? 0,
-              income: r.income ?? 0,
-              countedExpense: r.countedExpense ?? 0,
-              netInvested: r.netInvested ?? 0,
-              fxEffect: r.fxEffect ?? 0,
-              unaccountedSpend: r.unaccountedSpend ?? 0,
-            }
-          : null,
+        kind: r?.kind ?? 'full',
+        combinedInto: r?.combinedInto ?? null,
+        headline:
+          (locked || imported) && r.totalCash !== null
+            ? {
+                totalCash: r.totalCash ?? 0,
+                income: r.income ?? 0,
+                countedExpense: r.countedExpense ?? 0,
+                netInvested: r.netInvested ?? 0,
+                fxEffect: r.fxEffect ?? 0,
+                unaccountedSpend: r.unaccountedSpend ?? 0,
+              }
+            : null,
       };
     });
   return c.json(list);
@@ -263,7 +268,7 @@ monthsRoute.post(
         updatedAt: now,
       })
       .returning();
-    return c.json(created!, 201);
+    return c.json({ ...created!, labels: [] }, 201);
   },
 );
 
@@ -283,9 +288,22 @@ monthsRoute.post(
     if (!detail.canLock) {
       throw conflict(`${monthLabel(month)} can’t be locked yet. ${detail.lockBlockers.join(' ')}`);
     }
+    const now = nowIso();
+    if (!detail.tally) {
+      // An imported month: lock it again with the sheet's figures as they are.
+      await db
+        .update(monthCloses)
+        .set({
+          status: 'locked',
+          ...(notes ? { notes } : {}),
+          lockedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(monthCloses.month, month));
+      return c.json(await monthDetail(db, c.env, month, baseCurrency));
+    }
     const { totals, legacy } = detail.tally;
     await ensureClose(db, month);
-    const now = nowIso();
     await db
       .update(monthCloses)
       .set({
@@ -301,6 +319,11 @@ monthsRoute.post(
         totalReduction: legacy.totalReduction,
         deficit: legacy.deficit,
         assetValue: legacy.assetValue,
+        fixedIncome: legacy.fixedIncome,
+        otherIncome: legacy.otherIncome,
+        invested: legacy.invested,
+        realizedPassiveIncome: legacy.realizedPassiveIncome,
+        marketGain: legacy.marketGain,
         notes: notes ?? null,
         lockedAt: now,
         updatedAt: now,
@@ -310,7 +333,10 @@ monthsRoute.post(
   },
 );
 
-/** Unlock with a reason (kept in the log); the stored figures are recomputed at the next lock. */
+/**
+ * Unlock with a reason (kept in the log). A live month's figures are recomputed at the next lock;
+ * an imported month keeps the sheet's.
+ */
 monthsRoute.post(
   '/:month/unlock',
   validate('param', MonthParamSchema),
@@ -322,6 +348,19 @@ monthsRoute.post(
     const existing = await findClose(db, month);
     if (existing?.status !== 'locked') throw conflict(`${monthLabel(month)} isn’t locked.`);
     const now = nowIso();
+    const unlockLogJson = JSON.stringify([
+      ...parseLog(existing.unlockLogJson),
+      { at: now, reason },
+    ]);
+    if (existing.kind === 'snapshot_only') {
+      // The sheet's figures stay; only the status changes (SPEC §6.5, v0.9).
+      await db
+        .update(monthCloses)
+        .set({ status: 'open', lockedAt: null, unlockLogJson, updatedAt: now })
+        .where(eq(monthCloses.month, month));
+      const { baseCurrency } = await readSettings(db);
+      return c.json(await monthDetail(db, c.env, month, baseCurrency));
+    }
     await db
       .update(monthCloses)
       .set({
@@ -337,8 +376,13 @@ monthsRoute.post(
         totalReduction: null,
         deficit: null,
         assetValue: null,
+        fixedIncome: null,
+        otherIncome: null,
+        invested: null,
+        realizedPassiveIncome: null,
+        marketGain: null,
         lockedAt: null,
-        unlockLogJson: JSON.stringify([...parseLog(existing.unlockLogJson), { at: now, reason }]),
+        unlockLogJson,
         updatedAt: now,
       })
       .where(eq(monthCloses.month, month));

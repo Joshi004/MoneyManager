@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.6 (Phase 4 in progress) |
+| **Status** | Draft v0.9 (Phase 5 in progress) |
 | **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -16,10 +16,11 @@
 
 ## 1. Purpose
 
-A personal money manager that replaces two Google Sheets the owner has maintained since 2020:
+A personal money manager that replaces two Google Sheets the owner has maintained since 2020, and the phone expense app used alongside them:
 
 1. **Monthly cash sheet**: a balance snapshot per bank on the 1st of each month, plus income, investment and deficit figures.
 2. **Portfolio sheet**: stocks and mutual funds, with prices pulled through the `GOOGLEFINANCE` formula.
+3. **Expense app**: individual expenses with category and note, logged on the phone since October 2023; its monthly total feeds the cash sheet's *Counted Expense*.
 
 The aim is to know **exactly where the money goes every month**. Every expense is recorded (mostly captured automatically from bank SMS, emails and statements), and at month end the app reconciles the recorded transactions against the real account balances, so any gap is visible and attributed to a specific account.
 
@@ -36,7 +37,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 - **G8: Run entirely on free tiers**, with near-zero maintenance.
 
 ### Non-goals (explicitly out of scope)
-- ❌ **Live bank or broker APIs**, Account Aggregator, screen-scraping of bank websites.
+- ❌ **Live bank or broker APIs**, Account Aggregator, screen-scraping of bank websites. *One planned exception, decided in Phase 7: an owner-started, read-only holdings sync from Zerodha Kite (free Personal plan), run only when the owner logs in (v0.7).*
 - ❌ Any **paid service** (hosting, database, APIs, price data).
 - ❌ **Multiple users** or sharing (single user for now; nothing should make adding users impossible later).
 - ❌ A native iOS or macOS app (a PWA is enough).
@@ -72,12 +73,12 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 | F2 | Transactions and ledger with categories | 1 (investment types: 7) |
 | F3 | Multi-currency and automatic conversion | 3 (currency fields exist from 1) |
 | F4 | Month-end close and tally | 4 |
-| F5 | History import from existing sheets | 5 (cash sheet), 7 (portfolio sheet) |
+| F5 | History import from existing sheets | 5 (cash sheet, expense app), 7 (portfolio sheet) |
 | F6 | Investments (stocks and mutual funds) | 7–8 |
 | F7 | Auto-capture: SMS and email → pending inbox | 9–10 |
 | F8 | Statement import (per-bank and per-card parsers) | 11–12 |
 | F9 | Reports and trends | 1 (basic), 6, 14 (budgets) |
-| F10 | Backup and export | 2 (backups), 6 (CSV export) |
+| F10 | Backup and export | 2 (backups), 6 (CSV export, Download backup) |
 
 ---
 
@@ -90,7 +91,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 - **Credit cards are liabilities.** Their balance is negative (amount owed).
 - **Opening balance and date:** an account's balance is its opening balance plus the effect of every confirmed transaction dated **on or after** the opening date. A transaction dated **before** the opening date is rejected with a clear error.
 - **Closing an account** hides it from active lists and quick-add. All its past transactions, snapshots and reports stay intact. A closed account can be reopened.
-- Accounts known today: **PNB, HDFC, Axis, SBI, Mashreq (AED)**, Wallets/Other, Lent. Credit cards: *to be listed* (see §14).
+- Accounts known today: **PNB, HDFC, Axis, SBI, Mashreq (AED)**, Other banks & wallets (the sheet's "Wallets/Other": banks and wallets outside the tracked accounts), Lent. Credit cards: *to be listed* (see §14). In the sheet, the HDFC and Axis columns include their cards' dues; in the app each card is its own account from go-live (§6.5).
 
 ### 6.2 F2: Transactions and ledger
 
@@ -104,24 +105,29 @@ Every money movement is a transaction of one of these kinds:
 | card payment | HDFC bank pays the HDFC credit card bill | ❌ No | A transfer that reduces card debt |
 | `investment` | SIP ₹10k into a mutual fund; buying shares | ❌ No | Moves cash into an investment (links to F6) |
 | `redemption` | Selling shares or MF units into a bank | ❌ No | Moves an investment back into cash |
-| lend / repay | A friend borrows ₹31,100 / pays it back | ❌ No | Moves value to or from the `lent` account |
+| lend / repay | A friend borrows ₹25,000 / pays it back | ❌ No | Moves value to or from the `lent` account |
 | `refund` | Amazon return | Reduces spending | Reverses (part of) an expense |
 | adjustment | A month-end gap that can't be explained | ✅ Yes, as "Unaccounted" | Recorded during month-end close (§6.4) |
 
 > **Implementation note:** card payments, lending and repayments are stored as `transfer`s between own accounts. The UI offers them as shortcuts and labels them by the account types involved. An adjustment is stored as an `expense` (or `income`, if the gap is the other way) in the system category **"Unaccounted"**, flagged as an adjustment, so gaps stay visible in reports.
 
-**Transaction fields:** date and time, type, account (plus counter-account and counter-amount for transfers), amount in the account's currency, original amount and currency (if different), FX rate, base-currency amount, category (expenses and income), merchant or payee, note, tags, location (optional), reference number (UPI, card, cheque), **source** (`manual`, `sms`, `email`, `statement`, `import`), **status** (`pending`, `confirmed`, `ignored`), links to the raw source records.
+**Transaction fields:** date and time, type, account (plus counter-account and counter-amount for transfers), amount in the account's currency, original amount and currency (if different), FX rate, base-currency amount, category (expenses and income), merchant or payee, note, labels, location (optional), reference number (UPI, card, cheque), **source** (`manual`, `sms`, `email`, `statement`, `import`), **status** (`pending`, `confirmed`, `ignored`), links to the raw source records.
 
 **Categories:**
 - Two levels (category → optional sub-category), editable.
 - Archived rather than deleted.
-- A starter set is seeded (Food, Groceries, Transport, Rent, Utilities, Shopping, Health, Travel, Entertainment, Subscriptions, Family, Fees & Charges, …) and refined by the owner. System categories: "Uncategorized" and "Unaccounted".
+- A starter set is seeded (Food, Groceries, Transport, Rent, Utilities, Shopping, Health, Travel, Entertainment, Subscriptions, Family, Gifts & donations, Fees & Charges, …) and refined by the owner. System categories: "Uncategorized" and "Unaccounted".
+- **Property** (v0.7): buying or building real estate (plot, shop, house, construction). Real estate is recorded as an expense, never as an asset: the app tracks only what has a known value at any moment.
+- **Other** (v0.7): expenses that fit no category, including the expense app's "Other" and uncategorised entries.
+- The list stays short: a category is added only when it is clearly needed. Fuller category management is revisited later.
+
+**Labels** (v0.7): free-text labels on a transaction, any number per transaction, for trips and events (e.g. "Goa trip"). Transactions can be filtered by label. Labels never change totals, so they can be added or removed on a transaction even in a locked month (v0.9). Reports show spending by label (Phase 6, §6.9).
 
 **Quick-add (mobile first):** amount → category (recent first) → account (last used preselected) → save. Everything else is optional.
 
 ### 6.3 F3: Multi-currency
 
-- Every account has a **currency**; a **base currency** is used for reports: **INR** (confirmed 2026-12-18). Currencies in use: INR, AED, USD; any other currency starts working the first time an account or a spend uses it. Reports can also be viewed in another currency, e.g. AED.
+- Every account has a **currency**; a **base currency** is used for reports: **INR** (confirmed 2026-12-18). Currencies in use: INR, AED, USD; any other currency starts working the first time an account or a spend uses it. Reports can also be viewed in another currency, e.g. AED, each month at its month-end rate (§6.9).
 - Each transaction stores three amounts:
   1. **Original**: what the merchant charged (e.g. USD 20.00)
   2. **Account**: what actually left the account (e.g. ₹1,712.40 including forex markup)
@@ -133,7 +139,7 @@ Every money movement is a transaction of one of these kinds:
 - **Cross-currency transfers** record both sides (amount sent and amount received, each with its base amount), so the rate actually obtained is captured and the conversion difference (§6.4) can be computed.
 - **How amounts are shown:** income and spending are converted once, at each transaction's stored rate, and never change afterwards. Balances are shown at the latest rate today, and at the month-end rate for a closed month (§6.4).
 - **FX effect:** foreign-currency balances are converted at the month-end rate. The change caused purely by exchange rates (revaluation of foreign balances, plus conversion differences on cross-currency transfers) is shown as its **own line** in the tally, so it never looks like spending or income. Example: AED 10,000 at 23.00 (₹230,000), AED 1,000 spent at 23.10 (₹23,100 counted), AED 9,000 left at 23.30 (₹209,700): the balance fell ₹20,300 while ₹23,100 was spent, so the FX effect is a ₹2,800 gain.
-- **Month-end rates** are stored with the month's close (Phase 4): one rate per foreign currency per month, prefilled and editable. History months (Phase 5) get theirs fetched once at import.
+- **Month-end rates** are stored with the month's close (Phase 4): one rate per foreign currency per month, prefilled and editable. History months (Phase 5) use the rate the owner used in the sheet, and imported expenses use the expense app's rate (§6.5); nothing is fetched for them.
 
 ### 6.4 F4: Month-end close and tally
 
@@ -175,29 +181,65 @@ Unaccounted spend = Implied spend − Counted expense                      → t
 **Gaps and locking**
 - *Record gap as Unaccounted* creates an `expense` (expected > actual) or `income` (expected < actual) for the gap on that account, in the "Unaccounted" category, flagged as an adjustment, dated M's last day and valued at M's month-end rate.
 - Only a month that has ended can be locked. Locking needs an actual balance for every account in M that is still open at month end, a month-end rate for every foreign currency, and no foreign transaction without a base amount. Locking stores the tally's figures, so later rate changes never alter them.
-- A locked month rejects creating, editing or deleting any transaction dated in it (an edit checks both the old and the new date), changes to its actual balances and rates, and changes to an account's opening balance or opening date that would alter it. Unlocking requires a reason; every unlock is kept in a log, and the stored figures are recomputed at the next lock.
+- A locked month rejects creating, editing or deleting any transaction dated in it (an edit checks both the old and the new date), changes to its actual balances and rates, and changes to an account's opening balance or opening date that would alter it. Unlocking requires a reason; every unlock is kept in a log, and the stored figures are recomputed at the next lock. Labels are the exception: they can change in a locked month (§6.2). Imported months follow their own rule (§6.5).
 
-**Legacy metrics** are still computed, so the history since June 2020 stays continuous with the old sheet:
+**Legacy metrics** are still computed, so the history since June 2020 stays continuous with the old sheet. The formulas below were checked against every row of the sheet and confirmed by the owner (v0.7, Q4):
 
-| Sheet column | Meaning, as worked out from the sheet |
-|---|---|
-| Total Cash | Σ bank balances + Wallets/Other + Lent Amount (in the app: Total Cash without credit-card debt) |
-| Total Reduction | Previous Total Cash + Fixed Income + Other Income − current Total Cash (in the app: Fixed Income = the Salary category, Other Income = all other income) |
-| Deficit | Invested Last Month − Total Reduction (in the app: the month's Net invested) |
-| Asset Value | Running total of amounts invested (in the app: the previous close's Asset Value + Net invested; history arrives in Phase 5) |
-| CashAsset Eq | Total Cash + Asset Value |
-| Passive Income | Dividends, interest, etc. (in the app: the Interest and Dividend categories) |
+| Sheet column | In the sheet | In the app (live months) |
+|---|---|---|
+| Total Cash | PNB + HDFC + Axis + SBI + Mashreq + Wallets/Other + Lent Amount. HDFC and Axis were entered **net of their cards' dues**; Mashreq as AED × the owner's rate | **Total Cash** as defined above, *including* credit-card debt |
+| Fixed Income | Salary, typed (an AED salary as amount × rate) | The Salary category |
+| Other Income | Other income, typed | All other income |
+| Total Reduction | Previous Total Cash + Fixed Income + Other Income − Total Cash | Implied outflow |
+| Invested Last Month | Money invested in the month, typed | Net invested |
+| Extracted Money | Money taken out to give to someone (from December 2024). It is an expense | None: such money is recorded as expenses (category Gifts & donations), so it is inside Counted expense |
+| Counted Expense | Known expenses: from October 2023 the expense app's monthly total, before that an estimate | Counted expense |
+| Deficit | Invested + Extracted + Counted Expense − Total Reduction. Negative = spending nobody explained | Net invested + Counted expense − Implied outflow (= FX effect − Unaccounted spend) |
+| Asset Value | The portfolio's market value, copied monthly from the portfolio sheet (until May 2021, the running total invested) | Previous Asset Value + Net invested until Phases 7–8; then the market value of holdings |
+| CashAsset Eq | Total Cash + Asset Value | Total Cash + Asset Value |
+| Passive Income | Asset Value − previous Asset Value − Invested, i.e. market gain (five rows edited by hand) | Two figures: **Realized** = Interest + Dividend income (plus profit booked on sales from Phase 7) and **Market gain** = Asset Value − previous Asset Value − Net invested (0 until Phases 7–8 value holdings) |
+| Comments | Free text | The month's notes |
 
-> ⚠️ These formulas were inferred from the first two rows only. The roles of **Extracted Money** and **Counted Expense**, and which month each dated row describes (the row dated 1 July probably holds balances at the end of June), must be confirmed against the full sheet during import (Phase 5, §14 Q4).
+The sheet itself is described, with the import rules, in §6.5.
 
 ### 6.5 F5: History import
 
-- Source: the owner's two Google Sheets, exported as **.xlsx with all tabs**.
-- **Cash sheet** → one monthly snapshot per account since June 2020, plus monthly income, investment and comment rows, and the legacy metrics. Imported months are marked as *snapshot-only* (no transaction detail).
-- **Portfolio sheet** → instruments, holdings and, where the per-stock tabs (e.g. `Eq_Infoedge`) contain buy history, individual trade lots.
-- Import runs as a **repeatable local script** that the owner can re-run until the numbers match the sheet exactly. It writes through `wrangler d1 execute`, not through the Worker.
-- The import stops at the month before the **live start date**; the last imported month's balances must equal the live opening balances.
-- **Acceptance:** for every imported month, the app's legacy metrics equal the sheet's values.
+**Sources**, exported as **.xlsx** into `data/import/` (never committed):
+- **Cash sheet** (tab "Net Asset"): one row per month since June 2020 → imported months (Phase 5).
+- **Expense app export**: one row per expense since October 2023 → imported expense transactions (Phase 5).
+- **Portfolio sheet** → instruments and holdings (Phase 7; see §6.6).
+
+**Cash sheet → imported months** (v0.7)
+- A row dated in the first days of month M+1 holds **M's closing balances**. The first row (1 June 2020) holds the closing balances of May 2020 and is the starting point; June 2020 is the first imported month.
+- Each balance column becomes an account: PNB, HDFC, Axis and SBI (`bank`, INR); Mashreq (`bank`, AED: its snapshot is the AED amount from the cell's formula, which has the form `=<AED amount>*<rate>`); Other banks & wallets (`wallet`, INR); Lent (`lent`, INR: money lent minus money borrowed, so it can be negative). An account starts at its first month with a non-zero balance.
+- Every imported month gets an actual-balance snapshot per account (source `import`) and a `month_close` of kind *snapshot-only*, **locked**, storing the sheet's figures: Total Cash, Fixed Income, Other Income, Total Reduction, Invested, Extracted, Counted Expense, Deficit, Asset Value, CashAsset Eq, Passive Income (as market gain) and Comments (as notes).
+- **Irregular rows:** when the owner skipped a month, the next row covers two months. That row goes on the later month; the skipped month is stored as *combined with the next month*, with no figures of its own. This applies to November 2020, May 2024, and May 2023, whose row is a placeholder repeating the previous balances.
+- **Exchange rates:** the owner's own. A month's AED month-end rate is the rate in the sheet's formulas for that month; nothing is fetched.
+- **Corrections:** a short list of owner-approved corrections, shown separately in the verification report. Their months and amounts live only in the git-ignored import configuration (`data/import/`), never in a tracked file. Two kinds are approved:
+  - a real-estate purchase that the sheet left out of Counted Expense (so it showed as Deficit) is added as a **Property** expense;
+  - where the part of Counted Expense that the expense app doesn't itemise is known to be real estate, it goes under **Property** instead of Other (totals unchanged).
+
+**Expense app export → transactions** (v0.7)
+- Each expense becomes a confirmed `expense` (source `import`); each refund (recorded as "Income" in the export) becomes a `refund`. Balance corrections ("Modified Bal.") are skipped.
+- **Amounts and rates:** the original amount and currency from the export; the base amount is its INR column, and the rate is INR ÷ amount (the rate the expense app used). Any currency works (seen so far: INR, AED, IDR, THB).
+- **Account:** the export never says which bank or card paid, so its expenses go on one account, **"Imported expenses"** (type `other`, closed after the last imported month). Its balance has no meaning and is not shown. From go-live, every expense names its real account.
+- **Categories:** mapped onto the app's categories by a mapping table in the import's configuration (with a few keyword rules on the note, e.g. groceries vs eating out), reviewed by the owner in the dry run. The export's "Other" and uncategorised entries go to **Other**.
+- **Labels:** the export's accounts are not imported. A trip ledger in the export becomes a label, with the ledger's name, on its expenses.
+- Only expenses dated in imported months are taken; later ones wait for the next run.
+- **Adding up to the sheet:** for each imported month, the category breakdown equals the sheet's Counted Expense + Extracted Money (+ corrections). Per month the import adds at most:
+  - one Gifts & donations expense for Extracted Money;
+  - one Other expense, or a refund if negative, for the difference between Counted Expense and the export's total. This covers months the owner adjusted by hand, months before October 2023 (where it is the whole Counted Expense), and months when the app wasn't used for everything.
+  
+  These entries are flagged as import adjustments.
+- An imported month's summary shows the sheet's Deficit as its Unaccounted spend (−Deficit).
+- **Imported months can be unlocked** (v0.9), with a reason, like live months. Unlocked, its transactions and balances can be edited; the category breakdown follows the edits. The sheet's figures are kept: locking an imported month again never recomputes them.
+
+**Running the import**
+- A **repeatable local script** reads both files, verifies them, generates SQL and writes it with `wrangler d1 execute` (no Worker CPU). A run replaces the previous run's records instead of duplicating them. It has a dry run, and production needs an explicit confirmation and a backup first (R7).
+- **Verification report:** for every imported month, the figures recomputed from the imported balances and income equal the sheet's within ±₹1, apart from the listed corrections; and each month's category breakdown adds up as described above. Any mismatch stops the import.
+- **Re-runs** (v0.9): each imported row has a stable id derived from what it describes (month, account, source row), so a re-run updates rows in place and soft-deletes the rows that no longer come out of the files. A re-run overwrites edits made to imported rows; rows the owner added by hand in imported months are kept and listed in the report. It refuses to run while an imported month is unlocked, or when a month it would import has a close of its own.
+- **Until go-live** the import is re-run as the sheets grow: it takes every complete month in the cash sheet. **At go-live** the final run stops at the month before the live start date (Q11). The owner then enters that month's balances split by real account (each bank's own balance, each card's dues as a `credit_card` account); their total must still equal the sheet's Total Cash, so the first live month starts with no artificial gap.
+- **Acceptance:** for every imported month, the app's legacy metrics equal the sheet's values, apart from the listed corrections.
 
 ### 6.6 F6: Investments
 
@@ -216,6 +258,13 @@ Unaccounted spend = Implied spend − Counted expense                      → t
 | NSE stocks | A small Google Sheet with `GOOGLEFINANCE` formulas, **published as CSV**, read by the Worker | Yahoo Finance unofficial endpoint (`SYMBOL.NS`) |
 
 NSE's own website blocks cloud servers, and Google has no public Finance API, so the published sheet is the most reliable free route. Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per run, and the full AMFI file is around 2 MB.
+
+> **Direction set by the owner on 2026-12-18 (v0.7).** Phases 7–8 work out the details and rewrite this section; until then, this note takes precedence over the bullets and table above where they differ.
+> - The owner doesn't keep buy history. **Holdings snapshots** (quantity, average cost, price) are expected to be the source of truth instead of a trade ledger, so splits and bonuses are handled by the broker.
+> - **Stocks:** the holdings are updated only when the owner starts a sync from Zerodha Kite (Kite Connect, free Personal plan) and logs in for it; there is no background sync (§2 non-goals). **Prices:** Yahoo Finance for any stock (Q3).
+> - **Mutual funds** (bought through Groww, which offers no free API for them) are updated by hand. All mutual funds are recorded except the HDFC BSE Sensex index fund, which the owner keeps as a separate record outside the calculations.
+> - **Passive income** is reported as realized (dividends, interest, booked profit) and market gain (§6.4).
+> - The portfolio sheet's *PassiveTrack* tab is not imported: the app's own records give that history.
 
 ### 6.7 F7: Auto-capture (SMS and email → pending inbox)
 
@@ -269,21 +318,55 @@ Non-transaction messages (OTPs, promotions, balance alerts) are classified and m
 
 ### 6.9 F9: Reports and trends
 
-- **Monthly summary:** income, counted expense, invested, unaccounted, deficit, savings rate.
-- **Spend by category:** for a month, and as a trend over months.
-- **Income vs. expense** over time.
-- **Account balances** over time; net worth (cash + investments) over time.
-- **Unaccounted trend**: is the tracking getting better?
-- **Top merchants**, recurring payments.
-- **Portfolio:** allocation by asset type and sector, P&L by holding.
-- *Later:* budgets per category with alerts; month-end reminder notification.
+Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals and category bars (Phase 1).
+
+**Controls**
+- **Period**, in whole months: last 12 months (the current month and the 11 before it; the default), this year, all time (from the first month with data), or custom (from month to month).
+- **Filters**: account, category, label.
+- **Currency**: the base currency (INR) or any currency in use (see *Currency view* below).
+
+**Month figures** (one row per month; household-wide, so the filters don't change them)
+
+| Figure | Imported months (§6.5) | Live months |
+|---|---|---|
+| Income | Fixed Income + Other Income from the sheet | Σ confirmed income, at base amounts, on **every account** |
+| Spending | Σ expenses − refunds (= Counted Expense + Extracted Money + corrections, §6.5) | Σ confirmed expenses − refunds, at base amounts, on every account (the same figure as Home) |
+| Unaccounted, recorded | 0 | The net of the "Unaccounted" category: gaps recorded at close (§6.4) |
+| Unaccounted, unexplained | −Deficit | The tally's Unaccounted spend, stored at lock; none while the month is open |
+| Savings | Income − Spending − unexplained (= ΔTotal Cash + Invested) | The same (= ΔTotal Cash + Net invested − FX effect) |
+| Savings rate | Savings ÷ Income; none when Income ≤ 0 | The same; none while the month is open |
+| Total Cash, CashAsset Eq | From the sheet | Stored at lock (§6.4 legacy metrics) |
+
+- A month combined with the next one (§6.5) has no figures of its own.
+- Live spending and income count every account, as Home does. The tally (§6.4) counts only Total Cash accounts, so the two differ only when an `other` account has income or expense rows.
+- Recorded gaps are already inside Spending, so Savings subtracts only the unexplained part.
+
+**Charts**
+- Income vs spending per month, with the savings-rate line.
+- Spending by category over time: stacked, top 8 categories + Other.
+- Category breakdown for the period: sorted bars.
+- Total Cash and CashAsset Eq over time (imported and live months).
+- Unaccounted per month: recorded + unexplained, imported months included. Is the tracking getting better?
+- Top merchants, by the merchant field (case-insensitive). Rows without a merchant are counted, not listed; imported history has none.
+- Spending by label (e.g. each trip's total).
+- With an account filter: that account's month-end balances from its snapshots (imported and live), plus today's balance.
+
+**Rules**
+- Filters apply to the transaction charts (categories, merchants, labels, drill-down, CSV). The month-figure charts are hidden while a filter is set. With a category filter, the breakdown shows its sub-categories.
+- Bar charts group by quarter when the period is longer than 24 months; line charts stay monthly.
+- **Drill-down:** tapping a bar selects its month or quarter and shows its figures with links. The spending of a category, label, merchant or month opens exactly the transactions behind it: the date range and the filter, expenses and refunds only. Figures with no transactions behind them (an imported month's income, Total Cash, Unaccounted) open the month page.
+- **Currency view:** every figure is converted per month at that month's month-end rate for the chosen currency: the month close's rate when one is stored (§6.4, §6.5), otherwise a month-end rate fetched once and kept for reports only. The current month uses the latest rate. Period totals are the sum of the converted months. The savings rate is the same in every currency.
+- Every chart can also be shown as a table of its figures.
+
+**Later:** portfolio allocation and P&L by holding (Phases 7–8); net worth at market value (Phase 8); budgets per category with alerts, recurring payments and a month-end reminder (Phase 14).
 
 ### 6.10 F10: Backup and export
 
 - D1 **Time Travel**: point-in-time restore (about 7 days on the free plan).
 - A **weekly automatic backup from the Mac**: a `launchd` job runs `wrangler d1 export` and saves the file to a folder the owner picks (suggested: iCloud Drive, which also makes it an off-site copy), keeping the last 12.
 - `pnpm db:backup` exports manually at any time, and always runs before production migrations or imports.
-- **Export to CSV** from the app (transactions, monthly summaries).
+- **Export to CSV** from the app (Phase 6): transactions (the current period and filters) and monthly summaries (the month figures of §6.9, in the currency being viewed). Files are UTF-8 with a byte-order mark, comma-separated, with CRLF line ends and RFC 4180 quoting, so Numbers and Excel open them directly. Amounts are plain decimals at the currency's precision, with no digit grouping; dates are `YYYY-MM-DD`. A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never runs it as a formula.
+- **Download backup** (v0.8, Phase 6): a button in the app saves a full backup file, on the Mac or the iPhone. The browser reads every table page by page through the API (soft-deleted rows included) and builds a data-only SQL dump; the Worker only serves pages. To restore: apply the migrations to an empty database, then `wrangler d1 execute --file <backup>.sql`. It complements the weekly Mac backup and doesn't replace it.
 - Backups run on the Mac rather than inside the Worker because the Workers free plan allows only about 10 ms of CPU per run, and to avoid storage services that may ask for a payment method.
 
 ---
@@ -406,12 +489,14 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `raw_message` | Every captured SMS / email, as received | channel, sender, body, received_at, hash, parse_result, transaction_id |
 | `sms_template` | Per-bank regex parsing rules | institution, pattern, field mapping, active |
 | `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
-| `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), totals, legacy metrics, notes |
+| `label` | Free-text label for trips and events (v0.7) | name; linked to transactions many-to-many |
+| `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), combined with the next month (imported months), totals, legacy metrics (including the sheet's Invested, Extracted and Counted Expense for imported months), notes |
 | `account_snapshot` | Actual balance of an account at month end | month, account, balance, source (manual / statement / import) |
 | `instrument` | Stock or mutual fund | symbol, AMFI code, name, type, sector, price source |
 | `trade` | Buy / sell / adjustment lot | instrument, date, qty, price, charges, linked transaction |
 | `price` | Daily instrument price | instrument, date, price, source |
 | `fx_rate` | Current exchange rate, one row per currency (no history) | currency, rate per USD, rate date, source |
+| `report_rate` | Month-end rate kept only for the reports' currency view (v0.8) | month, currency, rate, rate date, source |
 | `job_run` | Log of scheduled job runs | job, started/finished, status, message |
 | `import_batch` | One run of a history import | source file hash, kind, counts |
 
@@ -452,8 +537,8 @@ Placed in `data/` (never committed):
 |---|---|---|
 | 1 | Live start date and each account's balance on that date | Before daily use (after Phase 14) |
 | 2 | Confirmation of the **base currency** (INR assumed) | Phase 3 |
-| 3 | **Cash sheet exported as .xlsx**, all tabs | Phase 5 |
-| 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 |
+| 3 | **Cash sheet exported as .xlsx**, all tabs, and the **expense app's export** (.xlsx) | Phase 5 (received 2026-12-18, in `data/import/`; re-exported before each re-run and at go-live) |
+| 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 (received 2026-12-18, in `data/import/`) |
 | 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 |
 | 6 | The list of **credit cards** in use | Phase 9 |
 | 7 | **Recent statements per bank and per credit card** (PDF and/or CSV/XLS) | Phases 11–12 |
@@ -477,7 +562,7 @@ Placed in `data/` (never committed):
 
 ## 13. Success criteria
 
-- Every month since June 2020 is visible in the app and matches the old sheet.
+- Every month since June 2020 is visible in the app and matches the old sheet (apart from the owner-approved corrections in §6.5).
 - At least 90% of expenses arrive automatically (SMS, email, statements) and only need a tap to confirm.
 - Month-end close takes **under 15 minutes**, with unaccounted spend close to zero.
 - The portfolio value and P&L update daily with no manual price entry.
@@ -489,8 +574,8 @@ Placed in `data/` (never committed):
 |---|---|---|---|
 | Q1 | Which credit cards are in use (bank, variant, currency)? | Phase 9 | Open |
 | Q2 | Base currency: INR? | Phase 3 | Resolved 2026-12-18: INR; currencies in use INR, AED, USD |
-| Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Proposed |
-| Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Confirm during import |
+| Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Owner prefers Yahoo Finance (2026-12-18); Phase 8 checks it works from Workers, with the published sheet as the fallback |
+| Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Resolved 2026-12-18: see the legacy table (§6.4) and §6.5 |
 | Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
 | Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Open |
 | Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Default: discard |
@@ -532,6 +617,22 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **Until Phase 7, Net invested = transfers from Total Cash accounts into `other` accounts, minus transfers back**; SIPs are recorded as transfers to an "Investments" account of type `other`, and the sheet's "Wallets/Other" is a `wallet` account | Owner's choice (Phase 4): automatic, no manual figure, and the per-account identity stays exact. Phase 7 replaces it with real investment transactions |
 | 2026-12-18 | **Month-end rates are prefilled from a dated source for the month's last day**, the latest rate as fallback, editable; the first closed month also stores an opening rate | Closing usually happens days after month end, when the latest rate has moved; the FX revaluation needs the previous month's rate |
 | 2026-12-18 | **Locking stores the tally's figures; a locked month also blocks edits to account opening balances and dates that would change it** | Locked months must not change silently (§6.4) |
+| 2026-12-18 | **The legacy metrics follow the full cash sheet (Q4):** a row dated early in M+1 is M's close; Deficit = Invested + Extracted + Counted Expense − Total Reduction; Asset Value was the portfolio's market value; Passive Income was market gain; legacy Total Cash includes card debt | Read from all 77 rows of the sheet and confirmed by the owner (Phase 5 planning). The v0.6 reading came from the first two rows, where Counted Expense was 0; HDFC and Axis were always entered net of their cards' dues |
+| 2026-12-18 | **Passive income is reported in two parts: realized (interest, dividends, booked profit) and market gain** | Owner's choice: the sheet mixed them, and a market gain that hasn't been realized isn't money received |
+| 2026-12-18 | **Extracted Money is an expense** (Gifts & donations); **real estate is an expense** in a new Property category, never an asset; real-estate purchases the sheet left out of Counted Expense are added as Property expenses in the import (owner-approved corrections, kept in the git-ignored import configuration) | Owner's choice: the app tracks only what has a known value at any moment; it keeps management simple and can be revisited later |
+| 2026-12-18 | **The expense app's history is imported** (expenses and refunds only, since October 2023) onto one closed "Imported expenses" account; its trip ledgers become labels; its categories are mapped onto the app's, with "Other" as the catch-all | Gives real category history from October 2023; the export never says which account paid, and the owner keeps a real account for every expense only from go-live |
+| 2026-12-18 | **Labels** on transactions (trips, events); a short category list, with **Property** and **Other** added | Owner's choice: specifics such as a trip are labels, not categories; too many categories are hard to manage |
+| 2026-12-18 | **Imported history uses the owner's own exchange rates** (the sheet's formulas, the expense app's rate per expense); nothing is fetched for history | Supersedes "fetched once per month for imported history" above: only the owner's rates reproduce the sheet's numbers within ±₹1 |
+| 2026-12-18 | **The history import is re-run until go-live; at go-live the last imported month's balances are entered split by real account** (each card separately), with the same total | The owner keeps using the sheets and the expense app until all phases are built (v0.4); replaces "the last imported month's balances must equal the live opening balances" |
+| 2026-12-18 | **Investments direction (details in Phases 7–8):** holdings snapshots instead of a trade ledger; stock holdings from an owner-started Kite sync (a narrow exception to the "no broker APIs" non-goal); mutual funds updated by hand; Yahoo Finance for stock prices; every mutual fund except the HDFC Sensex index fund; PassiveTrack not imported | The owner doesn't keep buy history; the broker applies splits and bonuses itself; Kite Connect's Personal plan is free, Groww has no free mutual-fund API |
+| 2026-12-18 | **Reports count income and spending on every account**, as Home does; imported months take income from the sheet | One rule for imported and live months: imported expenses sit on the `other` account "Imported expenses", which the tally's Total Cash scope would leave out. Live figures differ from the tally only when an `other` account has income or expense rows |
+| 2026-12-18 | **Savings rate = (Income − Spending − unexplained Unaccounted) ÷ Income**, only for closed and imported months | Owner's choice (Phase 6 planning): money that went missing still counts as spent, so the rate equals (ΔTotal Cash + Net invested − FX effect) ÷ Income. Recorded spending alone would overstate savings, especially before October 2023, when Counted Expense was an estimate |
+| 2026-12-18 | **The Unaccounted chart includes imported months, as −Deficit**; live months show recorded gaps and the unexplained rest separately | Owner's choice: shows the trend since 2020; a live-only chart would stay empty until daily use starts |
+| 2026-12-18 | **Reports can be viewed in another currency at each month's month-end rate**: the close's rate when stored, otherwise one fetched once and kept in a small `report_rates` table | Owner's choice to include the §6.3 currency view in Phase 6. One rate per currency per month, read only by reports: it doesn't bring back the daily history removed in v0.5, and it never changes a month's close |
+| 2026-12-18 | **Labels can change on transactions in locked months** | Owner's choice (Phase 5): labels never change totals, so tagging old transactions (e.g. a past trip) shouldn't need an unlock |
+| 2026-12-18 | **Imported months can be unlocked; locking one again keeps the sheet's figures**; the import refuses to re-run while one is unlocked and overwrites edits to imported rows | Owner's choice (Phase 5): history can be corrected in the app (e.g. recategorising an expense), while the sheet's figures stay the reference for the legacy metrics |
+| 2026-12-18 | **Imported rows have stable ids; a re-run upserts them and soft-deletes the rest** | Keeps soft delete only (R15) and the unique indexes on months, snapshots and rates, without duplicating rows across runs |
+| 2026-12-18 | **In-app "Download backup"**: the browser builds a data-only SQL dump from paged API reads | Owner's choice (an idea from Phase 2): a backup from the iPhone too. The Worker only serves pages, so it stays within the free plan's CPU limit (R19); the SQL format restores with the existing wrangler tooling |
 
 ## 16. Glossary
 
@@ -567,3 +668,6 @@ Placed in `data/` (never committed):
 | 2026-12-17 | v0.4 | Daily use deferred until all phases are built; Q11 (live start date) and owner input 1 move to "before daily use". Free-tier figures re-verified (§7.7). Installing the weekly backup job moves to go-live. |
 | 2026-12-18 | v0.6 | §6.4: accounts in a month, Total Cash vs `other` accounts, Net invested from transfers to `other` accounts until Phase 7, tally income and expense on Total Cash accounts, month-end and opening rates, gaps and locking rules, the app's reading of the legacy metrics. |
 | 2026-12-18 | v0.5 | Q2 resolved: base currency INR; currencies INR, AED, USD. §6.3: latest rate per currency only (no daily history), the rate stored on each transaction, the 7-day freshness rule with owner entry as fallback, estimated vs actual amounts, both sides of cross-currency transfers, how amounts are shown, an FX-effect example, month-end rates stored at close. |
+| 2026-12-18 | v0.7 | Q4 resolved: §6.4 legacy table rewritten from the full cash sheet (Total Cash includes card debt, Deficit, Extracted Money, Counted Expense, Asset Value, Passive Income as realized + market gain). §6.5 rewritten: which month a row describes, columns → accounts, irregular rows, the owner's rates, owner-approved corrections (amounts kept out of tracked files), the expense app import (Imported expenses account, category mapping, labels, adjustments that add up to the sheet), re-runs until go-live and the go-live cut-over. §6.2: labels; Property and Other categories; a short category list. §6.3: no rates fetched for history. §6.6 and Q3: investments direction for Phases 7–8. §1, §2 (Kite exception), §6.1, §8, §11, §13 updated to match. |
+| 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
+| 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
