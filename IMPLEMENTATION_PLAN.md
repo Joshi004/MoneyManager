@@ -5,7 +5,7 @@
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
 | **Last updated** | 2026-12-18 |
-| **Current phase** | Phase 7 🔍 (in production 2026-12-18; waiting for the owner's 🧪). Phase 8 planned (SPEC v0.14). Phase 6 ✅ 2026-12-18 (Milestone B) |
+| **Current phase** | Phase 8 (next; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production |
 
 ## How to read this document
 
@@ -36,7 +36,7 @@ It has two readers:
 | 4 | Month-end close and tally | B | M | ✅ | 2026-12-18 |
 | 5 | Import history from the cash sheet and the expense app | B | L | ✅ | 2026-12-18 |
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
-| 7 | Investments: holdings, trades, portfolio import | C | L | 🔍 | |
+| 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | ⬜ | |
 | 9 | Inbox and SMS parsing | D | M | ⬜ | |
 | 10 | Automatic capture channels (10a–10d) | D | L | ⬜ | |
@@ -869,7 +869,7 @@ The exact rules (which figures, savings rate, drill-down, currency view, CSV for
 
 ## Phase 7: Investments (holdings, trades, portfolio import)
 
-**Status:** 🔍 (built and in production 2026-12-18; waiting for the owner's 🧪) · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
+**Status:** ✅ 2026-12-18, in production · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
 
 ### In plain words
 Your stocks and mutual funds come into the app from the portfolio sheet. The app keeps every buy and sell, and works out quantity, average price, invested amount, profit or loss, and each holding's share of the portfolio. These are the same columns as your sheet, without its errors (wrong share percentages, #DIV/0! cells). Buying through the app moves money from a bank into the investment without counting as spending, and dividends count as passive income. In this phase, prices come from the sheet or are entered by hand; Phase 8 automates them.
@@ -936,7 +936,7 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
   - Portfolio totals assume one currency (`buildPortfolio(…, currency)`).
   - New jobs go into `JOB_NAMES` (`packages/core/src/schemas.ts`), `JOBS`/`CRON_JOBS` and `triggers.crons`.
   - Production migrations are applied up to `0005`.
-- Owner verified on:
+- Owner verified on: 2026-12-18. The owner marked the phase complete after the production deploy.
 
 ---
 
