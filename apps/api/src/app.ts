@@ -15,6 +15,8 @@ import { healthRoute } from './routes/health';
 import { jobsRoute } from './routes/jobs';
 import { labelsRoute } from './routes/labels';
 import { monthsRoute } from './routes/months';
+import { exportRoute } from './routes/export';
+import { reportsRoute } from './routes/reports';
 import { settingsRoute } from './routes/settings';
 import { summaryRoute } from './routes/summary';
 import { transactionsRoute } from './routes/transactions';
@@ -32,6 +34,8 @@ app.route('/api/settings', settingsRoute);
 app.route('/api/fx', fxRoute);
 app.route('/api/jobs', jobsRoute);
 app.route('/api/months', monthsRoute);
+app.route('/api/reports', reportsRoute);
+app.route('/api/export', exportRoute);
 
 app.onError(handleError);
 app.notFound(handleNotFound);

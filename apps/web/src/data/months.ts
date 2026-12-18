@@ -45,6 +45,7 @@ function useInvalidateMonths() {
       qc.invalidateQueries({ queryKey: ['months'] }),
       qc.invalidateQueries({ queryKey: ['transactions'] }),
       qc.invalidateQueries({ queryKey: ['summary'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.accounts }),
     ]);
 }

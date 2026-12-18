@@ -109,7 +109,15 @@ export function HomePage() {
 
       {baseTotals && baseTotals.spendingByCategory.length > 0 ? (
         <>
-          <SectionTitle>Spending by category</SectionTitle>
+          <SectionTitle
+            action={
+              <Link to="/reports" className="flex min-h-11 items-center text-sm text-primary">
+                Trends
+              </Link>
+            }
+          >
+            Spending by category
+          </SectionTitle>
           <CategoryBreakdown totals={baseTotals} month={month} />
         </>
       ) : null}

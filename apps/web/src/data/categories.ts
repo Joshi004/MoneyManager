@@ -17,6 +17,7 @@ function useInvalidateCategories() {
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.categories }),
       qc.invalidateQueries({ queryKey: ['summary'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
     ]);
 }
 

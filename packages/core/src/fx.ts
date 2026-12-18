@@ -135,6 +135,19 @@ export function applyRate(amountMinor: number, from: string, to: string, rate: n
 }
 
 /**
+ * The inverse of applyRate: minor units of `base` → `target`, at a scaled rate "1 `target` =
+ * rate `base`" (the month_rates convention). Rounds half away from zero (R13). Used by the
+ * reports' currency view (SPEC §6.9).
+ */
+export function fromBase(amountMinor: number, rate: number, base: string, target: string): number {
+  if (base === target) return amountMinor;
+  if (rate <= 0) throw new RangeError('Rate must be more than zero');
+  const numerator = BigInt(amountMinor) * RATE_SCALE * pow10(minorUnits(target));
+  const denominator = BigInt(rate) * pow10(minorUnits(base));
+  return toSafeNumber(divRound(numerator, denominator), 'Converted amount');
+}
+
+/**
  * The rate actually obtained in a cross-currency transfer, "1 sent = x received", scaled.
  * E.g. AED 1,000 sent, ₹22,710 received → 22.71.
  */
@@ -267,6 +280,61 @@ export function parseFrankfurter(json: unknown, wanted: readonly string[]): FxQu
           : quote(date, c, rates[c], 'frankfurter');
       if (q) result.push(q);
     }
+  }
+  return result;
+}
+
+/**
+ * A Frankfurter time series (base USD) → per-USD quotes, one per currency per published day.
+ * Accepts v2 `/v2/rates` (an array of `{ date, base, quote, rate }`) and a v1 range
+ * (`{ rates: { "YYYY-MM-DD": { INR: … } } }`). AED comes from the USD peg when missing.
+ */
+export function parseFrankfurterSeries(json: unknown, wanted: readonly string[]): FxQuote[] {
+  if (!Array.isArray(json)) return parseFrankfurter(json, wanted);
+  const byDate = new Map<string, Record<string, unknown>>();
+  for (const item of json) {
+    if (!isRecord(item) || typeof item.date !== 'string' || typeof item.quote !== 'string') {
+      throw new Error('Unexpected response from Frankfurter');
+    }
+    if (item.base !== 'USD') throw new Error('Frankfurter answered with another base');
+    const day = byDate.get(item.date) ?? {};
+    day[item.quote] = item.rate;
+    byDate.set(item.date, day);
+  }
+  const result: FxQuote[] = [];
+  for (const [date, rates] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const c of wanted) {
+      if (c === 'USD') continue;
+      const q =
+        c === 'AED' && rates[c] === undefined
+          ? quote(date, c, AED_USD_PEG, 'peg')
+          : quote(date, c, rates[c], 'frankfurter');
+      if (q) result.push(q);
+    }
+  }
+  return result;
+}
+
+/**
+ * The month-end quote per currency: the last one published on or before the month's last day,
+ * and no more than 7 days before its first (sources publish on working days only).
+ */
+export function monthEndQuotes(
+  quotes: readonly FxQuote[],
+  months: readonly string[],
+): Map<string, Map<string, FxQuote>> {
+  const result = new Map<string, Map<string, FxQuote>>();
+  for (const month of months) {
+    const [y, m] = month.split('-').map(Number) as [number, number];
+    const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const earliest = new Date(Date.UTC(y, m - 1, 1) - 7 * 86_400_000).toISOString().slice(0, 10);
+    const picked = new Map<string, FxQuote>();
+    for (const q of quotes) {
+      if (q.date > last || q.date < earliest) continue;
+      const current = picked.get(q.currency);
+      if (!current || q.date > current.date) picked.set(q.currency, q);
+    }
+    result.set(month, picked);
   }
   return result;
 }

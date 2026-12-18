@@ -48,7 +48,8 @@ describe('importedMonthView', () => {
     snapshots: [],
     closingRates: {},
     categories,
-    transactions: [],
+    // Spending as the import leaves it: equal to the stored Counted + Extracted.
+    transactions: [txn('2019-04-15', 20_000_00, 'food'), txn('2019-04-30', 5_000_00, 'gifts')],
   };
 
   it('shows the stored sheet figures, Cash+Asset Eq derived', () => {
@@ -59,8 +60,26 @@ describe('importedMonthView', () => {
       unaccountedSpend: 1_000_00,
       cashAssetEq: 300_000_00,
       marketGain: 3_000_00,
+      // Income − Counted − Extracted + Deficit = 51,000 − 25,000 − 1,000.
+      savings: 25_000_00,
     });
     expect(v.combinedInto).toBeNull();
+  });
+
+  it('an edit to the spending moves Unaccounted, not the savings (v0.10)', () => {
+    const added = importedMonthView({
+      ...base,
+      transactions: [...base.transactions, txn('2019-04-20', 400_00, 'food')],
+    });
+    expect(added.spending).toBe(25_400_00);
+    expect(added.figures).toMatchObject({ unaccountedSpend: 600_00, savings: 25_000_00 });
+    // Unaccounted can turn negative when more is recorded than the balances allow.
+    const more = importedMonthView({
+      ...base,
+      transactions: [...base.transactions, txn('2019-04-20', 1_500_00, 'food')],
+    });
+    expect(more.figures?.unaccountedSpend).toBe(-500_00);
+    expect(more.figures?.deficit).toBe(-1_000_00);
   });
 
   it('a combined month has no figures of its own', () => {

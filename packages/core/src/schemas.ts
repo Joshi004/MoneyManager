@@ -274,6 +274,13 @@ export const TransactionQuerySchema = z.object({
   label: IdSchema.optional(),
   q: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
+  /** A date range (Phase 6 drill-down), both days included; used instead of `month`. */
+  from: DateSchema.optional(),
+  to: DateSchema.optional(),
+  /** spending = expenses and refunds; income = income. */
+  kind: z.enum(['spending', 'income']).optional(),
+  /** An exact merchant, compared trimmed and case-insensitively. */
+  merchant: z.string().trim().min(1).max(200).optional(),
 });
 export type TransactionQuery = z.infer<typeof TransactionQuerySchema>;
 

@@ -22,6 +22,7 @@ export function useRunJob() {
         qc.invalidateQueries({ queryKey: ['fx'] }),
         // Balances in the base currency use the current rates.
         qc.invalidateQueries({ queryKey: ['summary'] }),
+        qc.invalidateQueries({ queryKey: ['reports'] }),
         qc.invalidateQueries({ queryKey: keys.accounts }),
       ]),
   });

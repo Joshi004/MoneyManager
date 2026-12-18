@@ -12,7 +12,20 @@ import {
   validateTransaction,
   type TxnDraft,
 } from '@mm/core';
-import { and, desc, eq, inArray, isNull, like, or, sql, type Column, type SQL } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  like,
+  lte,
+  or,
+  sql,
+  type Column,
+  type SQL,
+} from 'drizzle-orm';
 import { Hono } from 'hono';
 import { accounts, categories, transactions, type TransactionRow } from '../db/schema';
 import type { AppEnv } from '../env';
@@ -115,7 +128,14 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
   const filters: (SQL | undefined)[] = [isNull(transactions.deletedAt)];
 
   if (query.month) filters.push(like(transactions.date, `${query.month}-%`));
+  if (query.from) filters.push(gte(transactions.date, query.from));
+  if (query.to) filters.push(lte(transactions.date, query.to));
   if (query.type) filters.push(eq(transactions.type, query.type));
+  if (query.kind === 'spending') filters.push(inArray(transactions.type, ['expense', 'refund']));
+  if (query.kind === 'income') filters.push(eq(transactions.type, 'income'));
+  if (query.merchant) {
+    filters.push(sql`lower(trim(${transactions.merchant})) = ${query.merchant.toLowerCase()}`);
+  }
   if (query.label) filters.push(hasLabel(query.label));
   if (query.accountId) {
     filters.push(

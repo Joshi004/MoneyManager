@@ -1,4 +1,11 @@
-import { HomeIcon, ListIcon, MoreHorizontalIcon, PlusIcon, WalletIcon } from 'lucide-react';
+import {
+  HomeIcon,
+  LineChartIcon,
+  ListIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  WalletIcon,
+} from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { SessionExpiredBanner, UpdateAvailableBanner } from '@/components/app-status';
 import { Toaster } from '@/components/ui/sonner';
@@ -11,6 +18,9 @@ const NAV = [
   { to: '/accounts', label: 'Accounts', icon: WalletIcon, end: false },
   { to: '/more', label: 'More', icon: MoreHorizontalIcon, end: false },
 ] as const;
+
+/** Sidebar-only items (wide screens); on phones they're under More. */
+const SIDEBAR_EXTRA = [{ to: '/reports', label: 'Reports', icon: LineChartIcon }] as const;
 
 /** Mobile-first layout: bottom tab bar on phones, sidebar on wide screens (PLAN 1.18). */
 export function AppShell() {
@@ -50,6 +60,20 @@ export function AppShell() {
             </NavLink>
           ),
         )}
+        {SIDEBAR_EXTRA.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive: a }) =>
+              cn(
+                'flex h-11 items-center gap-3 rounded-lg px-3 text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                a && 'bg-accent font-medium text-accent-foreground',
+              )
+            }
+          >
+            <Icon className="size-5" /> {label}
+          </NavLink>
+        ))}
       </aside>
 
       <main className="mx-auto w-full max-w-3xl px-4 pt-safe pb-28 md:px-8 md:pb-10">

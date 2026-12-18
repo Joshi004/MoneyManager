@@ -16,6 +16,10 @@ export function useCreateLabel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: LabelCreate) => request<Label>('POST', '/labels', { body: input }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.labels }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.labels }),
+        qc.invalidateQueries({ queryKey: ['reports'] }),
+      ]),
   });
 }

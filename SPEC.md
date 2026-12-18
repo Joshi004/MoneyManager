@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.9 (Phase 5 in progress) |
+| **Status** | Draft v0.10 (Phase 5 built; Phase 6 planned) |
 | **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -231,7 +231,7 @@ The sheet itself is described, with the import rules, in §6.5.
   - one Other expense, or a refund if negative, for the difference between Counted Expense and the export's total. This covers months the owner adjusted by hand, months before October 2023 (where it is the whole Counted Expense), and months when the app wasn't used for everything.
   
   These entries are flagged as import adjustments.
-- An imported month's summary shows the sheet's Deficit as its Unaccounted spend (−Deficit).
+- An imported month's summary shows the sheet's Deficit as its Unaccounted spend (−Deficit). If the month's spending is edited after the import, Unaccounted moves by the change, so the month's savings stay as the sheet has them (v0.10, §6.9).
 - **Imported months can be unlocked** (v0.9), with a reason, like live months. Unlocked, its transactions and balances can be edited; the category breakdown follows the edits. The sheet's figures are kept: locking an imported month again never recomputes them.
 
 **Running the import**
@@ -330,16 +330,17 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 | Figure | Imported months (§6.5) | Live months |
 |---|---|---|
 | Income | Fixed Income + Other Income from the sheet | Σ confirmed income, at base amounts, on **every account** |
-| Spending | Σ expenses − refunds (= Counted Expense + Extracted Money + corrections, §6.5) | Σ confirmed expenses − refunds, at base amounts, on every account (the same figure as Home) |
-| Unaccounted, recorded | 0 | The net of the "Unaccounted" category: gaps recorded at close (§6.4) |
-| Unaccounted, unexplained | −Deficit | The tally's Unaccounted spend, stored at lock; none while the month is open |
-| Savings | Income − Spending − unexplained (= ΔTotal Cash + Invested) | The same (= ΔTotal Cash + Net invested − FX effect) |
-| Savings rate | Savings ÷ Income; none when Income ≤ 0 | The same; none while the month is open |
+| Spending | Σ expenses − refunds of the month and of the months combined into it (= Counted Expense + Extracted Money + corrections until edited, §6.5) | Σ confirmed expenses − refunds, at base amounts, on every account (the same figure as Home) |
+| Unaccounted, recorded | The net of the "Unaccounted" category (normally 0) | The net of the "Unaccounted" category: gaps recorded at close (§6.4) |
+| Unaccounted, unexplained | Income − Spending − Savings (= −Deficit until the month's spending is edited, v0.10) | The tally's Unaccounted spend, stored at lock; none while the month is open |
+| Savings | Fixed by the sheet: ΔTotal Cash + Invested (= Income − Counted Expense − Extracted − corrections + Deficit) | Income − Spending − unexplained (= ΔTotal Cash + Net invested − FX effect) |
+| Savings rate | Savings ÷ Income; none when Income ≤ 0. Shown while unlocked too: the sheet's figures are kept | The same; none while the month is open |
 | Total Cash, CashAsset Eq | From the sheet | Stored at lock (§6.4 legacy metrics) |
 
-- A month combined with the next one (§6.5) has no figures of its own.
+- A month combined with the next one (§6.5) has no figures of its own. Its transactions count in the next month in every chart, total and drill-down, as on the month page, so the next month's spending matches the sheet (v0.10).
+- Editing an imported month's transactions changes its Spending and, by the same amount, its unexplained Unaccounted; its Savings stay the sheet's, because its balances didn't change (v0.10). A forgotten expense added later is therefore no longer counted as unexplained.
 - Live spending and income count every account, as Home does. The tally (§6.4) counts only Total Cash accounts, so the two differ only when an `other` account has income or expense rows.
-- Recorded gaps are already inside Spending, so Savings subtracts only the unexplained part.
+- Recorded gaps are already inside Spending, so Savings subtracts only the unexplained part. In every month, Income − Spending − unexplained = Savings.
 
 **Charts**
 - Income vs spending per month, with the savings-rate line.
@@ -354,7 +355,7 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 **Rules**
 - Filters apply to the transaction charts (categories, merchants, labels, drill-down, CSV). The month-figure charts are hidden while a filter is set. With a category filter, the breakdown shows its sub-categories.
 - Bar charts group by quarter when the period is longer than 24 months; line charts stay monthly.
-- **Drill-down:** tapping a bar selects its month or quarter and shows its figures with links. The spending of a category, label, merchant or month opens exactly the transactions behind it: the date range and the filter, expenses and refunds only. Figures with no transactions behind them (an imported month's income, Total Cash, Unaccounted) open the month page.
+- **Drill-down:** tapping a bar selects its month or quarter and shows its figures with links. The spending of a category, label, merchant or month opens exactly the transactions behind it: the date range (including any month combined into it) and the filter, expenses and refunds only. Figures with no transactions behind them (an imported month's income, Total Cash, Unaccounted) open the month page.
 - **Currency view:** every figure is converted per month at that month's month-end rate for the chosen currency: the month close's rate when one is stored (§6.4, §6.5), otherwise a month-end rate fetched once and kept for reports only. The current month uses the latest rate. Period totals are the sum of the converted months. The savings rate is the same in every currency.
 - Every chart can also be shown as a table of its figures.
 
@@ -633,6 +634,8 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **Imported months can be unlocked; locking one again keeps the sheet's figures**; the import refuses to re-run while one is unlocked and overwrites edits to imported rows | Owner's choice (Phase 5): history can be corrected in the app (e.g. recategorising an expense), while the sheet's figures stay the reference for the legacy metrics |
 | 2026-12-18 | **Imported rows have stable ids; a re-run upserts them and soft-deletes the rest** | Keeps soft delete only (R15) and the unique indexes on months, snapshots and rates, without duplicating rows across runs |
 | 2026-12-18 | **In-app "Download backup"**: the browser builds a data-only SQL dump from paged API reads | Owner's choice (an idea from Phase 2): a backup from the iPhone too. The Worker only serves pages, so it stays within the free plan's CPU limit (R19); the SQL format restores with the existing wrangler tooling |
+| 2026-12-18 | **Reports fold a skipped (combined) month's transactions into the next month** | Owner's choice (v0.10): the month page already does this (Phase 5), and it keeps the next month's spending equal to the sheet's Counted Expense + Extracted Money |
+| 2026-12-18 | **An edited imported month keeps the sheet's Savings; its unexplained Unaccounted absorbs the change in spending** | Owner's choice (v0.10): the balances didn't change, so neither did the savings; an expense added later explains part of the Deficit. The month page uses the same rule |
 
 ## 16. Glossary
 
@@ -671,3 +674,4 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.7 | Q4 resolved: §6.4 legacy table rewritten from the full cash sheet (Total Cash includes card debt, Deficit, Extracted Money, Counted Expense, Asset Value, Passive Income as realized + market gain). §6.5 rewritten: which month a row describes, columns → accounts, irregular rows, the owner's rates, owner-approved corrections (amounts kept out of tracked files), the expense app import (Imported expenses account, category mapping, labels, adjustments that add up to the sheet), re-runs until go-live and the go-live cut-over. §6.2: labels; Property and Other categories; a short category list. §6.3: no rates fetched for history. §6.6 and Q3: investments direction for Phases 7–8. §1, §2 (Kite exception), §6.1, §8, §11, §13 updated to match. |
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
+| 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |

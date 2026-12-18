@@ -29,6 +29,13 @@
       "when": 1797587255121,
       "tag": "0003_phase5_import_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797591076443,
+      "tag": "0004_phase6_report_rates",
+      "breakpoints": true
     }
   ]
 }

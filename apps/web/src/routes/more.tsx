@@ -1,6 +1,8 @@
 import {
   ActivityIcon,
+  ArchiveIcon,
   CalendarCheckIcon,
+  LineChartIcon,
   ChevronRightIcon,
   SettingsIcon,
   TagsIcon,
@@ -10,6 +12,12 @@ import { PageHeader } from '@/components/page-header';
 import { Card } from '@/components/ui/misc';
 
 const ITEMS = [
+  {
+    to: '/reports',
+    label: 'Reports',
+    hint: 'Trends, savings rate, categories, trips',
+    icon: LineChartIcon,
+  },
   {
     to: '/months',
     label: 'Month close',
@@ -22,6 +30,12 @@ const ITEMS = [
     label: 'Settings',
     hint: 'Digit grouping, base currency',
     icon: SettingsIcon,
+  },
+  {
+    to: '/more/backup',
+    label: 'Backup & export',
+    hint: 'Download a backup, export CSV',
+    icon: ArchiveIcon,
   },
   {
     to: '/more/system',

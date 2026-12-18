@@ -1,5 +1,5 @@
 import { TXN_TYPES, type Transaction, type TxnType } from '@mm/core';
-import { ListIcon, SearchIcon, XIcon } from 'lucide-react';
+import { DownloadIcon, ListIcon, SearchIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { SyncIndicator } from '@/components/app-status';
@@ -12,9 +12,19 @@ import { TransactionRow } from '@/components/transaction-row';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
-import { useAccounts, useCategories, useLabels, useTransactions } from '@/data';
+import { toast } from 'sonner';
+import {
+  fetchTransactionsForExport,
+  useAccounts,
+  useCategories,
+  useLabels,
+  useSettings,
+  useTransactions,
+} from '@/data';
+import { transactionsCsv } from '@/lib/csv';
+import { CSV_TYPE, saveFile } from '@/lib/download';
 import { buildCategoryTree } from '@/lib/categories';
-import { dayLabel } from '@/lib/dates';
+import { dayLabel, shortDate } from '@/lib/dates';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
 
 /** The month's transactions, grouped by day, with filters kept in the URL (PLAN 1.21). */
@@ -27,6 +37,12 @@ export function TransactionsPage() {
   const q = params.get('q') ?? '';
   // A label (trip, event) can span months, so filtering by one lists every month.
   const label = params.get('label') ?? '';
+  // Drill-down from Reports (Phase 6): a date range, spending or income only, one merchant.
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const kind = (params.get('kind') ?? '') as 'spending' | 'income' | '';
+  const merchant = params.get('merchant') ?? '';
+  const ranged = Boolean(from && to);
 
   // Search input is debounced into the URL.
   const [search, setSearch] = useState(q);
@@ -51,14 +67,38 @@ export function TransactionsPage() {
   const accounts = useAccounts();
   const categories = useCategories();
   const labels = useLabels();
-  const txns = useTransactions({
-    month: label ? undefined : month,
+  const { data: settings } = useSettings();
+  const query = {
+    month: label || ranged ? undefined : month,
+    ...(ranged ? { from, to } : {}),
+    kind: kind || undefined,
+    merchant: merchant || undefined,
     label: label || undefined,
     accountId: accountId || undefined,
     categoryId: categoryId || undefined,
     type: type || undefined,
     q: q || undefined,
-  });
+  };
+  const txns = useTransactions(query);
+  const [exporting, setExporting] = useState(false);
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      const list = await fetchTransactionsForExport(query);
+      const csv = transactionsCsv(
+        list,
+        accounts.data ?? [],
+        categories.data ?? [],
+        settings?.baseCurrency ?? 'INR',
+      );
+      const span = ranged ? `${from}_${to}` : label ? 'label' : month;
+      await saveFile(`moneymanager-transactions-${span}.csv`, csv, CSV_TYPE);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const byDay = useMemo(() => {
     const groups = new Map<string, Transaction[]>();
@@ -67,13 +107,34 @@ export function TransactionsPage() {
   }, [txns.data]);
 
   const tree = useMemo(() => buildCategoryTree(categories.data ?? []), [categories.data]);
-  const filtered = Boolean(accountId || categoryId || type || q || label);
+  const filtered = Boolean(accountId || categoryId || type || q || label || kind || merchant);
   const labelName = labels.data?.find((l) => l.id === label)?.name;
 
   return (
     <div>
       <PageHeader title="Transactions" actions={<SyncIndicator />} />
-      {label ? (
+      {ranged ? (
+        <div className="flex min-h-11 flex-wrap items-center gap-2 px-1" data-testid="range-chip">
+          <span className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pr-1 pl-3 text-sm">
+            {shortDate(from)} – {shortDate(to)}
+            {kind ? ` · ${kind === 'spending' ? 'spending' : 'income'}` : ''}
+            {merchant ? ` · ${merchant}` : ''}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Back to months"
+              className="size-9 rounded-full"
+              onClick={() =>
+                update((p) => {
+                  for (const key of ['from', 'to', 'kind', 'merchant']) p.delete(key);
+                })
+              }
+            >
+              <XIcon />
+            </Button>
+          </span>
+        </div>
+      ) : label ? (
         <p className="flex min-h-11 items-center px-2 text-sm text-muted-foreground">
           All months with the label {labelName ? `“${labelName}”` : ''}
         </p>
@@ -159,7 +220,16 @@ export function TransactionsPage() {
             onClick={() => {
               setSearch('');
               update((p) => {
-                for (const key of ['accountId', 'categoryId', 'type', 'q', 'label']) p.delete(key);
+                for (const key of [
+                  'accountId',
+                  'categoryId',
+                  'type',
+                  'q',
+                  'label',
+                  'kind',
+                  'merchant',
+                ])
+                  p.delete(key);
               });
             }}
           >
@@ -204,9 +274,14 @@ export function TransactionsPage() {
                 </Card>
               </section>
             ))}
-            <p className="text-center text-sm text-muted-foreground">
-              {txns.data.length} transaction{txns.data.length === 1 ? '' : 's'}
-            </p>
+            <div className="flex items-center justify-center gap-3 text-sm text-muted-foreground">
+              <span>
+                {txns.data.length} transaction{txns.data.length === 1 ? '' : 's'}
+              </span>
+              <Button variant="outline" disabled={exporting} onClick={() => void exportCsv()}>
+                <DownloadIcon /> Export CSV
+              </Button>
+            </div>
           </div>
         )}
       </div>

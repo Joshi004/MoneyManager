@@ -24,6 +24,24 @@
   --border: oklch(0.91 0.005 250);
   --input: oklch(0.88 0.008 250);
   --ring: oklch(0.6 0.1 185);
+  /*
+   * Chart colours (Phase 6). Categorical slots in a fixed, validated order (dataviz validator:
+   * adjacent CVD ΔE ≥ 11.8, normal-vision ΔE ≥ 20.5; four slots are under 3:1 on the light card,
+   * so every chart has a Table view). Income green beside spending blue passes too.
+   */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --chart-other: #9a9a9a;
+  --chart-income: #008a17;
+  --chart-spending: #257de0;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -48,6 +66,20 @@
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.6 0.1 185);
+    /* The same hues stepped for the dark card (validated on #13161b: all checks pass). */
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
+    --chart-7: #9887ef;
+    --chart-8: #eb6263;
+    --chart-other: #6f6f6f;
+    --chart-income: #0aac23;
+    --chart-spending: #338ced;
+    --chart-grid: #303030;
+    --chart-axis: #474747;
   }
 }
 

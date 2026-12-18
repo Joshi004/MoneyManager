@@ -21,8 +21,13 @@ export interface ImportedFiguresView {
   invested: number;
   totalReduction: number;
   deficit: number;
-  /** −Deficit. */
+  /**
+   * Income − spending − the sheet's savings (SPEC §6.5, v0.10): −Deficit while the month's
+   * spending equals the sheet's, and it moves with any later edit to the month's spending.
+   */
   unaccountedSpend: number;
+  /** The sheet's savings, fixed: ΔTotal Cash + Invested = Income − Counted − Extracted + Deficit. */
+  savings: number;
   assetValue: number;
   /** Total Cash + Asset Value. */
   cashAssetEq: number;
@@ -88,6 +93,14 @@ export interface ImportedMonthInput {
 export function importedMonthView(input: ImportedMonthInput): ImportedMonthView {
   const { month, baseCurrency, close } = input;
   const n = (v: number | null) => v ?? 0;
+  // The skipped months' spending belongs to this month's figures: count it here.
+  const merged = new Set([month, ...input.combinedFrom]);
+  const transactions = input.transactions
+    .filter((t) => merged.has(t.date.slice(0, 7)))
+    .map((t) => ({ ...t, date: `${month}-01` }));
+  const { totals } = baseMonthSummary(transactions, input.categories, month, baseCurrency);
+  const savings = n(close.income) - n(close.countedExpense) - n(close.unaccountedSpend);
+
   const figures: ImportedFiguresView | null =
     close.combinedInto !== null || close.totalCash === null
       ? null
@@ -102,7 +115,8 @@ export function importedMonthView(input: ImportedMonthInput): ImportedMonthView 
           invested: n(close.invested),
           totalReduction: n(close.totalReduction),
           deficit: n(close.deficit),
-          unaccountedSpend: n(close.unaccountedSpend),
+          unaccountedSpend: n(close.income) - totals.spending - savings,
+          savings,
           assetValue: n(close.assetValue),
           cashAssetEq: n(close.totalCash) + n(close.assetValue),
           marketGain: n(close.marketGain),
@@ -120,13 +134,6 @@ export function importedMonthView(input: ImportedMonthInput): ImportedMonthView 
       return { ...s, baseBalance };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-
-  // The skipped months' spending belongs to this month's figures: count it here.
-  const merged = new Set([month, ...input.combinedFrom]);
-  const transactions = input.transactions
-    .filter((t) => merged.has(t.date.slice(0, 7)))
-    .map((t) => ({ ...t, date: `${month}-01` }));
-  const { totals } = baseMonthSummary(transactions, input.categories, month, baseCurrency);
 
   return {
     baseCurrency,

@@ -264,6 +264,31 @@ export const monthRates = sqliteTable(
   ],
 );
 
+/**
+ * Month-end rates kept only for the reports' currency view (SPEC §6.9, v0.8): "1 currency = x
+ * base" × 10¹⁰, the month_rates convention, for months whose close has no rate for that currency.
+ * System data like fx_rates (no soft delete); never read by a month's close.
+ */
+export const reportRates = sqliteTable(
+  'report_rates',
+  {
+    id: text('id').primaryKey(),
+    month: text('month').notNull(),
+    currency: text('currency').notNull(),
+    rate: integer('rate').notNull(),
+    /** The day the source published the rate for (the last working day of the month). */
+    rateDate: text('rate_date').notNull(),
+    source: text('source', { enum: ['frankfurter', 'peg', 'fixture'] }).notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('report_rates_month_currency_idx').on(t.month, t.currency),
+    check('report_rates_rate_check', sql`${t.rate} > 0`),
+    check('report_rates_source_check', sql`${t.source} IN ('frankfurter','peg','fixture')`),
+  ],
+);
+
 /** Free-text labels on transactions, for trips and events (SPEC §6.2, v0.7). */
 export const labels = sqliteTable(
   'labels',

@@ -11,7 +11,9 @@ import {
   foreignSide,
   impliedRate,
   isRateFresh,
+  monthEndQuotes,
   parseFrankfurter,
+  parseFrankfurterSeries,
   parseJsDelivr,
   scaledToDecimal,
   USD_RATE,
@@ -228,5 +230,28 @@ describe('parsers', () => {
       ['2020-06-02', 752_100_000_000],
     ]);
     expect(() => parseFrankfurter({}, ['INR'])).toThrow();
+  });
+});
+
+describe('Frankfurter time series and month-end quotes', () => {
+  it('parses a v2 array and a v1 range; AED from the peg; picks the last working day', () => {
+    const v2 = [
+      { date: '2019-01-30', base: 'USD', quote: 'INR', rate: 71.1 },
+      { date: '2019-01-31', base: 'USD', quote: 'INR', rate: 71.2 },
+      { date: '2019-02-28', base: 'USD', quote: 'INR', rate: 71.5 },
+      { date: '2019-03-01', base: 'USD', quote: 'INR', rate: 69 },
+    ];
+    const quotes = parseFrankfurterSeries(v2, ['INR', 'AED', 'USD']);
+    expect(quotes.filter((q) => q.currency === 'AED').every((q) => q.source === 'peg')).toBe(true);
+    const v1 = parseFrankfurterSeries({ rates: { '2019-01-31': { INR: 71.2 } } }, ['INR']);
+    expect(v1).toEqual([
+      { date: '2019-01-31', currency: 'INR', rateScaled: 712_000_000_000, source: 'frankfurter' },
+    ]);
+    const ends = monthEndQuotes(quotes, ['2019-01', '2019-02', '2019-04']);
+    expect(ends.get('2019-01')!.get('INR')!.date).toBe('2019-01-31');
+    expect(ends.get('2019-02')!.get('INR')!.rateScaled).toBe(715_000_000_000);
+    expect(ends.get('2019-02')!.get('AED')!.rateScaled).toBe(36_725_000_000);
+    expect(ends.get('2019-04')!.size).toBe(0);
+    expect(() => parseFrankfurterSeries([{ date: 'x' }], ['INR'])).toThrow();
   });
 });

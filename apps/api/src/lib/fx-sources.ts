@@ -9,8 +9,19 @@
  * Dated files (Phase 4 month-end rates): jsDelivr `@YYYY-MM-DD`, its mirror
  * `YYYY-MM-DD.currency-api.pages.dev`, and Frankfurter `/v1/YYYY-MM-DD` (v1 is deprecated in
  * favour of v2 but still served).
+ * Time series (Phase 6, checked 2026-12-18): Frankfurter v2 `/v2/rates?from&to&base&quotes`
+ * answers a JSON array of `{ date, base, quote, rate }`, every working day for any range, no key
+ * and no quotas; v1 `/v1/FROM..TO` is the fallback.
  */
-import { decimalToScaled, parseFrankfurter, parseJsDelivr, type FxQuote } from '@mm/core';
+import {
+  decimalToScaled,
+  lastDayOfMonth,
+  monthsBetween,
+  parseFrankfurter,
+  parseFrankfurterSeries,
+  parseJsDelivr,
+  type FxQuote,
+} from '@mm/core';
 
 const TIMEOUT_MS = 5_000;
 
@@ -137,4 +148,39 @@ export function fetchRatesOn(
   env: FxSourceEnv,
 ): Promise<FetchedRates> {
   return fetchFrom(date, wanted, env);
+}
+
+/**
+ * Every published rate per USD from `fromMonth`'s first day to `toMonth`'s last, in **one**
+ * request (Frankfurter v2, then v1): the reports' month-end rates (SPEC §6.9). Throws on failure.
+ */
+export async function fetchRateSeries(
+  fromMonth: string,
+  toMonth: string,
+  wanted: readonly string[],
+  env: FxSourceEnv,
+): Promise<FxQuote[]> {
+  const currencies = [...new Set(wanted)].filter((c) => c !== 'USD');
+  if (currencies.length === 0) return [];
+  if (useFixture(env)) {
+    return monthsBetween(fromMonth, toMonth).flatMap((m) =>
+      fixtureQuotes(currencies, lastDayOfMonth(m)),
+    );
+  }
+  const from = `${fromMonth}-01`;
+  const to = lastDayOfMonth(toMonth);
+  const quotes = currencies.filter((c) => c !== 'AED').join(',') || 'EUR';
+  const urls = [
+    `https://api.frankfurter.dev/v2/rates?from=${from}&to=${to}&base=USD&quotes=${quotes}`,
+    `https://api.frankfurter.dev/v1/${from}..${to}?base=USD&symbols=${quotes}`,
+  ];
+  const failures: string[] = [];
+  for (const url of urls) {
+    try {
+      return parseFrankfurterSeries(await getJson(url), currencies);
+    } catch (e) {
+      failures.push(`${new URL(url).pathname.split('/')[1]}: ${message(e)}`);
+    }
+  }
+  throw new Error(`Frankfurter time series failed (${failures.join('; ')})`);
 }

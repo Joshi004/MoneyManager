@@ -25,7 +25,16 @@ export const router = createBrowserRouter([
       { path: 'months/close', element: <CloseLastMonthRedirect /> },
       { path: 'months/:month', element: <MonthPage /> },
       { path: 'months/:month/close', element: <MonthClosePage /> },
+      {
+        // Its own chunk: Recharts loads only when Reports opens (PLAN 6.5.1).
+        path: 'reports',
+        lazy: () => import('@/routes/reports').then((m) => ({ Component: m.ReportsPage })),
+      },
       { path: 'more', element: <MorePage /> },
+      {
+        path: 'more/backup',
+        lazy: () => import('@/routes/backup').then((m) => ({ Component: m.BackupPage })),
+      },
       { path: 'more/categories', element: <CategoriesPage /> },
       { path: 'more/settings', element: <SettingsPage /> },
       { path: 'more/system', element: <SystemStatusPage /> },

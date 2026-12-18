@@ -27,6 +27,7 @@ function useInvalidateLedger() {
     Promise.all([
       qc.invalidateQueries({ queryKey: ['transactions'] }),
       qc.invalidateQueries({ queryKey: ['summary'] }),
+      qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.accounts }),
       // An open month's tally is computed from its transactions.
       qc.invalidateQueries({ queryKey: ['months'] }),
@@ -57,7 +58,11 @@ export function useSetTransactionLabels() {
   return useMutation({
     mutationFn: ({ id, labelIds }: { id: string; labelIds: string[] }) =>
       request<Transaction>('PUT', `/transactions/${id}/labels`, { body: { labelIds } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['transactions'] }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['transactions'] }),
+        qc.invalidateQueries({ queryKey: ['reports'] }),
+      ]),
   });
 }
 

@@ -72,7 +72,7 @@ Re-running is safe: imported rows keep stable ids, so a run updates them in plac
 | `pnpm logs` | Live logs from the deployed Worker |
 | `pnpm wrangler <command>` | Run Wrangler for the Worker, e.g. `pnpm wrangler login`, `pnpm wrangler secret list` |
 
-Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13. Exchange rates and scheduled jobs: DESIGN.md §14.
+Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13. Exchange rates and scheduled jobs: DESIGN.md §14. Reports, CSV and the in-app backup: DESIGN.md §17.
 
 ### Scheduled jobs
 
@@ -96,6 +96,20 @@ scripts/mac/uninstall-backup.sh                     # remove the job (backup fil
 ```
 
 Run the installer from your normal terminal (it records where Node is). The job uses your `wrangler login` session, which can expire. For a sturdier setup, create a Cloudflare API token limited to **Account › D1 › Edit** (dash.cloudflare.com › My Profile › API Tokens) and store it in the Keychain: `security add-generic-password -s money-manager-cloudflare -a "$USER" -w` (paste the token at the prompt). The job uses it automatically.
+
+### Restore from an in-app backup (Phase 6)
+
+More → Backup & export → **Download backup** saves `moneymanager-backup-<date>.sql`: every row of every table (deleted ones included), **without the schema**. It adds to the weekly backup above; it doesn't replace it. To restore it, apply the migrations to an empty database first, then run the file:
+
+```sh
+cd apps/api
+# Check it locally first, in a throwaway folder:
+pnpm exec wrangler d1 migrations apply DB --local --persist-to /tmp/mm-restore
+pnpm exec wrangler d1 execute DB --local --persist-to /tmp/mm-restore --file ~/Downloads/moneymanager-backup-<date>.sql
+pnpm exec wrangler d1 execute DB --local --persist-to /tmp/mm-restore --command "SELECT COUNT(*) FROM transactions"
+```
+
+Restoring into production means a new, empty D1 database (`pnpm wrangler d1 create …`, then pointing `database_id` in `apps/api/wrangler.jsonc` at it), `pnpm db:migrate:remote`, then the same `execute` with `--remote` instead of `--local --persist-to …`. Ask first (AGENTS.md). Within the last 7 days, D1 Time Travel is simpler: DESIGN.md §13.
 
 ### Database schema
 

@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | How the app is built: structure, data model, API, screens, calculations and key decisions |
 | **Read with** | [SPEC.md](SPEC.md) (what and why) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (phases) · [AGENTS.md](AGENTS.md) (rules) |
-| **Last updated** | 2026-12-18 (Phase 4) |
+| **Last updated** | 2026-12-18 (Phase 6) |
 
 Every phase updates this document for the tables, endpoints, screens and jobs it adds or changes.
 
@@ -195,6 +195,10 @@ The actual closing balance of an account for a month: `id`, `month`, `account_id
 
 Month-end rates stored with a month's close (SPEC §6.3, §6.4): `id`, `month`, `currency`, `closing_rate` (> 0), `closing_source` (`fetched` · `latest` · `owner`), `rate_date` (the date the rate is for), `opening_rate?`, `import_batch_id?` (imported months store the owner's rate from the sheet with `closing_source = 'owner'`), timestamps. Unique `(month, currency)`. Rates are **"1 currency = x base" × 10¹⁰**, the convention of `transactions.base_rate`, so `applyRate` uses them directly. `opening_rate` is set only when the previous month has no row for the currency; otherwise the previous month's `closing_rate` is the opening rate.
 
+### report_rates
+
+Month-end rates for viewing reports in another currency (SPEC §6.9, Phase 6): `id`, `month`, `currency`, `rate` (> 0, "1 currency = x base" × 10¹⁰, like `month_rates`), `rate_date` (the quote's date), `source` (`frankfurter` · `peg` · `fixture`, CHECK), `created_at`, `updated_at`. Unique `(month, currency)`. System data: no `deleted_at`, never edited; a month close's own `month_rates` row takes precedence. Rows are written only for ended months, so they never go stale. It isn't the daily history that v0.5 removed: one row per currency per month, for display only.
+
 ### labels
 
 Labels for trips and events (SPEC §6.2, Phase 5): `id`, `name`, `import_batch_id?`, timestamps. Unique on `lower(name)` among rows with `deleted_at IS NULL` (a partial index), so a deleted label's name can be used again.
@@ -217,6 +221,7 @@ Key/value rows: `id`, `key` (unique), `value` (JSON text), timestamps. Keys: `ba
 - `0001_phase3_fx.sql`: `fx_rates`, `job_runs`; `transactions.base_rate`, `transactions.counter_base_amount`, `transactions.amount_is_estimate` (additive only).
 - `0002_phase4_close.sql`: `month_closes`, `account_snapshots`, `month_rates` (additive only).
 - `0003_phase5_import_labels.sql`: `labels`, `transaction_labels`, `import_batches`; `import_batch_id` on `accounts`, `account_snapshots`, `month_closes`, `month_rates`, `transactions`; `accounts.hide_balance`; the new legacy columns and `combined_into` on `month_closes` (additive only).
+- `0004_phase6_report_rates.sql`: `report_rates` (additive only).
 - Seed (`pnpm db:seed:local`, idempotent `INSERT OR IGNORE`): the starter categories and default settings.
 
 Starter categories (SPEC Q10, owner-approved):
@@ -301,7 +306,7 @@ Every `/api` request first passes the login check (§11): `UNAUTHORIZED` (401) w
 | `GET /api/categories` | | All categories, archived included |
 | `POST /api/categories` | `{ name, kind }` or `{ name, parentId }` | 201, category |
 | `PATCH /api/categories/:id` | `{ name?, archived?, sortOrder? }` | Category |
-| `GET /api/transactions` | `month`, `accountId` (either side), `categoryId` (includes sub-categories), `type`, `label`, `q` (merchant/note), `limit` | Transactions, newest first, each with `labels: [{ id, name }]` (sorted by name) |
+| `GET /api/transactions` | `month`, `accountId` (either side), `categoryId` (includes sub-categories), `type`, `label`, `q` (merchant/note), `limit`; Phase 6 drill-down: `from`/`to` (dates, inclusive), `kind` (`spending` = expenses and refunds, `income`), `merchant` (exact, trimmed, case-insensitive) | Transactions, newest first, each with `labels: [{ id, name }]` (sorted by name) |
 | `GET /api/transactions/:id` | | Transaction |
 | `POST /api/transactions` | `TransactionCreate` (optional `labelIds`) | 201, transaction |
 | `PATCH /api/transactions/:id` | `TransactionUpdate` (partial; merged, then re-validated; `labelIds` replaces the labels) | Transaction |
@@ -322,6 +327,8 @@ Every `/api` request first passes the login check (§11): `UNAUTHORIZED` (401) w
 | `PUT /api/months/:month/rates` | `{ rates: [{ currency, closingRate?, openingRate? }] }` | The owner's rates (scaled, "1 currency = x base"); an opening rate is refused when the previous month has its own; returns `MonthDetail` |
 | `POST /api/months/:month/adjustments` | `{ accountId }` | 201, the "Unaccounted" transaction for the account's live gap (expense if money is missing, income if there's more), dated the month's last day, at the month-end rate, `isAdjustment: true`. 400 without an actual balance or a gap |
 | `POST /api/months/:month/lock` | `{ notes? }` | Checks the lock rules (409 with the reasons), stores the figures; returns `MonthDetail`. An imported month only changes status (its sheet figures stay; notes kept unless given) |
+| `GET /api/reports` | `ReportQuerySchema`: `from`/`to` (`YYYY-MM`, from ≤ to, at most 240 months), `accountId`, `categoryId`, `labelId`, `currency` | `ReportResponse` (§17): month figures, period totals, category/merchant/label totals, the account's balance points, `missingRates`. Default period: the first month with data (at most 240 back) to the current month |
+| `GET /api/export/:table` | `after` (id), `limit` (1–1000, default 1000) | `{ table, columns, rows, next }`: one page of an allowlisted table (`EXPORT_TABLES`), ordered by id, soft-deleted rows included; `next` is the last id when the page is full, else null. 404 for any other table |
 | `POST /api/months/:month/unlock` | `{ reason }` | 400 without a reason; appends to the log, clears the stored figures (recomputed at the next lock); an imported month keeps them. Returns `MonthDetail` |
 
 Transaction create/update also take `counterAmount`, `originalAmount`, `originalCurrency`, `amountIsEstimate` and `baseRate` (optional, scaled; "1 foreign = x base"); the server sets `currency`, `baseRate` (when not given), `baseAmount` and `counterBaseAmount`.
@@ -330,7 +337,7 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 
 ## 7. Web app
 
-**Data access (R18):** screens never call `fetch`; ESLint enforces it. `src/data/api.ts` is the single fetch wrapper. It sends `X-Requested-With: XMLHttpRequest` (so Access answers 401 rather than redirecting) and `redirect: 'manual'`, and turns failures into `ApiError { status, code, message, field }`: API error bodies keep their code; a 401, an opaque redirect or an HTML body becomes `SESSION_EXPIRED` (and raises the session-expired banner); a failed fetch becomes `OFFLINE` when `navigator.onLine` is false ("You're offline — try again when connected"), else `NETWORK`. Hooks per resource (`useAccounts`, `useTransactions`, `useSummary`, …) use TanStack Query. Any transaction change invalidates `transactions`, `summary` and `accounts`; account and category changes invalidate their own lists and `summary`. 4xx, `SESSION_EXPIRED` and `OFFLINE` aren't retried; mutations use `networkMode: 'always'` so an offline save fails at once with the offline message instead of pausing. Screens show an error state only for `isLoadingError` (no data yet); a failed background refresh keeps the cached data on screen. The cache is persisted to IndexedDB (§12); Phase 13 swaps the layer for a local database without touching screens.
+**Data access (R18):** screens never call `fetch`; ESLint enforces it. `src/data/api.ts` is the single fetch wrapper. It sends `X-Requested-With: XMLHttpRequest` (so Access answers 401 rather than redirecting) and `redirect: 'manual'`, and turns failures into `ApiError { status, code, message, field }`: API error bodies keep their code; a 401, an opaque redirect or an HTML body becomes `SESSION_EXPIRED` (and raises the session-expired banner); a failed fetch becomes `OFFLINE` when `navigator.onLine` is false ("You're offline — try again when connected"), else `NETWORK`. Hooks per resource (`useAccounts`, `useTransactions`, `useSummary`, …) use TanStack Query. Any transaction change invalidates `transactions`, `summary`, `accounts` and `reports`; account and category changes invalidate their own lists and `summary`. 4xx, `SESSION_EXPIRED` and `OFFLINE` aren't retried; mutations use `networkMode: 'always'` so an offline save fails at once with the offline message instead of pausing. Screens show an error state only for `isLoadingError` (no data yet); a failed background refresh keeps the cached data on screen. The cache is persisted to IndexedDB (§12); Phase 13 swaps the layer for a local database without touching screens.
 
 **Device-local preference:** the last-used account (`localStorage`, `mm.lastAccountId`) preselects the account on Add.
 
@@ -339,11 +346,13 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 | Path | Screen |
 |---|---|
 | `/` | Home: "‹Last month› isn't closed yet → Close month" while last month is open; month picker; spending and income **in the base currency** ("Totals in INR"), with a "By currency" toggle showing the per-currency cards when the month has another currency; a notice when foreign transactions saved before Phase 3 have no base amount (open and save each to value it); spending by category in the base currency (bars; tap → filtered transactions); account balances (foreign ones with "≈ ₹…"); last 10 transactions |
-| `/transactions` | Month's transactions grouped by day; filters (account, category, type, label), debounced search; all kept in the URL. A label filter lists every month (a trip can span months). Rows show label chips and an "Imported" marker for `source: import` |
+| `/transactions` | Month's transactions grouped by day; filters (account, category, type, label), debounced search; all kept in the URL. A label filter lists every month (a trip can span months). Rows show label chips and an "Imported" marker for `source: import`. **Range mode** (Phase 6 drill-down): `?from=&to=` (dates) with `kind` and `merchant` replaces the month picker with a range chip (**Back to months** clears them). **Export CSV** next to the count exports the current filters (§17) |
 | `/add` | Add transaction (also `?type=`). Shortcuts: **Pay card bill**, **Lend**, **Get repaid** prefill a transfer (`lib/shortcuts.ts`) |
 | `/transactions/:id` | Edit transaction; delete with confirmation. The **label picker** (`components/label-picker.tsx`: tap to add or remove, type to find or create, 44 px chips) stays usable in a locked month, where each change saves at once through `PUT …/labels` |
 | `/accounts` | Active accounts with balances (foreign ones with "≈ ₹…" at the current rate); closed ones collapsed; add/edit sheet (`?new=1` opens add); close with confirmation; reopen |
-| `/more` | Links to Month close, Categories, Settings and System status |
+| `/more` | Links to Reports, Month close, Categories, Settings, Backup & export and System status |
+| `/reports` | Reports (§17), lazy-loaded. Also a sidebar item on wide screens and a "Trends" link on Home's Spending by category |
+| `/more/backup` | Backup & export (§17), lazy-loaded: **Download backup**, **Export all transactions** (CSV), **Monthly summaries** (CSV) |
 | `/months` | Month close: "Close ‹last month›" when it's open; the months list with lock state and, for locked months, spent and unaccounted |
 | `/months/:month` | Month summary: lock state with **Unlock month** (reason dialog) or **Close month**; each account's actual vs expected and gap; the tally; sheet figures; spending and income by category; notes; unlock log |
 | `/months/:month/close` | The Close Month wizard (`?step=balances|review|lock`; `/months/close` redirects to last month). **Balances**: expected beside an actual input with **Matches**; month-end (and, without a previous close, opening) rates per foreign currency with **Change**. **Review**: each gap with **Add a forgotten transaction** (`/add?accountId=&date=<last day>&returnTo=…`) or **Record gap as Unaccounted** (confirmed); the tally and sheet figures. **Lock**: the blockers, optional notes, **Lock month** |
@@ -426,6 +435,20 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 | The persisted query cache's version is `phase5-v1` | Transactions gained `labels`; older cached rows are discarded instead of misread |
 | `AccountUpdateSchema` no longer defaults `openingBalance` to 0 | Fixes a Phase 1 bug: a partial update without it reset the opening balance (the web form always sent it, so it never showed); Phase 4's lock check depends on it |
 
+**Phase 6**
+
+| Decision | Why |
+|---|---|
+| Reports are grouped SQL (one row per month × key) plus a pure `buildReport` in core | R16 and R19: the Worker never loops over transactions, and every figure is unit-tested |
+| Reports count every account, as Home does | SPEC v0.8. The tally counts Total Cash accounts only, so the two differ only when an `other` account has income or expense rows |
+| The savings rate is a separate chart, not a line on the income/spending chart | Two scales on one chart (a dual axis) misreads; the dataviz rules forbid it |
+| Category colours go to the period's top 8 in category order (`sortOrder`), the rest fold into "Everything else" | A fixed colour per category would need more than 8 distinguishable hues. Within a period a colour stays with its category when a filter changes the series. "Everything else", not "Other", because Other is a real category |
+| A month without a rate in the viewed currency has null figures and is listed in `missingRates` | Showing it unconverted would mix currencies in one total |
+| Report rates: Frankfurter v2 `/v2/rates` (one request for the whole range), v1 `FROM..TO` as fallback, AED from the peg | Docs checked 2026-12-18: v2 has no key or quota; v1 is deprecated but served |
+| The backup is built in the browser from paged `GET /api/export/:table` | R19: no dump work in the Worker; works on the iPhone |
+| Reports and Backup are lazy route chunks | Recharts (~470 kB) stays out of the main bundle |
+| The persisted query cache's version is `phase6-v1` | New `reports` keys |
+
 ## 9. Testing
 
 | Layer | Where | What it covers |
@@ -439,13 +462,17 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 | Unit (Phase 5) | `packages/core/src/import/import.test.ts`, `imported-month.test.ts`, `tally.test.ts`, `categories.test.ts`; `scripts/import/src/import.test.ts` | The import rules on synthetic rows (row → month, combined and placeholder months, accounts from their first non-zero month, `amount*rate` cells, the ±₹1 checks, hand-edited Passive Income, expense types and amounts, category map and keyword rules, trip labels, adjustments, both corrections, stable ids); the imported-month view; the SPEC v0.7 legacy metrics; fixed category ids. The script: the .xlsx reader on the fixtures, the SQL (upserts, sweep, no `BEGIN`, statement size), target checks and read-back comparison, a dry run that prints counts only. `real-files.test.ts` runs the full verification on `data/import/` when it exists (counts only) |
 | API (Phase 5) | `apps/api/test/labels.test.ts`, `imported-months.test.ts` | Labels (create, duplicate, attach, filter, soft delete, `PUT …/labels` in a locked month); imported months (sheet figures, combined month, live breakdown over all accounts including combined months, unlock/lock keeping the figures, the first live month's previous Total Cash) |
 | End-to-end (Phase 5) | `e2e/08-labels.spec.ts`, `e2e/09-history-import.spec.ts` | Labels on the form, rows and filter. 09 imports the synthetic fixtures into the E2E database (`beforeAll`, while `wrangler dev` runs) and checks the Imported badge, a combined month, the imported month's page, unlock and lock, the source marker and label, and the hidden ledger |
+| Unit (Phase 6) | `packages/core/src/reports.test.ts`, `fx.test.ts`, `imported-month.test.ts`; `apps/web/src/lib/report-view.test.ts`, `csv.test.ts` | Month figures for imported, live-locked, open and combined months; the recorded/unexplained split; Income − Spending − unexplained = Savings; no rate when income ≤ 0; combined folding; filters; conversion (`fromBase`, null figures without a rate), period totals; the Frankfurter v1/v2 series parser and month-end picking; an edited imported month moving Unaccounted. Web: period parsing, quarter buckets, top 8 + "Everything else", CSV quoting, the formula guard, BOM and CRLF |
+| API (Phase 6) | `apps/api/test/reports.test.ts` | Imported and live months against the month pages; filters, merchants, labels, an account's balance points; the currency view (one stubbed v2 request, rows stored as `peg` for AED, no refetch, the current month at the latest rate, a failed fetch); validation; the transaction drill-down filters; export paging with soft-deleted rows and the allowlist; a backup round trip into a fresh migrated database (identical rows) |
+| End-to-end (Phase 6) | `e2e/10-reports.spec.ts` | On the synthetic import (2019): totals and chart tables, combined months, a live month equal to its month page, the biggest category → exactly its transactions, bar selection → panel links, a label's total, the account balance line, the AED view at the fixture rates, both CSV downloads parsed, the backup containing every table, a 390×844 pass |
 
-The production login itself (Access + Google) can't run in the suites; it was checked by hand (🧪 1–7). E2E files run in order (01 → 09) and share one database per run, so later files build on earlier data.
+The production login itself (Access + Google) can't run in the suites; it was checked by hand (🧪 1–7). E2E files run in order (01 → 10) and share one database per run, so later files build on earlier data.
 
 ## 10. Dependencies
 
 Runtime: `hono`, `@hono/zod-validator`, `drizzle-orm`, `zod`, `uuid`, `jose` (Access JWT verification), `react`, `react-dom`, `react-router`, `@tanstack/react-query`, `@tanstack/react-query-persist-client` + `@tanstack/query-async-storage-persister` + `idb-keyval` (cache in IndexedDB), `workbox-window` (service worker registration), `radix-ui`, `lucide-react`, `sonner`, `class-variance-authority`, `clsx`, `tailwind-merge`.
 Scripts only (`scripts/import`, Phase 5): `exceljs` (reads .xlsx with formulas and their cached values).
+Web, Phase 6: `recharts` (charts; only in the lazy Reports chunk) and its peer `react-is`.
 Dev: `vite-plugin-pwa` (manifest + Workbox service worker), `wrangler`, `drizzle-kit`, `@cloudflare/vitest-plugin`, `vitest`, `@playwright/test`, `tsx`, `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css`, `typescript`, `eslint` (+ `typescript-eslint`, react-hooks, react-refresh plugins), `prettier`, `@types/*`.
 
 ## 11. Authentication and access (Phase 2)
@@ -480,7 +507,7 @@ Opening the app to more people would need a `users` table, a `user_id` on every 
 
 **Weekly backup (installed at go-live, SPEC v0.4):** `scripts/mac/install-backup.sh ["<folder>"]` writes `~/Library/LaunchAgents/com.moneymanager.backup.plist` and loads it with `launchctl bootstrap`. launchd runs `scripts/mac/backup.sh <folder>` every Sunday at 11:00 (or at the next wake; skipped if the Mac is off), with `PATH` set to the Node found at install time (nvm isn't loaded by launchd). It runs `pnpm db:backup --dir <folder> --keep 12` and logs to `~/Library/Logs/MoneyManager/backup.log`. If a Keychain item `money-manager-cloudflare` exists, its value is used as `CLOUDFLARE_API_TOKEN` (more robust than the `wrangler login` session, which can expire). Default folder: iCloud Drive › MoneyManager Backups. `scripts/mac/uninstall-backup.sh` removes the job, not the files.
 
-**Restore:** D1 Time Travel for the last 7 days (`wrangler d1 time-travel restore`); older, from a dump: `wrangler d1 execute <db> --remote --file <dump>.sql` into an empty database. Inspect a dump locally with `sqlite3 check.db < <dump>.sql`.
+**Restore:** D1 Time Travel for the last 7 days (`wrangler d1 time-travel restore`); older, from a dump: `wrangler d1 execute <db> --remote --file <dump>.sql` into an empty database. The in-app backup (§17) is data only: migrate the empty database first, then execute it. Inspect a dump locally with `sqlite3 check.db < <dump>.sql`.
 
 ## 14. Exchange rates and scheduled jobs (Phase 3)
 
@@ -497,7 +524,7 @@ Opening the app to more people would need a `users` table, a `user_id` on every 
 
 **Testing the cron locally:** `cd apps/api && pnpm exec wrangler dev --test-scheduled`, then `curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=0+1+*+*+*"`. (The older `/__scheduled` path is answered by the static-assets SPA fallback in this Worker.) The run appears in `GET /api/jobs`. API tests call the `scheduled` handler directly (`createScheduledController`).
 
-**Month-end rates** (later phases): Phase 4 stores each foreign currency's rate with the month close, for that month's balances and FX effect; Phase 5 fetches them once per imported month (Frankfurter range request) while importing history.
+**Month-end rates** (later phases): Phase 4 stores each foreign currency's rate with the month close, for that month's balances and FX effect; Phase 5 fetches them once per imported month (Frankfurter range request) while importing history; Phase 6 fetches the months a report needs in one Frankfurter time-series request and keeps them in `report_rates` (§17).
 
 **Changing the base currency** isn't offered in the UI (it's INR, SPEC Q2). If it ever changes, existing `base_rate`/`base_amount` values are in the old base and would need converting once.
 
@@ -523,5 +550,22 @@ Opening the app to more people would need a `users` table, a `user_id` on every 
 
 **Expenses:** one closed `other` account, "Imported expenses", `hide_balance = 1` (no balance shown; not offered on the form). Per month, adjustments flagged `is_adjustment` and dated the month's last day make the category breakdown equal the sheet's spending: Extracted → Gifts & donations, the non-itemised rest → Other (or a refund to Other when negative; Property for an `unitemisedToProperty` correction), and an `addProperty` correction → Property.
 
-**Reading an imported month** (`importedDetail` in `src/lib/months.ts`, `importedMonthView` in core): the stored columns, the month's snapshots (foreign ones at the month's rate), and spending by category computed live over all accounts for the month plus the months combined into it. Lock and unlock only change `status` (and the log), so the sheet's figures never change; the import refuses to re-run while one is unlocked. The first live month takes "previous" Total Cash and Asset Value from the last imported close.
+**Reading an imported month** (`importedDetail` in `src/lib/months.ts`, `importedMonthView` in core): the stored columns, the month's snapshots (foreign ones at the month's rate), and spending by category computed live over all accounts for the month plus the months combined into it. Savings stay the sheet's (income − counted expense − stored Unaccounted spend); the Unaccounted shown is income − live spending − savings, so a later edit to an imported month's transactions moves Unaccounted, not the savings (SPEC v0.10). The months list's headline still shows the stored columns. Lock and unlock only change `status` (and the log), so the sheet's figures never change; the import refuses to re-run while one is unlocked. The first live month takes "previous" Total Cash and Asset Value from the last imported close.
 
+## 17. Reports and exports (Phase 6)
+
+**Report query** (`report` in `src/lib/reports.ts`): one `d1.batch` reads the closes, categories and the first month with data; the period and its *source start* follow (`reportSourceFrom`: if the first month is combined into a later one, reading starts at the earliest month combined into a month in the period). A second batch runs four grouped queries over the confirmed, non-transfer rows in the range, using `base_amount` (a base-currency row without one counts at its own amount; others are counted as unconverted): totals per month (income, spending, net of the Unaccounted category), spending per month × top-level category (sub-category when a category filter is set), per merchant (`lower(trim(merchant))`, top 20, plus the count and amount with no merchant) and per label. Filters (`?5` account, `?6` category with its sub-categories, `?7` label as `EXISTS`) apply to these three, never to the month figures. Raw statements use numbered parameters (D1 allows at most 100).
+
+**Month figures** (`buildReport` in core, SPEC §6.9): `reportMonthOf` folds a combined month's rows into the month it's combined into. Imported months: Income and Savings from the sheet columns, Spending from the transactions, unexplained = Income − Spending − Savings. Live locked months: unexplained = the stored `unaccounted_spend`, Savings = Income − Spending − unexplained. Open months have no savings. Savings rate in basis points, null when Income ≤ 0. The period's savings rate is taken from the base-currency months, so it doesn't depend on the currency viewed.
+
+**Currency view** (`monthRatesFor`): per month, the close's `month_rates` rate, else `report_rates`, else, for the ended months still missing, **one** `fetchRateSeries` request whose month-end quotes (`monthEndQuotes`: the last quote on or before the month's end, at most 7 days before its first day) are stored with `onConflictDoNothing`. The current and later months use the latest cross rate. Each figure is converted with `fromBase` (BigInt, half away from zero); totals are sums of converted months.
+
+**Account balance:** with an account filter, the account's snapshots in the period and today's balance; none for an account with `hide_balance`.
+
+**Screen** (`routes/reports.tsx`): Period (last 12 months, this year, all time, custom months), currency, account, category and label, all in the URL. Totals; Income and spending (bars); Savings rate (line); Spending by category (stacked bars); Category breakdown; Total Cash and CashAsset Eq (lines); Unaccounted (recorded and unexplained bars); Balance (with an account filter); Top merchants; Spending by label; a note on combined months; **Monthly summaries (CSV)**. Month-figure charts hide while a filter is set. Bars group by quarter past 24 months. Every chart (`components/charts.tsx`) has a **Table** toggle with the exact figures. Tapping a bar selects its month or quarter; the panel below links (≥ 44 px) to the transactions behind it (`/transactions?from&to&kind=spending&categoryId|label|merchant`) or the month page. Colours: `--chart-1…8`, `--chart-other`, `--chart-income`, `--chart-spending`, `--chart-grid`, `--chart-axis` in `index.css`, with separate light and dark values checked with the dataviz palette validator (all pass; four light slots carry a contrast warning, relieved by the Table view).
+
+**CSV** (`lib/csv.ts`): UTF-8 with BOM, CRLF, RFC 4180 quoting; amounts as plain decimals at the currency's precision; dates `YYYY-MM-DD`; text cells starting with `= + - @` get a leading `'`. Transactions: `TRANSACTION_COLUMNS` (Date … Id, labels joined with `;`), fetched month by month, four requests at a time (`fetchTransactionsForExport`). Monthly summaries: `MONTH_COLUMNS`, in the currency being viewed. Files: `moneymanager-transactions-<from>_<to>.csv`, `moneymanager-months-<from>_<to>.csv`.
+
+**Download backup** (`fetchBackupTables` + `backupSql` in core): every table in `EXPORT_TABLES` (foreign-key order: settings, categories, accounts, labels, import_batches, transactions, transaction_labels, account_snapshots, month_closes, month_rates, fx_rates, report_rates), page by page, soft-deleted rows included, into `moneymanager-backup-<date>.sql`: a header, `PRAGMA defer_foreign_keys = TRUE;`, a row-count comment per table and one `INSERT` per row. Data only (no schema, no `job_runs`). Restore: README › Restore from an in-app backup.
+
+**Saving files** (`lib/download.ts`): a Blob link with `download`; in the installed app on iOS, the share sheet (`navigator.share({ files })`), which can save to Files.

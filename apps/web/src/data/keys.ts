@@ -1,4 +1,4 @@
-import type { TransactionQuery } from '@mm/core';
+import type { ReportQuery, TransactionQuery } from '@mm/core';
 
 /** TanStack Query keys. Invalidate by prefix, e.g. ['transactions']. */
 export const keys = {
@@ -13,4 +13,5 @@ export const keys = {
   jobs: ['jobs'] as const,
   months: ['months', 'list'] as const,
   month: (month: string) => ['months', 'one', month] as const,
+  report: (query: ReportQuery) => ['reports', query] as const,
 };

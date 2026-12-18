@@ -1,3 +1,4 @@
+export * from './backup';
 export * from './balance';
 export * from './categories';
 export * from './dates';
@@ -6,6 +7,7 @@ export * from './fx';
 export * from './ids';
 export * from './imported-month';
 export * from './money';
+export * from './reports';
 export * from './schemas';
 export * from './summary';
 export * from './tally';
