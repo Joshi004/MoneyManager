@@ -3,6 +3,7 @@
  * Each function throws a DomainError with a clear, user-facing message.
  */
 import { conflict, validationError } from './errors';
+import type { InstrumentType } from './investments';
 import type { Account, Category, CategoryKind, TxnType } from './schemas';
 
 export type RuleAccount = Pick<
@@ -13,6 +14,21 @@ export type RuleCategory = Pick<
   Category,
   'id' | 'name' | 'kind' | 'parentId' | 'isSystem' | 'archivedAt' | 'deletedAt'
 >;
+export interface RuleInstrument {
+  id: string;
+  name: string;
+  type: InstrumentType;
+  currency: string;
+  archivedAt: string | null;
+  deletedAt: string | null;
+}
+export interface RuleFolio {
+  id: string;
+  instrumentId: string;
+  platform: string;
+  status: 'active' | 'inactive';
+  deletedAt: string | null;
+}
 
 /** The fields of a transaction the rules look at, after merging an update into the existing row. */
 export interface TxnDraft {
@@ -28,12 +44,21 @@ export interface TxnDraft {
   originalAmount?: number | null;
   originalCurrency?: string | null;
   amountIsEstimate?: boolean;
+  /** A dividend's instrument, or (set from the folio) an investment's or redemption's. */
+  instrumentId?: string | null;
+  /** Investments and redemptions (SPEC §6.6, v0.12). */
+  folioId?: string | null;
+  quantity?: number | null;
+  charges?: number | null;
 }
 
 export interface TxnRuleContext {
   account: RuleAccount | undefined;
   counterAccount?: RuleAccount | undefined;
   category?: RuleCategory | undefined;
+  /** The draft's instrument (a dividend's, or the folio's for an investment or redemption). */
+  instrument?: RuleInstrument | undefined;
+  folio?: RuleFolio | undefined;
   /** The transaction before this edit; undefined when creating. */
   previous?: TxnDraft | undefined;
 }
@@ -47,19 +72,36 @@ export function categoryKindsFor(type: TxnType): CategoryKind[] {
     case 'income':
       return ['income', 'both'];
     case 'transfer':
+    case 'investment':
+    case 'redemption':
       return [];
   }
 }
 
 /**
  * Normalise a draft so stored rows are consistent: transfers have no category and no original
- * amount; other types have no counter account. Only an amount with an original can be estimated.
+ * amount; other types have no counter account. Investments and redemptions have no category and
+ * no original amount, and only they keep a folio, quantity and charges; an instrument stays on
+ * them and on income (a dividend). Only an amount with an original can be estimated.
  */
 export function normalizeTxnDraft<T extends TxnDraft>(draft: T): T {
+  const trade = draft.type === 'investment' || draft.type === 'redemption';
+  const noTrade = trade ? {} : { folioId: null, quantity: null, charges: null };
+  const instrument = trade || draft.type === 'income' ? {} : { instrumentId: null };
   const next =
     draft.type === 'transfer'
       ? { ...draft, categoryId: null, originalAmount: null, originalCurrency: null }
-      : { ...draft, counterAccountId: null, counterAmount: null };
+      : trade
+        ? {
+            ...draft,
+            counterAccountId: null,
+            counterAmount: null,
+            categoryId: null,
+            originalAmount: null,
+            originalCurrency: null,
+          }
+        : { ...draft, counterAccountId: null, counterAmount: null };
+  Object.assign(next, noTrade, instrument);
   const hasOriginal = next.originalAmount != null && next.originalCurrency != null;
   return { ...next, amountIsEstimate: hasOriginal ? Boolean(next.amountIsEstimate) : false };
 }
@@ -129,6 +171,11 @@ export function validateTransaction(draft: TxnDraft, ctx: TxnRuleContext): void 
     return;
   }
 
+  if (draft.type === 'investment' || draft.type === 'redemption') {
+    validateTrade(draft, account, ctx);
+    return;
+  }
+
   const hasAmount = draft.originalAmount != null;
   const hasCurrency = draft.originalCurrency != null;
   if (hasAmount !== hasCurrency) {
@@ -160,6 +207,52 @@ export function validateTransaction(draft: TxnDraft, ctx: TxnRuleContext): void 
       `${category.name} is ${category.kind === 'income' ? 'an income' : 'an expense'} category and can't be used for ${draft.type === 'income' ? 'income' : `an ${draft.type}`}`,
       'categoryId',
     );
+  }
+  if (draft.instrumentId) {
+    const instrument = ctx.instrument;
+    if (!instrument || instrument.deletedAt !== null) {
+      throw validationError('Instrument not found', 'instrumentId');
+    }
+  }
+}
+
+/** An investment or redemption: its folio, currency, quantity and charges (SPEC §6.6, v0.12). */
+function validateTrade(draft: TxnDraft, account: RuleAccount, ctx: TxnRuleContext): void {
+  const buy = draft.type === 'investment';
+  if (!draft.folioId) throw validationError('Choose the holding', 'folioId');
+  const { folio, instrument, previous } = ctx;
+  if (!folio || folio.deletedAt !== null || !instrument || instrument.deletedAt !== null) {
+    throw validationError('Holding not found', 'folioId');
+  }
+  const unchanged = previous?.type === draft.type && previous.folioId === folio.id;
+  const label = `${instrument.name} (${folio.platform})`;
+  if (instrument.archivedAt !== null && !unchanged) {
+    throw validationError(`${instrument.name} is archived`, 'folioId');
+  }
+  if (buy && folio.status === 'inactive' && !unchanged) {
+    throw validationError(`${label} is inactive: no new money goes into it`, 'folioId');
+  }
+  if (account.currency !== instrument.currency) {
+    throw validationError(
+      `${instrument.name} is in ${instrument.currency}: ${buy ? 'pay from' : 'receive into'} an account in ${instrument.currency}`,
+      'accountId',
+    );
+  }
+  const charges = draft.charges ?? 0;
+  if (!Number.isSafeInteger(charges) || charges < 0) {
+    throw validationError("Charges can't be negative", 'charges');
+  }
+  if (buy && charges >= draft.amount) {
+    throw validationError('Charges must be less than the amount', 'charges');
+  }
+  const quantity = draft.quantity ?? null;
+  if (quantity !== null && (!Number.isSafeInteger(quantity) || quantity <= 0)) {
+    throw validationError('Enter a quantity above zero', 'quantity');
+  }
+  if (quantity === null && !buy) throw validationError('Enter the quantity sold', 'quantity');
+  // A fund's units arrive days later; a stock buy always has its quantity.
+  if (quantity === null && instrument.type !== 'mf') {
+    throw validationError('Enter the number of shares', 'quantity');
   }
 }
 

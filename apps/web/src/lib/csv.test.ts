@@ -50,6 +50,10 @@ const txn = (over: Partial<Transaction>): Transaction => ({
   baseRate: 225_000_000_000,
   fxRate: null,
   isAdjustment: false,
+  instrumentId: null,
+  folioId: null,
+  quantity: null,
+  charges: null,
   labels: [
     { id: 'l1', name: 'Trip' },
     { id: 'l2', name: 'Work' },
@@ -74,8 +78,36 @@ describe('transactionsCsv', () => {
     const [header, row] = csv.slice(1).split('\r\n');
     expect(header!.split(',')[0]).toBe('Date');
     expect(row).toBe(
-      '2019-04-05,expense,Mashreq,,10.00,AED,,,,,225.00,22.5,Food,Restaurants,"Cafe, X",,Trip; Work,manual,confirmed,no,t1',
+      '2019-04-05,expense,Mashreq,,10.00,AED,,,,,225.00,22.5,Food,Restaurants,"Cafe, X",,Trip; Work,,,,,manual,confirmed,no,t1',
     );
+  });
+
+  it('an investment names its instrument, platform, quantity and charges', () => {
+    const csv = transactionsCsv(
+      [
+        txn({
+          type: 'investment',
+          currency: 'INR',
+          amount: 1_020_00,
+          baseAmount: null,
+          baseRate: null,
+          categoryId: null,
+          merchant: null,
+          labels: [],
+          instrumentId: 'i1',
+          folioId: 'f1',
+          quantity: 12_500,
+          charges: 20_00,
+        }),
+      ],
+      [{ id: 'a1', name: 'Bank', currency: 'INR' }],
+      [],
+      'INR',
+      [{ id: 'i1', name: 'Alpha Mills', folios: [{ id: 'f1', platform: 'Broker' }] }],
+    );
+    const [header, row] = csv.slice(1).split('\r\n');
+    expect(header).toContain(',Labels,Instrument,Platform,Quantity,Charges,Source,');
+    expect(row).toContain(',,Alpha Mills,Broker,12.5,20.00,manual,');
   });
 });
 

@@ -16,7 +16,8 @@ export function countsTowardBalance(t: Pick<BalanceTransaction, 'status' | 'dele
 
 /**
  * The signed effect of one transaction on one account, in that account's minor units:
- * expense −, refund +, income +, transfer − on the source and + on the destination.
+ * expense −, refund +, income +, transfer − on the source and + on the destination, investment −
+ * (money into a holding) and redemption + (money back from one).
  * Returns 0 if the transaction doesn't touch the account.
  */
 export function transactionEffect(t: BalanceTransaction, accountId: string): number {
@@ -25,10 +26,12 @@ export function transactionEffect(t: BalanceTransaction, accountId: string): num
     switch (t.type) {
       case 'expense':
       case 'transfer':
+      case 'investment':
         effect -= t.amount;
         break;
       case 'income':
       case 'refund':
+      case 'redemption':
         effect += t.amount;
         break;
     }

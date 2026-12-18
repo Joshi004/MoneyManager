@@ -14,6 +14,8 @@ export const TXN_TYPE_LABEL: Record<TxnType, string> = {
   income: 'Income',
   transfer: 'Transfer',
   refund: 'Refund',
+  investment: 'Invest',
+  redemption: 'Redeem',
 };
 
 /** Currencies offered first in pickers; any 3-letter code can be typed. */

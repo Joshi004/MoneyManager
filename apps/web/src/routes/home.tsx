@@ -2,6 +2,7 @@ import { addMonths, currentMonth, type CurrencyTotals } from '@mm/core';
 import {
   CalendarCheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   PlusIcon,
   ReceiptIcon,
   WalletIcon,
@@ -20,6 +21,7 @@ import {
   useAccounts,
   useCategories,
   useMonths,
+  usePortfolio,
   useSettings,
   useSummary,
   useTransactions,
@@ -27,6 +29,7 @@ import {
 import { monthLabel } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
+import { pnlClass, signedPercent } from '@/lib/portfolio';
 import { cn } from '@/lib/utils';
 
 export function HomePage() {
@@ -179,6 +182,8 @@ export function HomePage() {
         </Card>
       )}
 
+      <PortfolioCard />
+
       <SectionTitle
         action={
           <Link
@@ -284,5 +289,36 @@ function CategoryBreakdown({ totals, month }: { totals: CurrencyTotals; month: s
         ))}
       </ul>
     </Card>
+  );
+}
+
+/** The portfolio at a glance (SPEC v0.13): shown once there are investments; opens Portfolio. */
+function PortfolioCard() {
+  const portfolio = usePortfolio();
+  const money = useMoney();
+  const p = portfolio.data;
+  if (!p || p.holdings.every((h) => h.archived)) return null;
+  const all = p.totals.all;
+  return (
+    <>
+      <SectionTitle>Investments</SectionTitle>
+      <Link to="/portfolio" className="block" data-testid="home-portfolio">
+        <Card className="flex min-h-16 items-center gap-3 p-4 hover:bg-accent/60">
+          <span className="flex-1">
+            <span className="block text-sm text-muted-foreground">
+              Portfolio · invested {money(all.invested, p.currency)}
+            </span>
+            <span className="block text-xl font-semibold tabular-nums">
+              {money(all.currentValue, p.currency)}
+            </span>
+          </span>
+          <span className={cn('text-right text-sm tabular-nums', pnlClass(all.unrealizedPnl))}>
+            {money(all.unrealizedPnl, p.currency, { signed: true })}
+            <span className="block">{signedPercent(all.growthBp)}</span>
+          </span>
+          <ChevronRightIcon className="size-4 text-muted-foreground" />
+        </Card>
+      </Link>
+    </>
   );
 }

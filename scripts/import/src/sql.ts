@@ -6,9 +6,9 @@
  */
 import type { ImportBatch } from '@mm/core';
 
-type Value = string | number | boolean | null;
+export type Value = string | number | boolean | null;
 
-const lit = (v: Value): string =>
+export const lit = (v: Value): string =>
   v === null
     ? 'NULL'
     : typeof v === 'boolean'
@@ -26,7 +26,11 @@ function fail(message: string): never {
 }
 
 /** INSERT … ON CONFLICT(<target>) DO UPDATE every column except created_at. */
-function upsert(table: string, row: Record<string, Value>, target: readonly string[]): string {
+export function upsert(
+  table: string,
+  row: Record<string, Value>,
+  target: readonly string[],
+): string {
   const cols = Object.keys(row);
   const updates = cols
     .filter((c) => c !== 'created_at' && !target.includes(c))

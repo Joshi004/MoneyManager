@@ -52,6 +52,11 @@ export interface TallyInput {
   openingRates: Readonly<Record<string, number>>;
   /** Legacy figures stored with the previous month's close, if it is locked. */
   previous: { legacyTotalCash: number | null; assetValue: number | null } | null;
+  /**
+   * Realized P&L of the month's sells, in the base currency (SPEC §6.6 "Booked profit"); counted
+   * in realized passive income. 0 when omitted.
+   */
+  bookedProfit?: number;
 }
 
 export interface TallyAccountRow {
@@ -113,7 +118,7 @@ export interface LegacyMetrics {
   deficit: number;
   assetValue: number;
   cashAssetEq: number;
-  /** Interest + Dividend income (plus booked profit from Phase 7). */
+  /** Interest + Dividend income + booked profit on the month's sells (Phase 7). */
   realizedPassiveIncome: number;
   /** Asset Value − previous Asset Value − Invested (0 until Phases 7–8 value holdings). */
   marketGain: number;
@@ -209,7 +214,7 @@ export function computeTally(input: TallyInput): MonthTally {
       if (!touches(t, a.id) || t.date < a.openingDate) continue;
       flows += transactionEffect(t, a.id);
       if (t.accountId === a.id) {
-        const sign = t.type === 'income' || t.type === 'refund' ? 1 : -1;
+        const sign = t.type === 'income' || t.type === 'refund' || t.type === 'redemption' ? 1 : -1;
         flowsBase += sign * sentBase(t);
       }
       if (t.type === 'transfer' && t.counterAccountId === a.id) flowsBase += receivedBase(t);
@@ -263,6 +268,11 @@ export function computeTally(input: TallyInput): MonthTally {
       continue;
     }
     if (!isTc(t.accountId) || !applies(t, t.accountId)) continue;
+    // Money into or out of a holding: invested, not spent or earned (SPEC §6.4, v0.12).
+    if (t.type === 'investment' || t.type === 'redemption') {
+      netInvested += t.type === 'investment' ? sentBase(t) : -sentBase(t);
+      continue;
+    }
     const amount = sentBase(t);
     if (t.type === 'income') income += amount;
     else if (t.type === 'expense') expenses += amount;
@@ -323,7 +333,7 @@ export function computeTally(input: TallyInput): MonthTally {
       deficit: netInvested + countedExpense - totalReduction,
       assetValue,
       cashAssetEq: legacyTotalCash + assetValue,
-      realizedPassiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]),
+      realizedPassiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]) + (input.bookedProfit ?? 0),
       marketGain: assetValue - previousAssetValue - netInvested,
     },
     spendingByCategory: byCategory.spendingByCategory,

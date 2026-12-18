@@ -4,6 +4,7 @@
  * apostrophe so a spreadsheet never runs it as a formula. Amounts are never prefixed.
  */
 import {
+  formatQuantity,
   scaledToDecimal,
   toDecimalString,
   type Account,
@@ -43,6 +44,13 @@ export function toCsv(header: readonly string[], rows: readonly (readonly Cell[]
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
+/** The instrument and folio names the transactions file needs. */
+export interface CsvInstrument {
+  id: string;
+  name: string;
+  folios: readonly { id: string; platform: string }[];
+}
+
 export const TRANSACTION_COLUMNS = [
   'Date',
   'Type',
@@ -61,6 +69,10 @@ export const TRANSACTION_COLUMNS = [
   'Merchant',
   'Note',
   'Labels',
+  'Instrument',
+  'Platform',
+  'Quantity',
+  'Charges',
   'Source',
   'Status',
   'Adjustment',
@@ -72,9 +84,13 @@ export function transactionsCsv(
   accounts: readonly Pick<Account, 'id' | 'name' | 'currency'>[],
   categories: readonly Pick<Category, 'id' | 'name' | 'parentId'>[],
   baseCurrency: string,
+  /** For an investment's or redemption's holding and a dividend's instrument (SPEC v0.13). */
+  instruments: readonly CsvInstrument[] = [],
 ): string {
   const account = new Map(accounts.map((a) => [a.id, a]));
   const category = new Map(categories.map((c) => [c.id, c]));
+  const instrument = new Map(instruments.map((i) => [i.id, i.name]));
+  const platform = new Map(instruments.flatMap((i) => i.folios.map((f) => [f.id, f.platform])));
   const rows = txns.map((t) => {
     const to = t.counterAccountId ? account.get(t.counterAccountId) : undefined;
     const c = t.categoryId ? category.get(t.categoryId) : undefined;
@@ -97,6 +113,10 @@ export function transactionsCsv(
       t.merchant,
       t.note,
       t.labels.map((l) => l.name).join('; ') || null,
+      t.instrumentId ? (instrument.get(t.instrumentId) ?? t.instrumentId) : null,
+      t.folioId ? (platform.get(t.folioId) ?? null) : null,
+      t.quantity === null ? null : num(formatQuantity(t.quantity)),
+      t.charges === null ? null : amount(t.charges, t.currency),
       t.source,
       t.status,
       t.isAdjustment ? 'yes' : 'no',

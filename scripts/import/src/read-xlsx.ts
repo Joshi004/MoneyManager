@@ -45,27 +45,31 @@ const EXPENSE_HEADERS = [
   'Currency',
 ] as const;
 
-const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+export const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The text of a header cell. */
-function headerText(cell: ExcelJS.Cell): string {
+export function headerText(cell: ExcelJS.Cell): string {
   const v = cell.value;
   if (typeof v === 'string') return v;
   if (v && typeof v === 'object' && 'richText' in v) return v.richText.map((r) => r.text).join('');
   return v === null || v === undefined ? '' : String(v);
 }
 
-/** Header text → column number (first occurrence). */
-function headerMap(ws: ExcelJS.Worksheet): Map<string, number> {
+/** Header text → column number (first occurrence), from row `at` (default 1). */
+export function headerMap(ws: ExcelJS.Worksheet, at = 1): Map<string, number> {
   const map = new Map<string, number>();
-  ws.getRow(1).eachCell({ includeEmpty: false }, (cell, col) => {
+  ws.getRow(at).eachCell({ includeEmpty: false }, (cell, col) => {
     const key = norm(headerText(cell));
     if (key && !map.has(key)) map.set(key, col);
   });
   return map;
 }
 
-function findColumn(headers: Map<string, number>, names: readonly string[], where: string): number {
+export function findColumn(
+  headers: Map<string, number>,
+  names: readonly string[],
+  where: string,
+): number {
   for (const n of names) {
     const col = headers.get(norm(n));
     if (col !== undefined) return col;
@@ -74,7 +78,7 @@ function findColumn(headers: Map<string, number>, names: readonly string[], wher
 }
 
 /** A calendar date as the sheet shows it: Excel dates carry no time zone, so read UTC fields. */
-function dateText(d: Date): string {
+export function dateText(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
@@ -94,7 +98,7 @@ function numberText(value: unknown, where: string): string | null {
 }
 
 /** A cell's cached value (as decimal text) and its formula, shared formulas translated. */
-function sheetCell(cell: ExcelJS.Cell, where: string): SheetCell {
+export function sheetCell(cell: ExcelJS.Cell, where: string): SheetCell {
   const v = cell.value;
   if (v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v)) {
     return {
@@ -105,7 +109,7 @@ function sheetCell(cell: ExcelJS.Cell, where: string): SheetCell {
   return { value: numberText(v, where), formula: null };
 }
 
-function textOf(cell: ExcelJS.Cell): string | null {
+export function textOf(cell: ExcelJS.Cell): string | null {
   const t = headerText(cell).trim();
   return t === '' ? null : t;
 }

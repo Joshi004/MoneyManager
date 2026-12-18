@@ -1,0 +1,61 @@
+{
+  "file": "portfolio.xlsx",
+  "priceDate": "2020-12-31",
+  "stockPlatform": "Broker",
+  "stocks": {
+    "NSE:ALPHA": {
+      "name": "Alpha Mills",
+      "sector": "Metals"
+    },
+    "NSE:BETA": {
+      "name": "Beta Group",
+      "sector": "Conglomerate"
+    },
+    "NSE:GAMMA": {
+      "name": "Gamma Foods",
+      "sector": "FMCG",
+      "opening": "first"
+    },
+    "NSE:BETAHOTEL": {
+      "name": "Beta Hotels",
+      "sector": "Hotel"
+    }
+  },
+  "demergers": [
+    {
+      "parent": "NSE:BETA",
+      "child": "NSE:BETAHOTEL",
+      "recordDate": "2020-01-10",
+      "costShareBp": 2000
+    }
+  ],
+  "funds": [
+    {
+      "row": 10,
+      "symbol": "FUND_ONE_X",
+      "amfiCode": "100001",
+      "name": "Fund One",
+      "category": "Flexi Cap",
+      "platform": "Platform A",
+      "status": "active"
+    },
+    {
+      "row": 11,
+      "symbol": "FUND_TWO_Y",
+      "amfiCode": "100002",
+      "name": "Fund Two",
+      "category": "Small Cap",
+      "platform": "Old app",
+      "status": "inactive"
+    },
+    {
+      "row": 12,
+      "symbol": "FUND_TWO_Y",
+      "amfiCode": "100002",
+      "name": "Fund Two",
+      "category": "Small Cap",
+      "platform": "Platform A",
+      "status": "active"
+    }
+  ]
+}

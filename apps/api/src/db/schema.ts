@@ -77,7 +77,9 @@ export const transactions = sqliteTable(
   {
     id: text('id').primaryKey(),
     date: text('date').notNull(),
-    type: text('type', { enum: ['expense', 'income', 'transfer', 'refund'] }).notNull(),
+    type: text('type', {
+      enum: ['expense', 'income', 'transfer', 'refund', 'investment', 'redemption'],
+    }).notNull(),
     status: text('status', { enum: ['pending', 'confirmed', 'ignored'] })
       .notNull()
       .default('confirmed'),
@@ -108,16 +110,29 @@ export const transactions = sqliteTable(
     amountIsEstimate: integer('amount_is_estimate', { mode: 'boolean' }).notNull().default(false),
     isAdjustment: integer('is_adjustment', { mode: 'boolean' }).notNull().default(false),
     importBatchId: text('import_batch_id'),
+    /**
+     * The instrument an `investment` or `redemption` moves money into or out of (required), or
+     * that paid a dividend (`income`, optional). SPEC §6.2, §6.6 (Phase 7).
+     */
+    instrumentId: text('instrument_id').references(() => instruments.id),
     ...timestamps,
   },
   (t) => [
     index('transactions_date_idx').on(t.date),
+    index('transactions_instrument_idx').on(t.instrumentId),
     index('transactions_import_batch_idx').on(t.importBatchId),
     index('transactions_account_idx').on(t.accountId),
     index('transactions_counter_account_idx').on(t.counterAccountId),
     index('transactions_category_idx').on(t.categoryId),
     check('transactions_amount_check', sql`${t.amount} > 0`),
-    check('transactions_type_check', sql`${t.type} IN ('expense','income','transfer','refund')`),
+    check(
+      'transactions_type_check',
+      sql`${t.type} IN ('expense','income','transfer','refund','investment','redemption')`,
+    ),
+    check(
+      'transactions_instrument_check',
+      sql`${t.type} NOT IN ('investment','redemption') OR ${t.instrumentId} IS NOT NULL`,
+    ),
     check('transactions_status_check', sql`${t.status} IN ('pending','confirmed','ignored')`),
     check(
       'transactions_source_check',
@@ -334,7 +349,7 @@ export const importBatches = sqliteTable(
   'import_batches',
   {
     id: text('id').primaryKey(),
-    kind: text('kind', { enum: ['history'] }).notNull(),
+    kind: text('kind', { enum: ['history', 'portfolio'] }).notNull(),
     /** JSON `{ fileName: sha256 }` of the source files. */
     sourceHashesJson: text('source_hashes_json').notNull(),
     startedAt: text('started_at').notNull(),
@@ -345,8 +360,155 @@ export const importBatches = sqliteTable(
     ...timestamps,
   },
   (t) => [
-    check('import_batches_kind_check', sql`${t.kind} IN ('history')`),
+    check('import_batches_kind_check', sql`${t.kind} IN ('history','portfolio')`),
     check('import_batches_status_check', sql`${t.status} IN ('applied','failed')`),
+  ],
+);
+
+/*
+ * Investments (SPEC §6.6, Phase 7). Scales (R13, packages/core investments.ts):
+ * - quantity: integer thousandths of a unit (MF units have 3 decimals; a share is 1000);
+ * - price: integer ten-thousandths of the instrument's currency per unit (AMFI NAVs have 4
+ *   decimals);
+ * - amount and charges: minor units of the instrument's currency, like every other amount.
+ */
+
+/** A stock or mutual-fund scheme. Archived, never deleted (R15). */
+export const instruments = sqliteTable(
+  'instruments',
+  {
+    id: text('id').primaryKey(),
+    type: text('type', { enum: ['equity', 'mf'] }).notNull(),
+    name: text('name').notNull(),
+    /** NSE trading symbol, e.g. `RELIANCE` (equity only). */
+    symbol: text('symbol'),
+    /** AMFI scheme code, e.g. `122639` (mutual funds only). */
+    amfiCode: text('amfi_code'),
+    isin: text('isin'),
+    /** Equity: a sector from the fixed list; MF: the fund category (e.g. Flexi Cap). */
+    sector: text('sector'),
+    currency: text('currency').notNull().default('INR'),
+    archivedAt: text('archived_at'),
+    notes: text('notes'),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('instruments_symbol_idx')
+      .on(t.symbol)
+      .where(sql`${t.type} = 'equity' AND ${t.deletedAt} IS NULL`),
+    uniqueIndex('instruments_amfi_code_idx')
+      .on(t.amfiCode)
+      .where(sql`${t.amfiCode} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+    check('instruments_type_check', sql`${t.type} IN ('equity','mf')`),
+    check(
+      'instruments_identifier_check',
+      sql`(${t.type} = 'equity' AND ${t.symbol} IS NOT NULL) OR (${t.type} = 'mf' AND ${t.amfiCode} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Where an instrument is held: one row per instrument and platform. `inactive` = still held and
+ * counted, but no new money goes in (SPEC §6.6).
+ */
+export const folios = sqliteTable(
+  'folios',
+  {
+    id: text('id').primaryKey(),
+    instrumentId: text('instrument_id')
+      .notNull()
+      .references(() => instruments.id),
+    /** e.g. Zerodha, Groww, Earlier app. */
+    platform: text('platform').notNull(),
+    folioNumber: text('folio_number'),
+    status: text('status', { enum: ['active', 'inactive'] })
+      .notNull()
+      .default('active'),
+    notes: text('notes'),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    // A second folio of one scheme on the same platform gets its own platform label.
+    uniqueIndex('folios_instrument_platform_idx')
+      .on(t.instrumentId, sql`lower(${t.platform})`)
+      .where(sql`${t.deletedAt} IS NULL`),
+    check('folios_status_check', sql`${t.status} IN ('active','inactive')`),
+  ],
+);
+
+/**
+ * One change to a holding. Holdings (quantity, average cost, P&L) are calculated from these,
+ * never stored (SPEC §6.6).
+ * - buy / opening: quantity > 0, amount = cost > 0. An MF buy may leave quantity and price null
+ *   ("units pending") until the owner enters the units.
+ * - sell: quantity > 0 sold, amount = proceeds > 0.
+ * - adjustment (split, bonus, demerger, correction): signed quantity and signed amount (cost)
+ *   changes; at least one non-zero.
+ */
+export const trades = sqliteTable(
+  'trades',
+  {
+    id: text('id').primaryKey(),
+    folioId: text('folio_id')
+      .notNull()
+      .references(() => folios.id),
+    date: text('date').notNull(),
+    kind: text('kind', { enum: ['buy', 'sell', 'opening', 'adjustment'] }).notNull(),
+    adjustmentKind: text('adjustment_kind', {
+      enum: ['split', 'bonus', 'demerger', 'correction'],
+    }),
+    quantity: integer('quantity'),
+    price: integer('price'),
+    amount: integer('amount').notNull(),
+    charges: integer('charges'),
+    /** The `investment` or `redemption` transaction that created it; null for imported trades. */
+    transactionId: text('transaction_id').references(() => transactions.id),
+    notes: text('notes'),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    index('trades_folio_date_idx').on(t.folioId, t.date),
+    index('trades_transaction_idx').on(t.transactionId),
+    check('trades_kind_check', sql`${t.kind} IN ('buy','sell','opening','adjustment')`),
+    check(
+      'trades_adjustment_kind_check',
+      sql`(${t.kind} = 'adjustment') = (${t.adjustmentKind} IS NOT NULL) AND (${t.adjustmentKind} IS NULL OR ${t.adjustmentKind} IN ('split','bonus','demerger','correction'))`,
+    ),
+    check(
+      'trades_quantity_check',
+      sql`CASE ${t.kind}
+        WHEN 'buy' THEN ${t.quantity} IS NULL OR ${t.quantity} > 0
+        WHEN 'adjustment' THEN ${t.quantity} IS NOT NULL AND (${t.quantity} <> 0 OR ${t.amount} <> 0)
+        ELSE ${t.quantity} IS NOT NULL AND ${t.quantity} > 0
+      END`,
+    ),
+    check('trades_amount_check', sql`${t.kind} = 'adjustment' OR ${t.amount} > 0`),
+    check('trades_price_check', sql`${t.price} IS NULL OR ${t.price} > 0`),
+    check('trades_charges_check', sql`${t.charges} IS NULL OR ${t.charges} >= 0`),
+  ],
+);
+
+/** An instrument's price on a date (one row per instrument and date, updated in place). */
+export const prices = sqliteTable(
+  'prices',
+  {
+    id: text('id').primaryKey(),
+    instrumentId: text('instrument_id')
+      .notNull()
+      .references(() => instruments.id),
+    date: text('date').notNull(),
+    price: integer('price').notNull(),
+    source: text('source', { enum: ['manual', 'sheet', 'api'] }).notNull(),
+    importBatchId: text('import_batch_id'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('prices_instrument_date_idx').on(t.instrumentId, t.date),
+    check('prices_price_check', sql`${t.price} > 0`),
+    check('prices_source_check', sql`${t.source} IN ('manual','sheet','api')`),
   ],
 );
 
@@ -370,3 +532,7 @@ export type MonthRateRow = typeof monthRates.$inferSelect;
 export type LabelRow = typeof labels.$inferSelect;
 export type TransactionLabelRow = typeof transactionLabels.$inferSelect;
 export type ImportBatchRow = typeof importBatches.$inferSelect;
+export type InstrumentRow = typeof instruments.$inferSelect;
+export type FolioRow = typeof folios.$inferSelect;
+export type TradeRow = typeof trades.$inferSelect;
+export type PriceRow = typeof prices.$inferSelect;

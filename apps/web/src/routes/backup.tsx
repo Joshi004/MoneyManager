@@ -16,6 +16,7 @@ import {
   rangeToNow,
   useAccounts,
   useCategories,
+  useInstruments,
   useSettings,
 } from '@/data';
 import { CSV_TYPE, SQL_TYPE, saveFile } from '@/lib/download';
@@ -28,6 +29,7 @@ export function BackupPage() {
   const [progress, setProgress] = useState('');
   const accounts = useAccounts();
   const categories = useCategories();
+  const instruments = useInstruments();
   const { data: settings } = useSettings();
 
   async function run(job: Job, work: () => Promise<void>) {
@@ -68,6 +70,7 @@ export function BackupPage() {
         accounts.data ?? [],
         categories.data ?? [],
         settings?.baseCurrency ?? 'INR',
+        instruments.data ?? [],
       );
       await saveFile(`moneymanager-transactions-${range.from}_${range.to}.csv`, csv, CSV_TYPE);
       toast.success(`${txns.length} transactions exported`);

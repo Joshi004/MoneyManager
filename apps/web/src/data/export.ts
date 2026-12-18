@@ -5,7 +5,6 @@
  */
 import {
   EXPORT_TABLES,
-
   lastDayOfMonth,
   monthsBetween,
   type ExportPage,
@@ -91,4 +90,3 @@ export async function fetchBackupTables(
   }
   return tables;
 }
-

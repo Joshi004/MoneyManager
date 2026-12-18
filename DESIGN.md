@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | How the app is built: structure, data model, API, screens, calculations and key decisions |
 | **Read with** | [SPEC.md](SPEC.md) (what and why) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (phases) · [AGENTS.md](AGENTS.md) (rules) |
-| **Last updated** | 2026-12-18 (Phase 6) |
+| **Last updated** | 2026-12-18 (Phase 7, in progress) |
 
 Every phase updates this document for the tables, endpoints, screens and jobs it adds or changes.
 
@@ -50,7 +50,7 @@ apps/web/
   src/components/ui/        shadcn/ui-style primitives (button, inputs, dialog, confirm, …)
   src/routes/               Screens
 e2e/                        Playwright end-to-end tests (run in order against one fresh database)
-scripts/import/             History import command (§16): src/ (cli, run, read-xlsx, sql, checks, d1,
+scripts/import/             History and portfolio imports (§16, §18); portfolio/ holds the portfolio command; src/ (cli, run, read-xlsx, sql, checks, d1,
                             report), fixtures/ (synthetic .xlsx + config, from make-fixtures.ts),
                             import-config.example.json
 scripts/mac/                Weekly backup: launchd job installer/uninstaller and the job script (§13)
@@ -67,7 +67,10 @@ packages/core/src/
   validate.ts               Business rules (transactions, categories, accounts)
   categories.ts             Starter categories with fixed ids
   imported-month.ts         An imported month's view (sheet figures, balances, live breakdown)
-  import/                   History-import rules (§16): config, cash-sheet, expenses, batch, ids, numbers
+  investments.ts            Holdings maths (§4); investment-transactions.ts: trades of buys and sells;
+                            portfolio-edit.ts: prices, splits, corrections, the locked-month check
+  import/                   Import rules: history (§16: config, cash-sheet, expenses, batch, ids, numbers)
+                            and portfolio.ts (§18)
   errors.ts, ids.ts         Error type and codes; UUIDv7
 ```
 
@@ -126,7 +129,7 @@ Index: `categories_parent_idx (parent_id)`.
 |---|---|---|
 | id | text PK | UUIDv7 (client may supply it) |
 | date | text | `YYYY-MM-DD` |
-| type | text | `expense` · `income` · `transfer` · `refund` (CHECK) |
+| type | text | `expense` · `income` · `transfer` · `refund` · `investment` · `redemption` (CHECK; the last two from `0005`, Phase 7.6: money into or out of a holding, with a trade) |
 | status | text | `pending` · `confirmed` · `ignored`; default `confirmed`. Only confirmed rows count |
 | source | text | `manual` · `sms` · `email` · `statement` · `import`; default `manual` |
 | account_id | text FK → accounts | Source account for transfers |
@@ -143,9 +146,11 @@ Index: `categories_parent_idx (parent_id)`.
 | counter_base_amount | integer? | Transfers: `counter_amount` in the base currency (Phase 4's conversion difference = received − sent) |
 | fx_rate | real? | From `0000`; **unused** (always null). `base_rate` replaced it: an exact integer (R13) |
 | is_adjustment | integer (bool) | Month-end adjustments (Phase 4) |
+| import_batch_id | text? | Rows written by the history import (Phase 5) |
+| instrument_id | text? FK → instruments | Required on `investment` and `redemption` (CHECK `transactions_instrument_check`); optional on `income` (a dividend). Phase 7 |
 | created_at, updated_at, deleted_at | text | |
 
-Indexes: `date`, `account_id`, `counter_account_id`, `category_id`.
+Indexes: `date`, `account_id`, `counter_account_id`, `category_id`, `import_batch_id`, `instrument_id`.
 
 ### fx_rates
 
@@ -209,7 +214,38 @@ Which labels a transaction has: `id`, `transaction_id` (FK), `label_id` (FK), `i
 
 ### import_batches
 
-One run of the history import (SPEC §6.5): `id`, `kind` (`history`), `source_hashes_json` (`{ file: sha256 }`), `started_at`, `finished_at`, `counts_json`, `status` (`applied` · `failed`), timestamps.
+One run of an import (SPEC §6.5, §6.6): `id`, `kind` (`history` · `portfolio`, the latter from `0005`), `source_hashes_json` (`{ file: sha256 }`), `started_at`, `finished_at`, `counts_json`, `status` (`applied` · `failed`), timestamps.
+
+### instruments
+
+A stock or mutual-fund scheme (SPEC §6.6, Phase 7): `id`, `type` (`equity` · `mf`), `name`, `symbol` (NSE trading symbol, equity), `amfi_code` (mutual funds), `isin?`, `sector?` (equity: from the fixed list; MF: the fund category), `currency` (default `INR`), `archived_at?`, `notes?`, `import_batch_id?`, timestamps. CHECK: equity has a `symbol`, a fund has an `amfi_code`. Unique `symbol` among equity rows and unique `amfi_code`, both only among rows that aren't deleted (partial indexes). Archived, never deleted (R15).
+
+### folios
+
+Where an instrument is held (SPEC §6.6): `id`, `instrument_id` (FK), `platform` (e.g. Zerodha, Groww, Earlier app), `folio_number?`, `status` (`active` · `inactive`: still held and counted, but no new money goes in), `notes?`, `import_batch_id?`, timestamps. Unique `(instrument_id, lower(platform))` among rows that aren't deleted; a second folio of one scheme on the same platform gets its own platform label.
+
+### trades
+
+One change to a holding (SPEC §6.6). Holdings are calculated from these (§4), never stored.
+
+| Column | Type | Notes |
+|---|---|---|
+| folio_id | text FK → folios | The instrument comes through the folio |
+| date | text | `YYYY-MM-DD` |
+| kind | text | `buy` · `sell` · `opening` · `adjustment` (CHECK) |
+| adjustment_kind | text? | `split` · `bonus` · `demerger` · `correction`; set exactly when `kind = 'adjustment'` |
+| quantity | integer? | Thousandths of a unit (`QUANTITY_SCALE` = 1000). > 0 for buy, sell and opening; null only on a `buy` whose MF units are pending; signed on an adjustment |
+| price | integer? | Ten-thousandths of the currency per unit (`PRICE_SCALE` = 10 000), as recorded; null while units are pending and on adjustments |
+| amount | integer | Minor units. Buy/opening: cost; sell: proceeds (both > 0). Adjustment: the signed change in cost (e.g. a demerger moves cost out of the parent, −, and into the new instrument, +) |
+| charges | integer? | Minor units, ≥ 0; brokerage, STT and stamp duty when known |
+| transaction_id | text? FK → transactions | The `investment`/`redemption` that created it; null for imported trades. Such a trade holds the folio, quantity and charges whatever the transaction's status, and counts only while the transaction is confirmed and not deleted (`countedTrade` in `lib/trades.ts`) |
+| notes, import_batch_id | text? | |
+
+An adjustment must change the quantity or the cost. Indexes: `(folio_id, date)`, `transaction_id`.
+
+### prices
+
+An instrument's price on a date: `id`, `instrument_id` (FK), `date`, `price` (> 0, `PRICE_SCALE`), `source` (`manual` · `sheet` · `api`), `import_batch_id?`, timestamps. Unique `(instrument_id, date)`: a later price for the same day updates the row in place. Phase 8's jobs write `api` rows.
 
 ### settings
 
@@ -222,6 +258,7 @@ Key/value rows: `id`, `key` (unique), `value` (JSON text), timestamps. Keys: `ba
 - `0002_phase4_close.sql`: `month_closes`, `account_snapshots`, `month_rates` (additive only).
 - `0003_phase5_import_labels.sql`: `labels`, `transaction_labels`, `import_batches`; `import_batch_id` on `accounts`, `account_snapshots`, `month_closes`, `month_rates`, `transactions`; `accounts.hide_balance`; the new legacy columns and `combined_into` on `month_closes` (additive only).
 - `0004_phase6_report_rates.sql`: `report_rates` (additive only).
+- `0005_phase7_investments.sql`: `instruments`, `folios`, `trades`, `prices`; `transactions.instrument_id`; `investment`/`redemption` in `transactions_type_check` plus `transactions_instrument_check`; `portfolio` in `import_batches_kind_check`. SQLite can't alter a CHECK, so `transactions` and `import_batches` are **rebuilt** (create `__new_…`, copy, drop, rename, recreate indexes). D1 ignores `PRAGMA foreign_keys=OFF`, which drizzle-kit emits, so the file was edited by hand before it was first applied: the rebuilds run under `PRAGMA defer_foreign_keys = on`, which checks foreign keys at commit, after the rename, and keeps `transaction_labels` → `transactions` valid. The copy doesn't read the new column. Checked on a copy of the local database holding the Phase 5 import: same row counts and amount total, empty `foreign_key_check`, `quick_check` ok. Rebuild any later CHECK change the same way.
 - Seed (`pnpm db:seed:local`, idempotent `INSERT OR IGNORE`): the starter categories and default settings.
 
 Starter categories (SPEC Q10, owner-approved):
@@ -260,9 +297,43 @@ Credit cards are liabilities: their balance is negative when money is owed. A ca
 **Month-end tally** (`tally.ts`, SPEC §6.4): `computeTally(input)` takes the accounts, the confirmed transactions up to the month's end, the previous and current month's snapshots, the opening and closing rate per foreign currency, and the previous close's legacy Total Cash and Asset Value.
 - *Accounts in the month*: opened by its last day, and not closed before its first day (or still with transactions in it). Total Cash accounts: every type except `other` (`isTotalCashType`).
 - Per account: `opening` = previous snapshot, else `accountBalance(asOf = previous month's last day)`; `flows` = Σ `transactionEffect` of the month's rows (from the opening date on); `expected` = opening + flows; `unaccounted` = expected − actual. In base: `openingBase` at the opening rate, `expectedBase`/`actualBase`/`unaccountedBase` at the closing rate, `flowsBase` = Σ signed stored base amounts (`counter_base_amount` on the receiving side), `fxRevaluation` = expectedBase − openingBase − flowsBase (foreign accounts only). A base-currency row without a base amount counts at its own amount; a foreign one counts as 0 and is listed in `unconvertedCount`. A rate is needed only for a non-zero foreign amount; a missing one counts as 0 and is listed in `missingRates`.
-- Totals over Total Cash accounts: income and counted expense (expenses − refunds) from rows on those accounts; `netInvested` = base sent to `other` accounts − base received from them; `conversionDifference` = Σ (counter base − base) of transfers between two Total Cash accounts; `fxEffect` = Σ fxRevaluation + conversionDifference; `impliedOutflow` = opening + income − closing Total Cash (closing uses expected where an actual is missing); `impliedSpend` = impliedOutflow − netInvested + fxEffect; `unaccountedSpend` = impliedSpend − countedExpense. The identity Σ unaccountedBase = unaccountedSpend holds up to one minor unit per foreign account (tested).
+- Totals over Total Cash accounts: income and counted expense (expenses − refunds) from rows on those accounts; `netInvested` = base of `investment`s from those accounts − base of `redemption`s into them (Phase 7.6) + base sent to `other` accounts − base received from them; `conversionDifference` = Σ (counter base − base) of transfers between two Total Cash accounts; `fxEffect` = Σ fxRevaluation + conversionDifference; `impliedOutflow` = opening + income − closing Total Cash (closing uses expected where an actual is missing); `impliedSpend` = impliedOutflow − netInvested + fxEffect; `unaccountedSpend` = impliedSpend − countedExpense. The identity Σ unaccountedBase = unaccountedSpend holds up to one minor unit per foreign account (tested).
 - Legacy (SPEC v0.7): Total Cash = the closing Total Cash, card debt included; previous Total Cash from the previous close, else the opening Total Cash; fixed income = Salary (top level); Total Reduction; Deficit = netInvested + countedExpense − Total Reduction (= fxEffect − unaccountedSpend); Asset Value (previous + netInvested); CashAsset Eq; realized passive income = Interest + Dividend; market gain = Asset Value − previous Asset Value − netInvested (0 until Phases 7–8). `normalizeStoredTally` reads a tally stored before v0.7 (one `passiveIncome`) as the realized part.
 - Also: the category breakdown (base currency, Total Cash accounts), `missingSnapshots` (open at month end without an actual balance), `gapAdjustment(gap)` (expense or income for a gap), `lockBlockers(tally, { ended })` (the reasons a month can't be locked).
+
+**Holdings** (`investments.ts`, SPEC §6.6, Phase 7). Scales: quantity × 1000 (`QUANTITY_SCALE`), price × 10⁴ (`PRICE_SCALE`), amounts in minor units, percentages and shares in basis points. All products and quotients go through BigInt `divRound` (half away from zero).
+- `quantityValue(q, price, currency)` = q × price × 10^digits ÷ 10⁷; `averagePrice(cost, q)` = cost ÷ q as a price (null when q = 0); `shareBp(part, whole)` (null when whole ≤ 0, so there is never a division by zero).
+- `positionFromTrades(trades)` per folio, after `sortTrades`: by date, then opening → adjustment → buy → sell (a split on the ex-date applies before that day's buys), then id.
+  - Buy and opening add quantity and cost. A buy without a quantity (MF units pending) adds to `pendingCost` instead.
+  - Sell (**average-cost method**): removes `cost × sold ÷ held` and adds `proceeds − removed` to `realizedPnl`, so the average of what remains is unchanged up to the paisa rounding.
+  - Adjustment adds its signed quantity and cost: a split or bonus adds units at the same cost; a demerger moves cost.
+  - Charges are summed apart: they are neither cost nor P&L, matching the sheet's invested amount.
+  - When nothing is held, no cost remains.
+  - Bad data doesn't throw. It is clamped at zero and listed in `issues` (`oversold`, `negative_quantity`, `negative_cost`).
+- `combinePositions` adds folios. `valuePosition(position, price)`:
+  - invested = cost + pending;
+  - current value = q × price + pending (null when units are held without a price);
+  - unrealized P&L and `growthBp` = unrealized ÷ invested;
+  - the average excludes pending buys.
+- `demergerAdjustments(parentTrades, recordDate, costShareBp, newQuantity)`: the cost of the units held **before** the record date (T+1: the ex-date is the record date) × the share, returned as two `adjustment`/`demerger` drafts dated the record date, the parent's −x (quantity unchanged) and the new instrument's +x with its units. ITC → ITC Hotels is 1351 bp.
+- Investments and redemptions as transactions (`investment-transactions.ts`, SPEC §6.6 v0.12):
+  - `tradeForTransaction`: an investment is a `buy` whose cost = amount − charges; a redemption is a `sell` whose proceeds = amount + charges. The price is derived (`averagePrice`), null while a fund's units are pending.
+  - `addsOversell(before, after)`: true when a change adds an `oversold` or `negative_quantity` issue to the folio: a sell above the units held on its date, or a buy edited or deleted that a later sell needs. Problems already present don't block an unrelated change.
+  - `quantityHeld(trades, date)`, `realizedBetween(trades, from, to)` (booked profit of the sells in a period), `parseQuantity` / `formatQuantity` (three decimals).
+  - Balances: an investment is −, a redemption + (`transactionEffect`). Summaries and reports leave both out (`isSpendingOrIncome`). The tally adds the month's booked profit (the API's `bookedProfit`, base-currency instruments) to realized passive income.
+- Editing the portfolio (`portfolio-edit.ts`, SPEC §6.6 v0.13, Phase 7.7):
+  - `parsePrice` / `formatPrice`: decimal text ↔ × 10⁴ (four decimals; shown with two to four).
+  - `ratioAdjustment(trades, date, kind, from, to, type)`: a split `from → to` or a bonus `from : to`, applied to the units held **before** the date; fractions dropped (whole shares for a stock, 0.001 for a fund); the cost doesn't change. Refused when nothing was held or the ratio changes nothing.
+  - `manualTradeRow(input, others, instrument)`: the stored row for a trade without a transaction: `opening` (amount = quantity × price), `adjustment`/`split|bonus` (quantity from `ratioAdjustment`, amount 0, note "Split 1 → 5 · …" read back by `parseRatioNote`) or `adjustment`/`correction` (signed quantity and cost, a reason required).
+  - `bookedProfitAffected(before, after, lockedMonths)`: the first locked month whose realized P&L (`realizedBetween`) differs between a folio's trades before and after a change, or null.
+  - `validateInstrument`: an equity needs a symbol and a sector from `EQUITY_SECTORS`; a fund an AMFI code and a category.
+  - Response types `PortfolioView`, `InstrumentDetail`, `TradeView`, `PriceView`.
+- `buildPortfolio(instruments, currency)`:
+  - each holding per folio and combined; `active` when any folio is;
+  - totals for `equity`, `mf` and `all`: invested, the known current value, unrealized and realized P&L, growth, charges, and `complete = false` when a held instrument has no price (listed in `missingPrices`);
+  - shares of the asset type and of the whole portfolio, by current value and by invested amount;
+  - `byType` and `bySector` (equity sector or MF category; `Unclassified` when none), largest first, dropping empty slices.
+  - A holding sold to zero stays listed with a zero share. Instruments in another currency are left out (`otherCurrency`); Phase 7 holds INR only.
 
 **Money** (`money.ts`): `minorUnits()` reads the currency's decimals from `Intl` (INR/AED/USD 2, JPY 0, KWD 3). `parseAmount()` turns typed text into minor units with string and integer arithmetic only (no floats). `formatMoney()` formats with international (`123,456`) or Indian (`1,23,456`) grouping, showing decimals only when needed.
 
@@ -279,6 +350,14 @@ Transactions:
 - An **archived** category can't be chosen for new transactions; existing ones keep it.
 - Non-transfers have `counter_account_id = NULL` and `counter_amount = NULL`. Transfers have no original amount.
 - A spend in another currency needs both `originalAmount` and `originalCurrency`, and the currency must differ from the account's. `amountIsEstimate` is only kept when there is an original amount.
+- Portfolio (SPEC §6.6 v0.13, Phase 7.7):
+  - An instrument's NSE symbol (equity) or AMFI code is unique among live instruments (409). Type and currency don't change after creation. A folio's platform is unique per instrument, case ignored (409). No folio or trade is added to an archived instrument.
+  - Archive only when nothing is held: no units, no pending buys, no pending transactions.
+  - Trades without a transaction are `opening`, `split`, `bonus` or `correction`. A trade with a `transaction_id` changes only through its transaction; an imported one (`import_batch_id`) not at all (409, "change the sheet and re-import, or add a correction"). A trade stays in its folio.
+  - Every trade change (these, entering units, and an investment's or redemption's trade) is checked twice: `addsOversell` (400) and the booked profit of months locked after a close in the app (`kind = 'full'`; 409 "‹Month› is locked, and this change would alter its booked profit"). Imported months (`snapshot_only`) aren't checked: they keep the sheet's figures.
+  - Entering a pending fund buy's units (`PUT …/units`) skips the transaction's month-lock check: the units don't change the buy's month.
+- Investment and redemption (SPEC §6.6, v0.12): a `folioId` is required, and the instrument comes from it (`instrument_id` is set by the API). No category, merchant or original amount (cleared). The account must be in the instrument's currency. No new investment into an inactive folio or an archived instrument (an existing one on it stays editable); a redemption from an inactive folio is allowed. Charges ≥ 0, and below an investment's amount. A redemption needs its quantity, and so does a stock buy; a fund buy may leave it null (units pending). The API then refuses a change that sells units that aren't held (`addsOversell`): "That's more than the N units held in X (P) on D", or "A later sell from X (P) needs these units". Delete runs the same check.
+- Income may name an `instrumentId` (a dividend), which must exist; other types have none. Folio, quantity and charges are kept only on investments and redemptions.
 - When the transaction has a foreign side, it needs a rate (§14): one given (`baseRate`), the transaction's own (edits), or a current rate at most 7 days old. Otherwise: `VALIDATION_ERROR` on field `baseRate`, "No recent exchange rate: enter how much 1 AED is in INR".
 
 Accounts: no delete (close/reopen only). Currency can't change once there are transactions. The opening date can't move past the earliest transaction.
@@ -307,11 +386,21 @@ Every `/api` request first passes the login check (§11): `UNAUTHORIZED` (401) w
 | `POST /api/categories` | `{ name, kind }` or `{ name, parentId }` | 201, category |
 | `PATCH /api/categories/:id` | `{ name?, archived?, sortOrder? }` | Category |
 | `GET /api/transactions` | `month`, `accountId` (either side), `categoryId` (includes sub-categories), `type`, `label`, `q` (merchant/note), `limit`; Phase 6 drill-down: `from`/`to` (dates, inclusive), `kind` (`spending` = expenses and refunds, `income`), `merchant` (exact, trimmed, case-insensitive) | Transactions, newest first, each with `labels: [{ id, name }]` (sorted by name) |
-| `GET /api/transactions/:id` | | Transaction |
-| `POST /api/transactions` | `TransactionCreate` (optional `labelIds`) | 201, transaction |
+| `GET /api/transactions/:id` | | Transaction. Every transaction carries `instrumentId`, and `folioId`, `quantity`, `charges` from its live trade (null without one) |
+| `POST /api/transactions` | `TransactionCreate` (optional `labelIds`; `folioId`, `quantity`, `charges` for an investment or redemption, `instrumentId` for a dividend) | 201, transaction. An investment or redemption writes its trade in the same D1 batch; PATCH and DELETE update or soft-delete it the same way |
 | `PATCH /api/transactions/:id` | `TransactionUpdate` (partial; merged, then re-validated; `labelIds` replaces the labels) | Transaction |
 | `PUT /api/transactions/:id/labels` | `{ labelIds }` (at most 20) | Transaction. **No month-lock check**: labels never change totals (SPEC v0.9); 400 for an unknown label |
 | `GET /api/labels` | | Labels (not deleted), by name |
+| `GET /api/instruments` | | `InstrumentWithFolios[]` by name: each live instrument (archived ones included, with `archivedAt`) and its live folios with what each holds now (`quantity`, `cost`, `pendingCost`, `pendingBuys`, from the counted trades); for the transaction form's pickers |
+| `GET /api/instruments/:id` | | `InstrumentDetail` (Phase 7.7): the instrument (`imported` when the import created it), `holding` (combined and per folio, at its latest price), `folioNumbers`, `price` and the last 10 `prices`, every live trade as a `TradeView` (`source` imported / transaction / manual, the transaction's status, `counted`), dividend transactions and their confirmed total |
+| `POST /api/instruments` | `InstrumentCreate` (`type`, `name`, `symbol` or `amfiCode`, `sector`, `notes?`, `platform`, `folioNumber?`) | 201, `InstrumentDetail`; the first folio is created in the same batch. 409 for a symbol or code in use |
+| `PATCH /api/instruments/:id` | `InstrumentUpdate` (name, symbol or code, sector, notes) | `InstrumentDetail` |
+| `POST /api/instruments/:id/archive`, `…/unarchive` | | `InstrumentDetail`; archive 400 while anything is held or pending |
+| `PUT /api/instruments/:id/price` | `{ date, price }` (× 10⁴) | `InstrumentDetail`; upsert on `(instrument_id, date)` with `source = 'manual'` (and `import_batch_id` cleared, so the import's clean-up keeps it) |
+| `POST /api/folios`, `PATCH /api/folios/:id` | `{ instrumentId, platform, folioNumber?, status? }` / partial | 201 / folio |
+| `POST /api/trades`, `PATCH /api/trades/:id`, `DELETE /api/trades/:id` | `ManualTradeSchema`: `{ kind: 'opening', folioId, date, quantity, price }`, `{ kind: 'split' \| 'bonus', folioId, date, ratioFrom, ratioTo }` or `{ kind: 'correction', folioId, date, quantity, amount, notes }` | 201 `{ id }` / `{ id }` / 204 (soft delete). Manual trades only (§5) |
+| `PUT /api/transactions/:id/units` | `{ quantity }` | Transaction. The units of a pending fund buy; allowed in a locked month (§5) |
+| `GET /api/portfolio` | | `PortfolioView`: `buildPortfolio` over every live instrument at its latest price (one query: the row with the latest date per instrument), each holding with `symbol`, `amfiCode`, `archived`, `priceDate`, `priceSource` and `dividends` (confirmed, base currency) |
 | `POST /api/labels` | `{ name }` | 201, label; 409 when a label with that name exists (case-insensitive) |
 | `DELETE /api/labels/:id` | | 204 (soft delete; the label disappears from transactions and filters) |
 | `DELETE /api/transactions/:id` | | 204 (soft delete) |
@@ -337,7 +426,7 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 
 ## 7. Web app
 
-**Data access (R18):** screens never call `fetch`; ESLint enforces it. `src/data/api.ts` is the single fetch wrapper. It sends `X-Requested-With: XMLHttpRequest` (so Access answers 401 rather than redirecting) and `redirect: 'manual'`, and turns failures into `ApiError { status, code, message, field }`: API error bodies keep their code; a 401, an opaque redirect or an HTML body becomes `SESSION_EXPIRED` (and raises the session-expired banner); a failed fetch becomes `OFFLINE` when `navigator.onLine` is false ("You're offline — try again when connected"), else `NETWORK`. Hooks per resource (`useAccounts`, `useTransactions`, `useSummary`, …) use TanStack Query. Any transaction change invalidates `transactions`, `summary`, `accounts` and `reports`; account and category changes invalidate their own lists and `summary`. 4xx, `SESSION_EXPIRED` and `OFFLINE` aren't retried; mutations use `networkMode: 'always'` so an offline save fails at once with the offline message instead of pausing. Screens show an error state only for `isLoadingError` (no data yet); a failed background refresh keeps the cached data on screen. The cache is persisted to IndexedDB (§12); Phase 13 swaps the layer for a local database without touching screens.
+**Data access (R18):** screens never call `fetch`; ESLint enforces it. `src/data/api.ts` is the single fetch wrapper. It sends `X-Requested-With: XMLHttpRequest` (so Access answers 401 rather than redirecting) and `redirect: 'manual'`, and turns failures into `ApiError { status, code, message, field }`: API error bodies keep their code; a 401, an opaque redirect or an HTML body becomes `SESSION_EXPIRED` (and raises the session-expired banner); a failed fetch becomes `OFFLINE` when `navigator.onLine` is false ("You're offline — try again when connected"), else `NETWORK`. Hooks per resource (`useAccounts`, `useTransactions`, `useSummary`, …) use TanStack Query. Any transaction change invalidates `transactions`, `summary`, `accounts` and `reports` (and, from Phase 7, `instruments` and `portfolio`); account and category changes invalidate their own lists and `summary`. Portfolio changes (`data/portfolio.ts`: instruments, folios, trades, prices, units) invalidate `portfolio`, `instruments` (which also holds each instrument's page, `['instruments', 'one', id]`), `months` and `transactions`. 4xx, `SESSION_EXPIRED` and `OFFLINE` aren't retried; mutations use `networkMode: 'always'` so an offline save fails at once with the offline message instead of pausing. Screens show an error state only for `isLoadingError` (no data yet); a failed background refresh keeps the cached data on screen. The cache is persisted to IndexedDB (§12); Phase 13 swaps the layer for a local database without touching screens.
 
 **Device-local preference:** the last-used account (`localStorage`, `mm.lastAccountId`) preselects the account on Add.
 
@@ -345,12 +434,14 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 
 | Path | Screen |
 |---|---|
-| `/` | Home: "‹Last month› isn't closed yet → Close month" while last month is open; month picker; spending and income **in the base currency** ("Totals in INR"), with a "By currency" toggle showing the per-currency cards when the month has another currency; a notice when foreign transactions saved before Phase 3 have no base amount (open and save each to value it); spending by category in the base currency (bars; tap → filtered transactions); account balances (foreign ones with "≈ ₹…"); last 10 transactions |
+| `/` | Home: "‹Last month› isn't closed yet → Close month" while last month is open; month picker; spending and income **in the base currency** ("Totals in INR"), with a "By currency" toggle showing the per-currency cards when the month has another currency; a notice when foreign transactions saved before Phase 3 have no base amount (open and save each to value it); spending by category in the base currency (bars; tap → filtered transactions); account balances (foreign ones with "≈ ₹…"); **Investments** (Phase 7.7, once there are any): the portfolio's current value, invested amount and P&L, opening `/portfolio`; last 10 transactions |
 | `/transactions` | Month's transactions grouped by day; filters (account, category, type, label), debounced search; all kept in the URL. A label filter lists every month (a trip can span months). Rows show label chips and an "Imported" marker for `source: import`. **Range mode** (Phase 6 drill-down): `?from=&to=` (dates) with `kind` and `merchant` replaces the month picker with a range chip (**Back to months** clears them). **Export CSV** next to the count exports the current filters (§17) |
-| `/add` | Add transaction (also `?type=`). Shortcuts: **Pay card bill**, **Lend**, **Get repaid** prefill a transfer (`lib/shortcuts.ts`) |
+| `/add` | Add transaction (also `?type=`). Six types in a 3 × 2 grid (Expense, Income, Transfer, Refund, Invest, Redeem). Invest and Redeem show the **holding** (folios grouped by instrument with "Held now"; inactive folios and archived instruments aren't offered for a buy), shares or units (optional for a fund buy: "units pending") and charges, and no category or merchant. Income in the Dividend category offers **Paid by** (an instrument). Shortcuts: **Pay card bill**, **Lend**, **Get repaid** prefill a transfer (`lib/shortcuts.ts`). Rows show an investment or redemption muted, titled by the instrument, with Buy/Sell · platform · account and the quantity (or "units pending") |
 | `/transactions/:id` | Edit transaction; delete with confirmation. The **label picker** (`components/label-picker.tsx`: tap to add or remove, type to find or create, 44 px chips) stays usable in a locked month, where each change saves at once through `PUT …/labels` |
 | `/accounts` | Active accounts with balances (foreign ones with "≈ ₹…" at the current rate); closed ones collapsed; add/edit sheet (`?new=1` opens add); close with confirmation; reopen |
-| `/more` | Links to Reports, Month close, Categories, Settings, Backup & export and System status |
+| `/portfolio` | Portfolio (Phase 7.7), lazy-loaded; a sidebar item and the first link in More. Totals (current value, invested, P&L and growth, realized, charges) for everything, then stocks and funds; notes for missing prices, trades that don't add up and pending units; **Holdings** (equity, then funds, largest first; sold-out ones in a collapsed **Sold** group; **Show archived**): rows on phones and narrow windows, the sheet's eleven columns from `lg` (the main column widens to `max-w-6xl` on this page); **Allocation**: by asset type and by sector or fund category, as sorted bars in one hue with the share beside each and a Table view. **Add** opens the instrument dialog and then the new instrument's page |
+| `/portfolio/:id` | An instrument: identifier, sector, badges; current value, price (date, source) with **Edit price**; shares or units (+ pending), average price, invested, unrealized and realized P&L, dividends, charges; **Invest**, **Redeem**, **Dividend** (to `/add` with `type`, `folioId` or `categoryId` + `instrumentId`, and `returnTo` this page) and **Add trade** (opening, split or bonus, correction); folios with **Add folio** and edit (platform, folio number, active); trades with their source (a transaction trade opens it; a manual one can be edited or deleted with confirmation; uncounted ones dimmed), and **Enter units** on a pending fund buy; dividends; recent prices; **Archive** once nothing is held. Dialogs in `components/portfolio-dialogs.tsx` |
+| `/more` | Links to Portfolio, Reports, Month close, Categories, Settings, Backup & export and System status |
 | `/reports` | Reports (§17), lazy-loaded. Also a sidebar item on wide screens and a "Trends" link on Home's Spending by category |
 | `/more/backup` | Backup & export (§17), lazy-loaded: **Download backup**, **Export all transactions** (CSV), **Monthly summaries** (CSV) |
 | `/months` | Month close: "Close ‹last month›" when it's open; the months list with lock state and, for locked months, spent and unaccounted |
@@ -366,7 +457,7 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 - **Paid in another currency** (a chip under the amount, not for transfers): shows "Paid in" (common currencies except the account's) and "Amount paid". The account amount is then **estimated** from the current rate, `GET /api/fx/rate` (badge "Estimated · 1 USD = 85.5 INR") until the owner types the amount actually charged (badge "Actual"); "Mark as actual" keeps the estimate as the actual amount, "Use estimate" goes back. Saved as `originalAmount`/`originalCurrency`/`amountIsEstimate`.
 - **Cross-currency transfer:** when To is in another currency, a **Received** field appears (the destination's currency), with "Rate obtained: 1 AED = 23 INR".
 - **Rate line** (when the transaction has a foreign side, e.g. an AED account or a transfer to one): "In INR at 1 AED = 23.2811 INR (rate of 2026-12-18)", or "(saved with this transaction)" when editing; **Change rate** opens an input "1 AED in INR" (empty = keep the shown rate). The input opens by itself, and is required, when there is no rate at most 7 days old; its hint shows the last rate and its date. A typed rate is sent as `baseRate`.
-- `?accountId=` and `?date=` prefill a new transaction; `?returnTo=` is where Save goes back to. In a **locked month** the form is read-only (fieldset disabled, no Delete) with a banner and **Unlock month**; a new transaction dated in a locked month shows a hint under the date. Locked state comes from `useLockedMonths()` (the months list).
+- `?accountId=`, `?date=`, `?type=`, `?categoryId=`, `?folioId=` and `?instrumentId=` prefill a new transaction; `?returnTo=` is where Save goes back to. In a **locked month** the form is read-only (fieldset disabled, no Delete) with a banner and **Unlock month**; a new transaction dated in a locked month shows a hint under the date. Locked state comes from `useLockedMonths()` (the months list).
 - Transaction rows show a lock icon in locked months, and the original amount under the account amount ("USD 20.00", "· est." for estimates), or "→ ₹23,000" for a cross-currency transfer. Save is sticky above the tab bar. Amounts are parsed by `parseAmount`, and API field errors appear under the matching field.
 
 **App status (§12):** Home, Transactions and Accounts show "Updated N min ago" (the oldest data among the screen's active queries; "Offline · …" when offline) and a refresh button. Fixed banners: "Session expired — log in again" and "New version available — Reload".
@@ -425,6 +516,11 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 | Decision | Why |
 |---|---|
 | Until Phase 7, Net invested = transfers between Total Cash accounts and `other` accounts | Owner's choice (SPEC v0.6): automatic, and the per-account identity stays exact |
+| From Phase 7.6, Net invested also counts investments from and redemptions into Total Cash accounts; a buy or sell is one transaction whose trade follows it (SPEC v0.12) | One entry matches the bank debit, so the month tallies; the holding keeps cost and charges apart, like the sheet |
+| Phase 7.7 (SPEC v0.13): trades without a transaction are opening, split or bonus, and correction; imported trades are read-only | Buys and sells must move cash, so they stay Invest and Redeem; the sheet is the record of imported trades until go-live, and a correction covers anything else |
+| Phase 7.7: a trade change is refused only when it would change the booked profit of a month locked after a close in the app | Trades reach a month's stored figures only through booked profit; units arrive after a month is often locked and change only later sells' cost. Imported months keep the sheet's figures |
+| Phase 7.7: the portfolio is calculated by the API on each request (`buildPortfolio`), not stored | ~30 instruments and a few hundred trades are well inside the Worker's CPU budget, and figures never go stale |
+| A trade of a pending or ignored transaction is stored but not counted | The folio, quantity and charges live on the trade, so they survive until the transaction is confirmed (Phase 9's inbox) |
 | The tally is one pure function (`computeTally`); the API only loads rows and rates | R16; every figure is unit-tested, including the identity |
 | A locked month stores the whole `MonthTally` as JSON, plus headline columns | The summary page shows exactly what was locked; the list needs no recomputation |
 | Month-end rates: fetched for the month's last day (dated jsDelivr file, mirror, Frankfurter `/v1/<date>`), else the latest rate; stored only for ended months | Closing happens days after month end, when the latest rate has moved; storing a draft month's rate would go stale |
@@ -463,6 +559,9 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 | API (Phase 5) | `apps/api/test/labels.test.ts`, `imported-months.test.ts` | Labels (create, duplicate, attach, filter, soft delete, `PUT …/labels` in a locked month); imported months (sheet figures, combined month, live breakdown over all accounts including combined months, unlock/lock keeping the figures, the first live month's previous Total Cash) |
 | End-to-end (Phase 5) | `e2e/08-labels.spec.ts`, `e2e/09-history-import.spec.ts` | Labels on the form, rows and filter. 09 imports the synthetic fixtures into the E2E database (`beforeAll`, while `wrangler dev` runs) and checks the Imported badge, a combined month, the imported month's page, unlock and lock, the source marker and label, and the hidden ledger |
 | Unit (Phase 6) | `packages/core/src/reports.test.ts`, `fx.test.ts`, `imported-month.test.ts`; `apps/web/src/lib/report-view.test.ts`, `csv.test.ts` | Month figures for imported, live-locked, open and combined months; the recorded/unexplained split; Income − Spending − unexplained = Savings; no rate when income ≤ 0; combined folding; filters; conversion (`fromBase`, null figures without a rate), period totals; the Frankfurter v1/v2 series parser and month-end picking; an edited imported month moving Unaccounted. Web: period parsing, quarter buckets, top 8 + "Everything else", CSV quoting, the formula guard, BOM and CRLF |
+| Unit (Phase 7) | `packages/core/src/investments.test.ts`; `apps/api/test/investments-schema.test.ts`; `scripts/import/src/portfolio/portfolio.test.ts` | Holdings maths (average cost, sells, opening positions, bonus and split adjustments, demerger cost moves, pending MF units, valuation, shares, missing prices); the schema's constraints and the backup table order; the portfolio import (§18) on a synthetic workbook, including a run against a fresh local D1 |
+| Unit, API, E2E (Phase 7.7) | `packages/core/src/portfolio-edit.test.ts`; `apps/api/test/portfolio.test.ts`; `e2e/12-portfolio.spec.ts`; `apps/web/src/lib/csv.test.ts` | Price text, split and bonus quantities (fractions, reverse splits, fund units), manual trade rows, the ratio note, the locked-month booked-profit check, instrument rules. API: portfolio totals, shares and dividends; adding instruments (duplicate symbol or code, sector) and folios; archive only when nothing is held; manual prices; a split edited and deleted; an opening and a correction; imported and transaction trades refused; a correction that a later sell needs refused; a locked month's booked profit protected; units entered in a locked month, refused before a locked sell, allowed before an imported month's. E2E on the imported synthetic portfolio: the holdings table and a holding's page, allocation, adding an instrument and investing from its page, a manual price, a 1 → 2 split, entering pending units, the Home card, the phone layout, the CSV's instrument columns |
+| Unit, API, E2E (Phase 7.6) | `packages/core/src/investment-transactions.test.ts`; `apps/api/test/investments.test.ts`; `e2e/11-investments.spec.ts` | The trade of an investment or redemption (charges, derived price, pending units), the oversell guard, booked profit, quantity text; balances, summaries and the tally's net invested; the validation rules. API: the instruments list, buy and sell with their trades and balances, pending units entered by editing, a pending buy not counted until confirmed, type change and delete dropping the trade, oversell refusals, dividends, a month's net invested and booked profit. E2E on the imported synthetic portfolio: a share buy (holding, bank balance, spending unchanged), a fund buy with pending units filled in later, a refused oversell, a dividend |
 | API (Phase 6) | `apps/api/test/reports.test.ts` | Imported and live months against the month pages; filters, merchants, labels, an account's balance points; the currency view (one stubbed v2 request, rows stored as `peg` for AED, no refetch, the current month at the latest rate, a failed fetch); validation; the transaction drill-down filters; export paging with soft-deleted rows and the allowlist; a backup round trip into a fresh migrated database (identical rows) |
 | End-to-end (Phase 6) | `e2e/10-reports.spec.ts` | On the synthetic import (2019): totals and chart tables, combined months, a live month equal to its month page, the biggest category → exactly its transactions, bar selection → panel links, a label's total, the account balance line, the AED view at the fixture rates, both CSV downloads parsed, the backup containing every table, a 390×844 pass |
 
@@ -564,8 +663,27 @@ Opening the app to more people would need a `users` table, a `user_id` on every 
 
 **Screen** (`routes/reports.tsx`): Period (last 12 months, this year, all time, custom months), currency, account, category and label, all in the URL. Totals; Income and spending (bars); Savings rate (line); Spending by category (stacked bars); Category breakdown; Total Cash and CashAsset Eq (lines); Unaccounted (recorded and unexplained bars); Balance (with an account filter); Top merchants; Spending by label; a note on combined months; **Monthly summaries (CSV)**. Month-figure charts hide while a filter is set. Bars group by quarter past 24 months. Every chart (`components/charts.tsx`) has a **Table** toggle with the exact figures. Tapping a bar selects its month or quarter; the panel below links (≥ 44 px) to the transactions behind it (`/transactions?from&to&kind=spending&categoryId|label|merchant`) or the month page. Colours: `--chart-1…8`, `--chart-other`, `--chart-income`, `--chart-spending`, `--chart-grid`, `--chart-axis` in `index.css`, with separate light and dark values checked with the dataviz palette validator (all pass; four light slots carry a contrast warning, relieved by the Table view).
 
-**CSV** (`lib/csv.ts`): UTF-8 with BOM, CRLF, RFC 4180 quoting; amounts as plain decimals at the currency's precision; dates `YYYY-MM-DD`; text cells starting with `= + - @` get a leading `'`. Transactions: `TRANSACTION_COLUMNS` (Date … Id, labels joined with `;`), fetched month by month, four requests at a time (`fetchTransactionsForExport`). Monthly summaries: `MONTH_COLUMNS`, in the currency being viewed. Files: `moneymanager-transactions-<from>_<to>.csv`, `moneymanager-months-<from>_<to>.csv`.
+**CSV** (`lib/csv.ts`): UTF-8 with BOM, CRLF, RFC 4180 quoting; amounts as plain decimals at the currency's precision; dates `YYYY-MM-DD`; text cells starting with `= + - @` get a leading `'`. Transactions: `TRANSACTION_COLUMNS` (Date … Id, labels joined with `;`; from Phase 7.7 also Instrument, Platform, Quantity and Charges after Labels, from `useInstruments`), fetched month by month, four requests at a time (`fetchTransactionsForExport`). Monthly summaries: `MONTH_COLUMNS`, in the currency being viewed. Files: `moneymanager-transactions-<from>_<to>.csv`, `moneymanager-months-<from>_<to>.csv`.
 
-**Download backup** (`fetchBackupTables` + `backupSql` in core): every table in `EXPORT_TABLES` (foreign-key order: settings, categories, accounts, labels, import_batches, transactions, transaction_labels, account_snapshots, month_closes, month_rates, fx_rates, report_rates), page by page, soft-deleted rows included, into `moneymanager-backup-<date>.sql`: a header, `PRAGMA defer_foreign_keys = TRUE;`, a row-count comment per table and one `INSERT` per row. Data only (no schema, no `job_runs`). Restore: README › Restore from an in-app backup.
+**Download backup** (`fetchBackupTables` + `backupSql` in core): every table in `EXPORT_TABLES` (foreign-key order: settings, categories, accounts, labels, import_batches, instruments, folios, prices, transactions, trades, transaction_labels, account_snapshots, month_closes, month_rates, fx_rates, report_rates; `apps/api/test/investments-schema.test.ts` fails if a table is missing or listed before a table it references), page by page, soft-deleted rows included, into `moneymanager-backup-<date>.sql`: a header, `PRAGMA defer_foreign_keys = TRUE;`, a row-count comment per table and one `INSERT` per row. Data only (no schema, no `job_runs`). Restore: README › Restore from an in-app backup.
 
 **Saving files** (`lib/download.ts`): a Blob link with `download`; in the installed app on iOS, the share sheet (`navigator.share({ files })`), which can save to Files.
+
+## 18. Portfolio import (Phase 7)
+
+**Where the work happens:** a local command (`scripts/import/src/portfolio/`, `pnpm import:portfolio`), like §16. `read.ts` reads the workbook into a `PortfolioSheet`: the Summary equity block from the row-1 headers down to the first empty Symbol, then its total row; the fund block below the "Fund Symbol" header (only the first one: a later record such as an index fund kept outside the totals isn't read) and its total row; and, for each held stock, the Date, Price, Action, Quantity, Amount and Notes columns of the tab its row names (matched case-insensitively, as the sheet's `INDIRECT` does). Lots moved aside into other columns aren't read. A tab whose A1 isn't "Date" (typed over) is read with the column before Price as the dates, with a warning. Numbers stay decimal text until the rules convert them (R13).
+
+**Rules** (`buildPortfolioBatch` in `packages/core/src/import/portfolio.ts`, configured by `PortfolioConfigSchema`):
+- One `equity` instrument and one folio (`stockPlatform`, default "Zerodha") per Summary stock row; name and sector from the config. Every stock row needs a config entry.
+- Lots: Buy → `buy`, Sell → `sell` (quantity positive), amount = quantity × price rounded to paise. `opening: 'first' | 'all'` turns the first or every lot into an `opening` trade (a lot reset after a split). A Buy at price 0 becomes an `adjustment` / `bonus` (more shares, same cost) and is listed as a correction.
+- Demergers: `demergerAdjustments` (§4) on the parent's trades up to the record date; the child gets the moved cost as its `demerger` adjustment, in place of its tab's lots (the sheet's placeholder cost). The report's equity total check subtracts the child's sheet cost from the sheet side.
+- Funds: one `mf` instrument per AMFI code (`symbol` null), one folio per (code, platform) with the configured status, one `opening` trade per row dated `fundOpeningDate` (default `priceDate`), quantity = units × 1000, price = average NAV × 10⁴, amount = invested rounded to paise. A row's symbol must match the config; an unmapped row is an error.
+- Prices: one `sheet` price per instrument at `priceDate`, from the Summary's current price or NAV.
+- Verification: everything is valued with `buildPortfolio` (§4) and compared per Summary row: quantity exactly, invested and current value within ±₹1 per row (summed over a scheme's rows). Totals are compared with the sum of the rows; rows a total's `sum(...)` formula leaves out are listed as a correction, and the app counts every row.
+- Ids: `stableUuidV7` from `portfolio:<natural key>` (instrument symbol or AMFI code; folio key; tab + sheet row for lots; parent/child + record date for demergers; fund row for openings; instrument + date for prices).
+
+**Writing** (`sql.ts`): upserts on `id` (prices on their unique `(instrument_id, date)`, so a sheet price replaces any other price for that day), each setting `import_batch_id` and `deleted_at = NULL`; then soft-deletes rows of earlier portfolio batches that didn't come back, children first (prices, trades, folios, instruments); the `import_batches` row (`kind = 'portfolio'`) last. **Prechecks** (`checks.ts`): refuse when the four tables are missing (migration 0005) or when an instrument added in the app has the same symbol or AMFI code; warn about trades added in the app (kept). **Read-back:** row counts per table and per-folio trade count, quantity and amount.
+
+**Outputs:** `data/import/out/portfolio-report.md`, `portfolio-import.sql`, `portfolio-read-back.txt` (only on a mismatch). The terminal prints counts. `--remote`: a typed confirmation, then `pnpm db:backup`, then apply (R6, R7).
+
+**Tests:** `scripts/import/src/portfolio/portfolio.test.ts` on the synthetic `fixtures/portfolio.xlsx` (`fixtures/make-portfolio-fixture.ts`): the reader, the batch and its corrections, stable ids, config errors, the SQL, prechecks, read-back, a dry run (counts only, no database), and a run against a fresh local D1 (migrate, apply, re-apply without duplicates, refuse an incomplete config, soft-delete a dropped holding). `real-files.test.ts` beside it runs the dry run on `data/import/` when the config exists.

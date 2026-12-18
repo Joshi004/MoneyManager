@@ -7,15 +7,25 @@ import { apiDir, targetArgs, type Target } from '../../../apps/api/scripts/wrang
 
 export { apiDir, rootDir, type Target } from '../../../apps/api/scripts/wrangler';
 
+/** A ceiling per wrangler call, so a stuck child fails instead of blocking the caller. */
+const WRANGLER_TIMEOUT_MS = 5 * 60_000;
+
 /** Run a read query; returns its rows. */
 export function d1Query<T = Record<string, unknown>>(target: Target, sql: string): T[] {
   const result = spawnSync(
     'pnpm',
     ['exec', 'wrangler', 'd1', 'execute', 'DB', ...targetArgs(target), '--command', sql, '--json'],
-    { cwd: apiDir, encoding: 'utf8', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' } },
+    {
+      cwd: apiDir,
+      encoding: 'utf8',
+      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+      timeout: WRANGLER_TIMEOUT_MS,
+    },
   );
   if (result.status !== 0) {
-    throw new Error(`wrangler d1 execute failed:\n${result.stderr || result.stdout}`);
+    throw new Error(
+      `wrangler d1 execute failed:\n${result.error?.message ?? ''}${result.stderr || result.stdout}`,
+    );
   }
   // `--json` prints an array with one `{ results, success, meta }` per statement.
   const start = result.stdout.indexOf('[');
@@ -43,10 +53,17 @@ export function d1ApplyFile(target: Target, file: string): string {
       '--yes',
       '--json',
     ],
-    { cwd: apiDir, encoding: 'utf8', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' } },
+    {
+      cwd: apiDir,
+      encoding: 'utf8',
+      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+      timeout: WRANGLER_TIMEOUT_MS,
+    },
   );
   if (result.status !== 0) {
-    throw new Error(`wrangler d1 execute --file failed:\n${result.stderr || result.stdout}`);
+    throw new Error(
+      `wrangler d1 execute --file failed:\n${result.error?.message ?? ''}${result.stderr || result.stdout}`,
+    );
   }
   // The output's shape isn't documented (and differs for --remote): a count when it's readable.
   try {

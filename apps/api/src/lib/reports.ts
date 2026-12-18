@@ -33,7 +33,8 @@ import { currentCross, currentRates } from './fx';
 import { fetchRateSeries, type FxSourceEnv } from './fx-sources';
 
 /**
- * The transactions a report reads: confirmed, not deleted, not transfers, in the date range,
+ * The transactions a report reads: confirmed, not deleted, spending or income (not transfers,
+ * investments or redemptions), in the date range,
  * with their base amount (a base-currency row saved before Phase 3 counts at its own amount).
  * ?1 base currency, ?2 first date, ?3 last date.
  */
@@ -41,7 +42,8 @@ const TXNS = `t AS (
   SELECT t.id, t.type, t.account_id, t.category_id, t.merchant, substr(t.date, 1, 7) AS month,
     COALESCE(t.base_amount, CASE WHEN t.currency = ?1 THEN t.amount END) AS b
   FROM transactions t
-  WHERE t.status = 'confirmed' AND t.deleted_at IS NULL AND t.type <> 'transfer'
+  WHERE t.status = 'confirmed' AND t.deleted_at IS NULL
+    AND t.type IN ('expense', 'refund', 'income')
     AND t.date >= ?2 AND t.date <= ?3
 )`;
 

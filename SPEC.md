@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.10 (Phase 5 built; Phase 6 planned) |
+| **Status** | Draft v0.13 (Phase 6 built; Phase 7 in progress) |
 | **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -37,7 +37,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 - **G8: Run entirely on free tiers**, with near-zero maintenance.
 
 ### Non-goals (explicitly out of scope)
-- ❌ **Live bank or broker APIs**, Account Aggregator, screen-scraping of bank websites. *One planned exception, decided in Phase 7: an owner-started, read-only holdings sync from Zerodha Kite (free Personal plan), run only when the owner logs in (v0.7).*
+- ❌ **Live bank or broker APIs**, Account Aggregator, screen-scraping of bank websites. *One planned exception: an owner-started, read-only check of stock holdings against Zerodha Kite (free Personal plan), run only when the owner logs in (v0.7; a check, not the record, v0.11).*
 - ❌ Any **paid service** (hosting, database, APIs, price data).
 - ❌ **Multiple users** or sharing (single user for now; nothing should make adding users impossible later).
 - ❌ A native iOS or macOS app (a PWA is enough).
@@ -103,8 +103,8 @@ Every money movement is a transaction of one of these kinds:
 | `income` | Salary, interest, dividend, cashback | No (income) | Increases the account |
 | `transfer` | HDFC → Axis; Mashreq AED → HDFC INR | ❌ No | Moves value between two own accounts |
 | card payment | HDFC bank pays the HDFC credit card bill | ❌ No | A transfer that reduces card debt |
-| `investment` | SIP ₹10k into a mutual fund; buying shares | ❌ No | Moves cash into an investment (links to F6) |
-| `redemption` | Selling shares or MF units into a bank | ❌ No | Moves an investment back into cash |
+| `investment` | SIP ₹10k into a mutual fund; buying shares | ❌ No | Moves cash into a holding and records the buy (§6.6) |
+| `redemption` | Selling shares or MF units into a bank | ❌ No | Moves a holding back into cash and records the sell (§6.6) |
 | lend / repay | A friend borrows ₹25,000 / pays it back | ❌ No | Moves value to or from the `lent` account |
 | `refund` | Amazon return | Reduces spending | Reverses (part of) an expense |
 | adjustment | A month-end gap that can't be explained | ✅ Yes, as "Unaccounted" | Recorded during month-end close (§6.4) |
@@ -168,7 +168,7 @@ Unaccounted spend = Implied spend − Counted expense                      → t
 **Precise definitions** (used by the tally code and its tests)
 - Month M covers transactions whose local calendar date falls from the 1st to the last day of M.
 - *Accounts in M*: every account opened on or before M's last day and not closed before M's first day. The **Total Cash accounts** are those of type bank, wallet, cash, lent and credit_card. Accounts of type `other` are reconciled the same way but sit **outside** Total Cash.
-- *Net invested* (until Phase 7 adds investments) = base amount of transfers from Total Cash accounts into `other` accounts − base amount received by Total Cash accounts from `other` accounts. SIPs are recorded as transfers to an `other` account such as "Investments" (owner's choice, v0.6).
+- *Net invested* = base amount of `investment`s from Total Cash accounts − base amount of `redemption`s into Total Cash accounts (v0.12), plus base amount of transfers from Total Cash accounts into `other` accounts − base amount received by Total Cash accounts from `other` accounts. Until Phase 7, SIPs were recorded as transfers to an `other` account such as "Investments" (v0.6); from Phase 7 a buy is an `investment`, and transfers to `other` accounts remain for assets outside the portfolio.
 - *Income* and *Counted expense* in the tally count only transactions on Total Cash accounts, at their stored base amounts.
 - *Opening balance* of an account for M = its actual closing snapshot for M−1 if one exists; otherwise its opening balance plus the effect of all confirmed transactions before M.
 - *Expected closing* = opening + effect of M's confirmed transactions. *Unaccounted (account)* = expected − actual, in the account's currency, converted at M's month-end rate.
@@ -243,12 +243,62 @@ The sheet itself is described, with the import rules, in §6.5.
 
 ### 6.6 F6: Investments
 
-- **Instruments:** NSE stocks and Indian mutual funds (and later other assets such as FDs or gold). Fields: symbol, name, type (equity / MF / …), sector or fund category, currency, price source. MF scheme codes are mapped from the sheet's custom symbols (e.g. `PARA_PARI_FLEX_17J17OL`) to **AMFI scheme codes**.
-- **Trades / lots:** buy and sell with date, quantity, price and charges, plus split/bonus adjustments. A holding's quantity and **weighted average price** are *calculated* from its trades, never typed by hand. When the exact buy history isn't known, a holding can start from an *opening position* (quantity + average price).
-- **Calculated per holding:** invested amount, current value, net P&L, growth %, share of portfolio (current and invested), realized vs. unrealized P&L, projected dividend.
+Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("holdings snapshots instead of a trade ledger").
+
+- **Instruments:** NSE stocks and Indian mutual funds (later other assets such as FDs or gold).
+  - Fields: name, type (equity / MF / …), NSE symbol (stocks), AMFI scheme code (MF), sector from a fixed list (stocks) or fund category (MF), currency, price source.
+  - A renamed ticker stays one instrument (e.g. Zomato → `ETERNAL`).
+  - MF scheme codes are mapped from the sheet's custom symbols (e.g. `PARA_PARI_FLEX_17J17OL`) to **AMFI scheme codes**. The owner holds **Direct plans, Growth option** only, and always chooses those for new funds.
+- **Trades are the record.**
+  - A holding's quantity, **weighted average price** and invested amount are *calculated* from its trades, never typed by hand.
+  - A trade has a date, quantity, price and optional charges.
+  - The portfolio sheet's per-stock tabs hold this history, and Phase 7 imports it.
+  - From then on the owner keeps it in the app. A buy or sell is an `investment` or `redemption` transaction (§6.2), which creates the trade.
+- **Opening position:** a holding can start from a dated quantity + average price when the earlier history wasn't kept. Two cases:
+  - a stock whose lots the sheet reset after a split, bonus or demerger;
+  - every mutual fund, because the sheet has units and average NAV only.
+- **Corporate actions:**
+  - A split or bonus changes the quantity and keeps the cost.
+  - A demerger moves part of the parent's cost to the new instrument, at the company's announced ratio, for the lots held on the record date. ITC → ITC Hotels is 86.49% / 13.51% (ITC's filing, January 2025); it replaces the sheet's placeholder cost.
+- **Folios:** a holding is kept per instrument *and* folio, the platform account it's held in (e.g. Zerodha, Groww, an earlier app).
+  - One scheme can sit in two folios (Axis Small Cap: the same Direct plan, bought through two different apps); its totals combine them.
+  - A folio, or a whole holding, can be marked **inactive**: no new money goes in, but it stays held, priced and counted. These are the sheet's greyed rows.
+- **Mutual-fund units:**
+  - A new MF buy is recorded from the bank side with its amount.
+  - The units allotted aren't in bank messages, so the owner enters them from the fund platform.
+  - Until then the buy is **units pending** and counts at cost in the holding's current value.
+- **Stock check against Kite** (owner-started, read-only; Phase 8):
+  - Kite Connect's holdings API returns each stock's quantity and average price, not its buy history (checked 2026-12-18).
+  - The check compares those with the holdings calculated from the app's trades and lists every difference. The owner then records the missing trade or an adjustment.
+  - It never replaces the trade history.
+- **Calculated per holding:** invested amount, current value, net P&L, growth %, realized vs. unrealized P&L (average-cost method), and the share of the portfolio (current and invested). Shares are given both within the asset type and of the whole portfolio. The sheet's shares were of equity only, and its mutual funds had none.
 - **Portfolio totals:** by equity and MF, by sector and asset type, combined with cash to give **net worth** (the sheet's "Cash Equivalent").
-- **Dividends** are recorded as `income` (category: passive income) and linked to the instrument.
-- **Later (Phase 14):** XIRR, a CDSL/NSDL/CAMS **CAS statement** import to auto-check holdings, tax-lot (FIFO) view.
+- **Recording a buy or a sell** (v0.12):
+  - An `investment` moves money from an account into one folio of an instrument. Its amount is what left the account. Charges (brokerage, taxes) are entered separately and are part of that amount; the trade's cost is amount − charges. A stock buy needs the quantity. A mutual-fund buy may leave the units pending.
+  - A `redemption` moves money from a folio into an account. Its amount is what arrived; the trade's proceeds are amount + charges. The quantity sold is required and can't exceed the units held in that folio.
+  - Any account in the instrument's currency can be used: a bank account, or a broker's funds account kept as a wallet (moving money into it is then a transfer).
+  - No new money goes into an inactive folio; selling from one is allowed.
+  - The trade follows its transaction: it is created, changed and deleted with it, and it counts only while the transaction is confirmed. Imported trades have no transaction.
+  - Neither type counts as spending or income. In the tally an investment from a Total Cash account adds to Net invested and a redemption into one subtracts from it (§6.4).
+  - Pending units are entered by editing the investment, or from the instrument's page (v0.13).
+- **Portfolio screen** (v0.13, Phase 7.7):
+  - Reached from the sidebar and from More; a Home card shows the portfolio's invested amount, current value and P&L and opens it. The phone's bottom bar is unchanged.
+  - Totals for equity, mutual funds and everything (invested, current value, P&L, growth %, realized P&L); the holdings with the sheet's columns (quantity, average price, invested, price and its date, current value, P&L, growth %, share of the asset type and of the portfolio), equity first, then funds; inactive holdings marked; sold-out holdings in a collapsed group; allocation by asset type and by sector or fund category. A held instrument without a price is listed and left out of the current value.
+  - An instrument's page: its folios and what each holds, its trades, its dividends, realized and unrealized P&L, and the actions Invest, Redeem, Record dividend, Add trade, Edit price, Add folio, Edit and Archive.
+  - **Adding an instrument:** an equity needs an NSE symbol not used by another instrument and a sector from the fixed list; a fund needs an AMFI scheme code not used by another instrument and its fund category. It is created with its first folio (the platform). Folios can be added, renamed, given a folio number, and marked active or inactive.
+  - **Archive:** only when nothing is held (no units and no pending buys). An archived instrument leaves the pickers and the list (a "Show archived" switch shows it) and can be unarchived.
+  - **Trades without a transaction:** an opening position (a dated quantity and average price), a split or bonus (entered as a ratio, e.g. 1 → 5 for a split or 1 : 1 for a bonus, applied to the units held before that date, fractions dropped; the cost stays) and a correction (a signed change of quantity and of cost, with a note). Buys and sells are recorded only as Invest and Redeem. These trades can be edited and deleted; trades from the import are read-only (change the sheet and re-import before go-live, or add a correction), and trades from a transaction change through it.
+  - **Locked months:** a month's figures are stored when it is locked, and trades reach them only through booked profit. A trade change (a trade without a transaction, or entering pending units) is refused when it would change the booked profit of a month locked after a close in the app, i.e. when a counted sell from the same folio, dated on or after the change, falls in such a month. Otherwise it is allowed even in a locked month (like labels, v0.9): entering units doesn't change the buy's month. Imported months keep the sheet's figures and aren't affected.
+  - **Prices:** the owner can enter a price for any date (one per instrument per day; it replaces that day's price). The latest price values the holding. Phase 8 fetches prices automatically.
+  - Instruments and folios from the import can be edited in the app; a re-run of the import before go-live overwrites those edits.
+- **Dividends** are recorded as `income` in the Dividend category and can be linked to the instrument.
+- **Booked profit:** a sell's realized P&L (proceeds − the average cost of the units sold; charges kept separate) counts in the month of the sale as realized passive income (§6.4 legacy table). **Passive income** is reported as realized (dividends, interest, booked profit) and market gain (§6.4).
+- **Not imported:**
+  - positions closed before Phase 7 (CDSL, Infosys, Tata Chemicals, Paytm, the gold bond);
+  - the HDFC BSE Sensex index fund, which stays out of the app entirely;
+  - the sheet's *PassiveTrack*, *Booked Profit_Loss* and *Price Estimation Value* tabs.
+- **Import acceptance:** at the sheet's prices, the app's equity, MF and combined totals (invested, current value, P&L) equal the sheet's, with every MF row counted. The sheet's own MF total leaves out two of its rows; the report lists that as a correction.
+- **Later (Phase 14):** XIRR, a CDSL/NSDL/CAMS **CAS statement** import to check holdings automatically, a tax-lot (FIFO) view.
 
 **Price sources (all free; fetched daily by scheduled jobs):**
 
@@ -259,12 +309,7 @@ The sheet itself is described, with the import rules, in §6.5.
 
 NSE's own website blocks cloud servers, and Google has no public Finance API, so the published sheet is the most reliable free route. Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per run, and the full AMFI file is around 2 MB.
 
-> **Direction set by the owner on 2026-12-18 (v0.7).** Phases 7–8 work out the details and rewrite this section; until then, this note takes precedence over the bullets and table above where they differ.
-> - The owner doesn't keep buy history. **Holdings snapshots** (quantity, average cost, price) are expected to be the source of truth instead of a trade ledger, so splits and bonuses are handled by the broker.
-> - **Stocks:** the holdings are updated only when the owner starts a sync from Zerodha Kite (Kite Connect, free Personal plan) and logs in for it; there is no background sync (§2 non-goals). **Prices:** Yahoo Finance for any stock (Q3).
-> - **Mutual funds** (bought through Groww, which offers no free API for them) are updated by hand. All mutual funds are recorded except the HDFC BSE Sensex index fund, which the owner keeps as a separate record outside the calculations.
-> - **Passive income** is reported as realized (dividends, interest, booked profit) and market gain (§6.4).
-> - The portfolio sheet's *PassiveTrack* tab is not imported: the app's own records give that history.
+The owner prefers Yahoo Finance for stock prices (Q3, v0.7). Phase 8 checks it works from Workers, keeps the published sheet as the fallback and rewrites this table.
 
 ### 6.7 F7: Auto-capture (SMS and email → pending inbox)
 
@@ -366,7 +411,7 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 - D1 **Time Travel**: point-in-time restore (about 7 days on the free plan).
 - A **weekly automatic backup from the Mac**: a `launchd` job runs `wrangler d1 export` and saves the file to a folder the owner picks (suggested: iCloud Drive, which also makes it an off-site copy), keeping the last 12.
 - `pnpm db:backup` exports manually at any time, and always runs before production migrations or imports.
-- **Export to CSV** from the app (Phase 6): transactions (the current period and filters) and monthly summaries (the month figures of §6.9, in the currency being viewed). Files are UTF-8 with a byte-order mark, comma-separated, with CRLF line ends and RFC 4180 quoting, so Numbers and Excel open them directly. Amounts are plain decimals at the currency's precision, with no digit grouping; dates are `YYYY-MM-DD`. A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never runs it as a formula.
+- **Export to CSV** from the app (Phase 6): transactions (the current period and filters) and monthly summaries (the month figures of §6.9, in the currency being viewed). Files are UTF-8 with a byte-order mark, comma-separated, with CRLF line ends and RFC 4180 quoting, so Numbers and Excel open them directly. Amounts are plain decimals at the currency's precision, with no digit grouping; dates are `YYYY-MM-DD`. A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never runs it as a formula. The transactions file also names the instrument, platform, quantity and charges of an investment or redemption, and the instrument of a dividend (v0.13).
 - **Download backup** (v0.8, Phase 6): a button in the app saves a full backup file, on the Mac or the iPhone. The browser reads every table page by page through the API (soft-deleted rows included) and builds a data-only SQL dump; the Worker only serves pages. To restore: apply the migrations to an empty database, then `wrangler d1 execute --file <backup>.sql`. It complements the weekly Mac backup and doesn't replace it.
 - Backups run on the Mac rather than inside the Worker because the Workers free plan allows only about 10 ms of CPU per run, and to avoid storage services that may ask for a payment method.
 
@@ -494,7 +539,8 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), combined with the next month (imported months), totals, legacy metrics (including the sheet's Invested, Extracted and Counted Expense for imported months), notes |
 | `account_snapshot` | Actual balance of an account at month end | month, account, balance, source (manual / statement / import) |
 | `instrument` | Stock or mutual fund | symbol, AMFI code, name, type, sector, price source |
-| `trade` | Buy / sell / adjustment lot | instrument, date, qty, price, charges, linked transaction |
+| `folio` | Where a holding is kept (v0.11) | platform or folio name, active / inactive |
+| `trade` | Buy / sell / opening position / split, bonus or demerger adjustment | instrument, folio, date, qty (pending for an MF buy until entered), price, charges, linked transaction |
 | `price` | Daily instrument price | instrument, date, price, source |
 | `fx_rate` | Current exchange rate, one row per currency (no history) | currency, rate per USD, rate date, source |
 | `report_rate` | Month-end rate kept only for the reports' currency view (v0.8) | month, currency, rate, rate date, source |
@@ -524,7 +570,7 @@ The step-by-step plan, with checklists, owner actions and a verification test fo
 |---|---|---|
 | **A. Use it every day** | 1 Local MVP (accounts, categories, expenses on the Mac) · 2 Go live (Cloudflare, Google login, iPhone app, backups) | Real expenses recorded daily on Mac and iPhone |
 | **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
-| **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices & net worth | Portfolio sheet retired (a small price sheet stays) |
+| **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired (a small price sheet stays) |
 | **D. Automatic capture** | 9 Inbox & SMS parsing · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
 | **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
 
@@ -636,6 +682,9 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **In-app "Download backup"**: the browser builds a data-only SQL dump from paged API reads | Owner's choice (an idea from Phase 2): a backup from the iPhone too. The Worker only serves pages, so it stays within the free plan's CPU limit (R19); the SQL format restores with the existing wrangler tooling |
 | 2026-12-18 | **Reports fold a skipped (combined) month's transactions into the next month** | Owner's choice (v0.10): the month page already does this (Phase 5), and it keeps the next month's spending equal to the sheet's Counted Expense + Extracted Money |
 | 2026-12-18 | **An edited imported month keeps the sheet's Savings; its unexplained Unaccounted absorbs the change in spending** | Owner's choice (v0.10): the balances didn't change, so neither did the savings; an expense added later explains part of the Deficit. The month page uses the same rule |
+| 2026-12-18 | **Investments are a trade ledger, with Kite as a check (supersedes v0.7's holdings snapshots)**: stocks import their buy lots from the sheet's per-stock tabs and the owner records later trades in the app; mutual funds start from opening positions, and the units of new buys are entered by hand; holdings are kept per folio, which can be inactive; Direct plans, Growth option (both Axis Small Cap folios included); the Kite check in Phase 8; ITC Hotels' cost from the 86.49 / 13.51 demerger split; closed positions and the HDFC Sensex index fund not imported | Phase 7.1 found dated buy lots for every held stock, reproducing the sheet exactly. Kite's API gives quantity and average price but no buy history, so it can check the ledger but not replace it. Bank messages don't carry MF units. The owner holds one scheme in two folios and keeps inactive holdings |
+| 2026-12-18 | **Portfolio screen (v0.13):** reached from the sidebar, More and a Home card; trades without a transaction are limited to opening positions, splits or bonuses and corrections; imported trades are read-only; pending units can be entered in a locked month unless a locked month's booked profit would change | Owner's choices (Phase 7.7 planning): the bottom bar keeps its five slots; buys and sells must move cash, so they stay transactions; the only demerger so far came with the import; units arrive after a month is often closed, and they change only later sells' cost, so the guard protects exactly the stored figures |
+| 2026-12-18 | **A buy or sell is one transaction whose trade follows it**; the amount is the cash moved, charges are part of it, and a mutual-fund buy may leave its units pending | One entry per buy, matching the bank debit (so the month's tally balances) while the holding keeps cost and charges apart like the sheet; units arrive days later from the fund platform |
 
 ## 16. Glossary
 
@@ -675,3 +724,6 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-18 | v0.13 | Phase 7.7: the portfolio screen and instrument page (§6.6): navigation, adding instruments and folios, archiving, trades without a transaction (opening, split or bonus, correction), the locked-month rule for trades and pending units, manual prices; §6.10 transactions CSV gains instrument, platform, quantity and charges |
+| 2026-12-18 | v0.12 | Phase 7.6: how a buy, a sell and a dividend are recorded (§6.6): amounts, charges, quantities, pending units, currency and inactive-folio rules, the trade following its transaction; Net invested includes investments and redemptions (§6.4); booked profit in realized passive income; adding instruments and folios moves to 7.7 |
+| 2026-12-18 | v0.11 | Phase 7.1 answers: §6.6 rewritten (trade ledger with opening positions, corporate actions including demergers, folios and inactive holdings, MF units entered by hand, Direct plans with the Growth option, Kite as a read-only check, shares of the whole portfolio, what isn't imported, import acceptance). §2 non-goal exception, §8 (`folio`, trade kinds) and §10 (the Kite check in Phase 8) updated to match. |

@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   ArchiveIcon,
+  BriefcaseIcon,
   CalendarCheckIcon,
   LineChartIcon,
   ChevronRightIcon,
@@ -12,6 +13,12 @@ import { PageHeader } from '@/components/page-header';
 import { Card } from '@/components/ui/misc';
 
 const ITEMS = [
+  {
+    to: '/portfolio',
+    label: 'Portfolio',
+    hint: 'Stocks and mutual funds: holdings, P&L, allocation',
+    icon: BriefcaseIcon,
+  },
   {
     to: '/reports',
     label: 'Reports',

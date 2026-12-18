@@ -37,6 +37,7 @@ import {
 import type { Db } from './db';
 import { currentCross, loadRates } from './fx';
 import { fetchRatesOn, type FxSourceEnv } from './fx-sources';
+import { bookedProfit } from './trades';
 
 /** A month is over once the current month is later (server clock). */
 export const hasEnded = (month: string, now: Date = new Date()) => month < currentMonth(now);
@@ -328,8 +329,18 @@ export async function liveTally(
   month: string,
   base: string,
 ): Promise<{ tally: MonthTally; rates: MonthRate[]; accountName: (id: string) => string }> {
-  const rows = await loadTallyRows(db, month);
-  const input = { month, baseCurrency: base, ...rows, closingRates: {}, openingRates: {} };
+  const [rows, booked] = await Promise.all([
+    loadTallyRows(db, month),
+    bookedProfit(db, month, lastDayOfMonth(month), base),
+  ]);
+  const input = {
+    month,
+    baseCurrency: base,
+    ...rows,
+    bookedProfit: booked,
+    closingRates: {},
+    openingRates: {},
+  };
   // A first pass finds the month's accounts, hence the foreign currencies that need rates.
   const currencies = foreignCurrencies(computeTally(input));
   const resolved = await ensureMonthRates(db, env, month, base, currencies, hasEnded(month));

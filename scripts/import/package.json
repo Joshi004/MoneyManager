@@ -3,9 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "History import (Phase 5): the cash sheet and the expense app export → D1",
+  "description": "History import (Phase 5) and portfolio import (Phase 7) \u2192 D1",
   "scripts": {
     "start": "tsx src/cli.ts",
+    "portfolio": "tsx src/portfolio/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

@@ -52,6 +52,8 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm db:reset:local` | **Delete the local database** and recreate it (migrate + seed) |
 | `pnpm import:history --dry-run` | Read the cash sheet and the expense export, verify them, and write the report and SQL to `data/import/out/` without touching any database |
 | `pnpm import:history` | The same, then apply to the local database and read it back (`--persist-to <dir>` for another local database) |
+| `pnpm import:portfolio --dry-run` | Read the portfolio workbook, check every holding and total against the sheet, and write the report and SQL to `data/import/out/` without touching any database |
+| `pnpm import:portfolio` | The same, then apply to the local database and read it back (same flags as `import:history`) |
 
 ### History import (Phase 5)
 
@@ -60,6 +62,16 @@ The import reads `data/import/import-config.json` (git-ignored, never committed)
 Each run writes, into `data/import/out/` only: `report.md` (every month's checks, corrections, combined months, the category mapping and counts by currency and label), `import.sql`, and `read-back.txt` if the database doesn't match after applying. The terminal shows counts only. Any mismatch stops the run before anything is applied.
 
 Re-running is safe: imported rows keep stable ids, so a run updates them in place, and rows that no longer come out of the files are soft-deleted. It refuses to run while an imported month is unlocked, or when a month it would import has a close of its own. `pnpm import:history --remote` imports into production after a typed confirmation and a backup (`pnpm db:backup`); ask first (AGENTS.md).
+
+### Portfolio import (Phase 7)
+
+The import reads `data/import/portfolio-config.json` (git-ignored): the workbook's file name, the date of the sheet's prices, each Summary stock's name and sector (from the fixed sector list) and whether its first or every lot is an opening position, each fund row's AMFI scheme code, platform (the folio) and active or inactive status, and the demergers with the parent's cost share. `scripts/import/portfolio-config.example.json` shows the shape with synthetic values.
+
+It reads the Summary tab's equity block (to its total row) and its mutual-fund block (from the "Fund Symbol" header), and the buy and sell lots of each held stock from the tab named in its row. Other tabs are listed in the report and not imported. A Buy at price 0 becomes a bonus; a demerger moves the configured share of the parent's cost to the child, in place of the sheet's placeholder cost. Each fund row becomes an opening position in its folio, priced at the sheet's NAV.
+
+Each run writes `portfolio-report.md` (results, corrections to confirm, totals, every holding against its Summary row, instruments and folios, sector allocation), `portfolio-import.sql` and, if the database doesn't match after applying, `portfolio-read-back.txt`, all into `data/import/out/`. The terminal shows counts only. A holding that doesn't match its row (quantity exactly, amounts within ±₹1) or a sheet row the config doesn't describe stops the run before anything is applied. Re-running is safe, as with the history import. `--remote` imports into production after a typed confirmation and a backup; ask first (AGENTS.md).
+
+After the import, the **Portfolio** screen (sidebar, or More on the phone) shows the holdings, totals and allocation; an instrument's page records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). Until go-live, a re-run of the import replaces the imported instruments, folios, trades and sheet prices; anything added in the app stays.
 
 ### Production
 
@@ -122,7 +134,8 @@ apps/api        Hono API on Cloudflare Workers + D1 database; also serves the we
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
 packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries,
                 month-end tally, history-import rules (pure, tested)
-scripts/import  The history import command (`pnpm import:history`): .xlsx reader, SQL, checks, fixtures
+scripts/import  The history and portfolio imports (`pnpm import:history`, `pnpm import:portfolio`):
+                .xlsx readers, SQL, checks, fixtures
 scripts/mac/    Weekly backup job (launchd)
 docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)

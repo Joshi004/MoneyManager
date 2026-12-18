@@ -1,5 +1,5 @@
 import { countsTowardBalance } from './balance';
-import type { Category, CategoryTotal, CurrencyTotals, Transaction } from './schemas';
+import type { Category, CategoryTotal, CurrencyTotals, Transaction, TxnType } from './schemas';
 
 export type SummaryTransaction = Pick<
   Transaction,
@@ -8,10 +8,16 @@ export type SummaryTransaction = Pick<
 
 export type SummaryCategory = Pick<Category, 'id' | 'name' | 'parentId'>;
 
+/** Expenses, refunds and income: the types that are spending or income (SPEC §6.2). */
+export function isSpendingOrIncome(type: TxnType): boolean {
+  return type === 'expense' || type === 'refund' || type === 'income';
+}
+
 /**
  * One month's figures, kept separate per currency (no conversion before Phase 3):
  * income, spending = expenses − refunds, and both broken down by top-level category.
- * Transfers (including card payments and lending) never count as spending or income.
+ * Transfers (including card payments and lending), investments and redemptions never count as
+ * spending or income.
  */
 export function monthSummary(
   transactions: readonly SummaryTransaction[],
@@ -60,7 +66,7 @@ export function monthSummary(
 
   for (const t of transactions) {
     if (!countsTowardBalance(t) || !t.date.startsWith(`${month}-`)) continue;
-    if (t.type === 'transfer') continue;
+    if (!isSpendingOrIncome(t.type)) continue;
     const acc = accFor(t.currency);
     const key = topLevel(t.categoryId)?.id ?? null;
     switch (t.type) {
@@ -115,7 +121,7 @@ export function baseMonthSummary(
   let unconvertedCount = 0;
   const inBase: SummaryTransaction[] = [];
   for (const t of transactions) {
-    if (!countsTowardBalance(t) || !t.date.startsWith(`${month}-`) || t.type === 'transfer') {
+    if (!countsTowardBalance(t) || !t.date.startsWith(`${month}-`) || !isSpendingOrIncome(t.type)) {
       continue;
     }
     const amount = t.baseAmount ?? (t.currency === baseCurrency ? t.amount : null);

@@ -5,7 +5,7 @@
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
 | **Last updated** | 2026-12-18 |
-| **Current phase** | Phase 7 (next). Phase 6 ✅ 2026-12-18, in production (Milestone B) |
+| **Current phase** | Phase 7 (in progress). Phase 6 ✅ 2026-12-18, in production (Milestone B) |
 
 ## How to read this document
 
@@ -36,8 +36,8 @@ It has two readers:
 | 4 | Month-end close and tally | B | M | ✅ | 2026-12-18 |
 | 5 | Import history from the cash sheet and the expense app | B | L | ✅ | 2026-12-18 |
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
-| 7 | Investments: holdings, trades, portfolio import | C | L | ⬜ | |
-| 8 | Automatic prices and net worth | C | M | ⬜ | |
+| 7 | Investments: holdings, trades, portfolio import | C | L | 🟨 | |
+| 8 | Automatic prices, Kite holdings check and net worth | C | M | ⬜ | |
 | 9 | Inbox and SMS parsing | D | M | ⬜ | |
 | 10 | Automatic capture channels (10a–10d) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
@@ -869,7 +869,7 @@ The exact rules (which figures, savings rate, drill-down, currency view, CSV for
 
 ## Phase 7: Investments (holdings, trades, portfolio import)
 
-**Status:** ⬜ · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
+**Status:** 🟨 (7.1–7.7 built; the owner reviews the portfolio import report; 7.8 next) · **Milestone:** C · **Size:** L · **Depends on:** Phase 6
 
 ### In plain words
 Your stocks and mutual funds come into the app from the portfolio sheet. The app keeps every buy and sell, and works out quantity, average price, invested amount, profit or loss, and each holding's share of the portfolio. These are the same columns as your sheet, without its errors (wrong share percentages, #DIV/0! cells). Buying through the app moves money from a bank into the investment without counting as spending, and dividends count as passive income. In this phase, prices come from the sheet or are entered by hand; Phase 8 automates them.
@@ -878,8 +878,7 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 - **Before:** export the portfolio sheet as **.xlsx**, with all tabs (including the per-stock tabs like `Eq_Infoedge`), into `data/import/`.
 - **During:**
   - Confirm the agent's mapping of each mutual fund to its official AMFI scheme code, including the plan (Direct or Regular) and option (Growth or IDCW).
-  - Confirm sector corrections (several stocks are tagged "Insurance").
-  - Explain why Axis Small Cap appears twice (two purchase lots or two folios?).
+  - ✅ 2026-12-18: the findings report's questions were answered (SPEC v0.11): a trade ledger, with Kite as a check; sector corrections approved; Axis Small Cap is two folios (the older one inactive); Direct plans; closed positions, Paytm and the HDFC Sensex fund not imported; ITC Hotels' cost from the demerger split; totals matched with every MF row counted. Every fund is Direct plan, Growth option, both Axis Small Cap folios included; the Kite check moves to Phase 8.
 - **After:** run 🧪.
 
 ### Scope
@@ -888,13 +887,21 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 **Out:** automatic prices and net-worth history (8) · XIRR and CAS import (14).
 
 ### 🤖 Agent checklist
-- [ ] 7.1 Read the .xlsx locally and write a findings report: the summary table's structure, what the per-stock tabs contain (buy history or not), the MF rows, and the totals to match.
-- [ ] 7.2 Propose the MF → AMFI scheme code mapping, from AMFI's scheme list. 🙋 The owner confirms it.
-- [ ] 7.3 Schema: `instruments`, `trades` (buy, sell, split/bonus adjustment, opening position), `prices` (date, price, source manual/sheet/api), and an instrument link on income transactions (dividends).
-- [ ] 7.4 Holdings logic in `packages/core`: quantity, weighted average cost, invested amount, realized P&L (average-cost method), unrealized P&L, growth %, and current and invested share. Tests, including sells, splits/bonus and zero-quantity holdings (no division by zero).
-- [ ] 7.5 `pnpm import:portfolio <file> [--dry-run] [--remote]`: instruments, trades (or an opening position where buy history is missing), the last price from the sheet, and verification against the sheet's totals. Same safety rules as Phase 5.
-- [ ] 7.6 Transactions: `investment` (bank → instrument; creates a buy trade), `redemption` (sell trade → bank), and dividends as income linked to the instrument (category "Passive income"). The tally's "net invested" now uses these.
-- [ ] 7.7 Portfolio screen: a holdings table with the sheet's columns; totals for equity, MF and combined; allocation by asset type and by sector; an instrument page (trades, dividends, P&L); add trade; edit price manually.
+- [x] 7.1 Read the .xlsx locally and write a findings report: the summary table's structure, what the per-stock tabs contain (buy history or not), the MF rows, and the totals to match. *(2026-12-18: report in `data/import/out/portfolio-findings.md` (private). Every held stock's tab has dated buy lots that reproduce Summary's quantity and average exactly; MF rows have units and average NAV only; the sheet's MF totals leave out two rows. 9 owner questions, (a)–(i), including trades vs snapshots, which SPEC §6.6 v0.7 must settle before 7.3.)*
+- [x] 7.2 Propose the MF → AMFI scheme code mapping, from AMFI's scheme list. Every fund is Direct plan, Growth option (owner, 2026-12-18), including both Axis Small Cap folios. Cross-check each code by matching the sheet's cached NAV to AMFI's. 🙋 The owner confirms it. *(2026-12-18: proposed in `data/import/out/portfolio-findings.md` §11; 4 schemes, each NAV within 1% of Direct-Growth and far from Regular and IDCW. Confirmed by the owner on 2026-12-18. Folios: "Groww", plus "Earlier app" for the older, inactive Axis Small Cap folio.)*
+- [x] 7.3 Schema: `instruments`, `folios` (platform or folio name, active flag), `trades` (folio; buy, sell, opening position, split/bonus and demerger adjustments; MF quantity may be pending), `prices` (date, price, source manual/sheet/api), and an instrument link on income transactions (dividends). Add the new tables to `EXPORT_TABLES` in foreign-key order. *(2026-12-18: migration `0005_phase7_investments.sql`, which rebuilds `transactions` and `import_batches` for their new CHECKs under `PRAGMA defer_foreign_keys`; checked on a copy of the local database and applied locally. Drizzle schema, `packages/core/src/investments.ts` (scales and enums), `EXPORT_TABLES`, DESIGN.md §3. The TypeScript transaction-type enum is widened in 7.6. Tests: `apps/api/test/investments-schema.test.ts`, covering the constraints and a backup list checked against the live schema.)*
+- [x] 7.4 Holdings logic in `packages/core`, per folio and combined per instrument: quantity, weighted average cost, invested amount, realized P&L (average-cost method), unrealized P&L, growth %, and current and invested share (within the asset type and of the whole portfolio). A demerger moves cost at a given ratio for lots held on the record date; an MF buy with pending units counts at cost. Tests, including sells, splits/bonus, a demerger, pending units and zero-quantity holdings (no division by zero). *(2026-12-18: `packages/core/src/investments.ts`, 21 tests in `investments.test.ts`, synthetic data. Charges are kept apart from cost and P&L, as in the sheet. Bad data is clamped and reported as `issues` rather than thrown. DESIGN.md §4.)*
+- [x] 7.5 `pnpm import:portfolio <file> [--dry-run] [--remote]`: instruments; the held stocks' buy lots from their `Eq_*` tabs (a lot reset after a split, bonus or demerger becomes an opening position); the ITC → ITC Hotels demerger at 86.49 / 13.51; each MF row as an opening position in its folio, with active or inactive from the configuration; sectors from the approved list; the last price from the sheet. It skips closed positions, Paytm and the HDFC Sensex fund. Verification against the sheet's totals with every MF row counted (the sheet's MF total misses two rows: listed as a correction). Configuration in `data/import/`; same safety rules as Phase 5. *(2026-12-18: `scripts/import/src/portfolio/` (read, sql, checks, report, run, cli) and `buildPortfolioBatch` in `packages/core/src/import/portfolio.ts`; DESIGN.md §18, README. The workbook is named in the config (`file`), as in Phase 5, not as an argument. On the real workbook: every holding matches its Summary row and both totals match, with three corrections listed (a Buy at price 0 read as a bonus, the demerger, the MF total's missing rows) and two warnings (typed-over Date headers). Applied to the local database and re-run without duplicates. Tests: `portfolio.test.ts` on a synthetic workbook, including a fresh local D1; `real-files.test.ts` (local only). 🙋 The owner reviews `data/import/out/portfolio-report.md`: the corrections, names, sectors, folios and their status.)*
+- [x] 7.6 Transactions: `investment` (bank → instrument and folio; creates a buy trade; for an MF the units can be left pending and entered later), `redemption` (sell trade → bank), and dividends as income linked to the instrument (category "Passive income"). The tally's "net invested" now uses these. *(2026-12-18: SPEC v0.12 records how a buy, sell and dividend are entered. Core: `investment-transactions.ts` (the trade for a transaction, the oversell guard, booked profit, quantities), the new types in validation, balances, summaries and the tally (net invested; booked profit in realized passive income). API: the trade written in the same batch as its transaction (`lib/trades.ts`), counted only while the transaction is confirmed; `GET /api/instruments`; reports leave both types out. Web: Invest and Redeem on the form (holding, quantity, charges; pending fund units entered by editing), Paid by on a dividend, rows. Tests: `investment-transactions.test.ts`, `apps/api/test/investments.test.ts`, `e2e/11-investments.spec.ts`. Adding instruments and folios moves to 7.7.)*
+- [x] 7.7 Portfolio screen: a holdings table with the sheet's columns; totals for equity, MF and combined; allocation by asset type and by sector; inactive holdings marked; an instrument page (folios, trades, dividends, P&L); add trade; enter pending MF units; edit price manually. Also from 7.6: add an instrument and a folio (none can be added in the app yet), and instrument and quantity columns in the transactions CSV. *(2026-12-18: SPEC v0.13. Core `portfolio-edit.ts`; API `GET /api/portfolio`, `GET/POST/PATCH /api/instruments/:id` (archive, unarchive, price), `/api/folios`, `/api/trades`, `PUT /api/transactions/:id/units`, and the locked-month booked-profit check in every trade change (`lib/trades.ts`); web `/portfolio` and `/portfolio/:id` (lazy), `components/portfolio-dialogs.tsx`, `data/portfolio.ts`, the Home card, sidebar and More links, form prefill; CSV columns. No migration. Tests: `portfolio-edit.test.ts`, `apps/api/test/portfolio.test.ts`, `e2e/12-portfolio.spec.ts`, `csv.test.ts`. On the real local data, all 28 holdings (quantity, invested, current value) and the equity, fund and whole totals of `GET /api/portfolio` equal the import report's.)*
+  - [x] 7.7.1 SPEC v0.13 (owner's choices, 2026-12-18): navigation (sidebar, More, Home card); trades without a transaction are opening, split or bonus, correction; imported trades read-only; pending units in a locked month unless a locked month's booked profit would change; manual prices; archive only when nothing is held; CSV columns.
+  - [x] 7.7.2 Core: price parsing and formatting, split or bonus quantities, the locked-month booked-profit check, schemas and rules for instruments, folios, trades without a transaction, prices and units.
+  - [x] 7.7.3 API: `GET /api/portfolio` (holdings, totals, allocation at the latest prices).
+  - [x] 7.7.4 API: an instrument's page data; add and edit instruments and folios; archive; trades without a transaction; manual prices; entering pending units; the locked-month check on every trade change.
+  - [x] 7.7.5 Web: the portfolio page (totals, holdings, allocation, add instrument).
+  - [x] 7.7.6 Web: the instrument page (folios, trades, dividends, P&L, actions).
+  - [x] 7.7.7 Web: navigation, the Home card, the transaction form prefilled from the instrument page.
+  - [x] 7.7.8 Transactions CSV columns (Instrument, Platform, Quantity, Charges); DESIGN.md; tests (core, API, E2E).
 - [ ] 7.8 🙋 Production import and deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
@@ -914,35 +921,44 @@ Your stocks and mutual funds come into the app from the portfolio sheet. The app
 
 ---
 
-## Phase 8: Automatic prices and net worth
+## Phase 8: Automatic prices, Kite holdings check and net worth
 
 **Status:** ⬜ · **Milestone:** C · **Size:** M · **Depends on:** Phase 7
 
 ### In plain words
-Prices update by themselves. Stock prices update every weekday after market close, from a small Google Sheet that uses GOOGLEFINANCE the way your sheet does today. Mutual-fund NAVs update every night from AMFI data. Home shows your net worth (cash plus investments), and each month-end close records the portfolio's market value, so net worth gets a history.
+Prices update by themselves. Stock prices update every weekday after market close, from a small Google Sheet that uses GOOGLEFINANCE the way your sheet does today. Mutual-fund NAVs update every night from AMFI data. When you choose, you log in to Zerodha Kite and the app checks each stock's quantity and average price against the trades you've recorded, listing any difference to fix. Home shows your net worth (cash plus investments), and each month-end close records the portfolio's market value, so net worth gets a history.
 
 ### 🙋 Your actions
 - **During:** create the price sheet from the agent's template: one column of symbols (e.g. `NSE:RELIANCE`) and one of `=GOOGLEFINANCE(A2,"price")`. Then go to File › Share › **Publish to web** › CSV, and give the agent the link. (SPEC Q3) When you buy a new stock, add its symbol to this sheet; the app reminds you.
+  - Create a Kite Connect app (free Personal plan) on the Kite developer console, with the redirect URL the agent gives you, and set its API key and secret with `wrangler secret put` (R11). The agent gives the current steps from Zerodha's docs (R8).
 - **After:** run 🧪 on the next working day.
 
 ### Scope
-**In:** price-sheet setup; stock price and MF NAV jobs; price freshness; net worth on Home; portfolio value stored at month close; net-worth chart.
+**In:** price-sheet setup; stock price and MF NAV jobs; price freshness; the Kite holdings check (SPEC §6.6); net worth on Home; portfolio value stored at month close; net-worth chart.
 
 **Out:** XIRR, CAS import, dividend projections (14).
 
 ### 🤖 Agent checklist
 - [ ] 8.1 Price-sheet template and instructions (`docs/setup/price-sheet.md`). The app lists any held symbols missing from the sheet.
 - [ ] 8.2 Stock price job (weekdays ~11:30 UTC, after NSE closes): read the published CSV; for symbols missing there, fall back to Yahoo's unofficial endpoint; store in `prices`; log in `job_runs`.
-- [ ] 8.3 MF NAV job (daily ~18:30 UTC, after AMFI publishes): mfapi.in, one request per scheme; fallback to AMFI's `NAVAll.txt`, scanned for the tracked scheme codes only. ⚠️ Measure CPU time with `pnpm logs` and stay within the free plan's limit (R19).
+- [ ] 8.3 MF NAV job (daily ~18:30 UTC, after AMFI publishes): mfapi.in, one request per scheme; fallback to AMFI's `NAVAll.txt`, scanned for the tracked scheme codes only. *(Checked 2026-12-18: the file moved to `portal.amfiindia.com/spages/NAVAll.txt`, and the old URL redirects. It now has 8 columns, with separate Plan and Option columns.)* ⚠️ Measure CPU time with `pnpm logs` and stay within the free plan's limit (R19).
 - [ ] 8.4 Show "Prices as of <date>" on the portfolio, with a warning if prices are more than 3 working days old.
 - [ ] 8.5 Net worth: a Home card (cash plus investments, in the base currency); month close stores the portfolio's market value; Reports gets a net-worth-over-time chart.
-- [ ] 8.6 Tests: CSV parsing, NAV parsing, fallbacks (mocked). 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [ ] 8.6 Kite holdings check (SPEC §6.6), owner-started and read-only:
+  - the Kite Connect login flow (redirect → `request_token` → session) in the Worker, with the API secret held as a Worker secret and the session kept only for the check;
+  - `GET /portfolio/holdings` (quantity, including T+1, and average price);
+  - a comparison with the holdings calculated from the app's trades, by NSE symbol;
+  - a screen that lists matches and differences, where you record the missing trade or an adjustment.
+
+  Nothing is written automatically; there is no background sync (§2). Check the current Kite Connect docs first (R8).
+- [ ] 8.7 Tests: CSV parsing, NAV parsing, fallbacks, the Kite comparison (mocked responses). 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
 1. On the next working day, System status shows that both price jobs succeeded.
 2. Compare three stocks with Google Finance, and two funds with the AMFI website or your fund app: the prices match (as of the last close).
 3. Home's net worth equals total cash plus portfolio value.
-4. 🎉 **Milestone C:** you can stop updating the portfolio sheet (keep the small price sheet).
+4. Run the Kite check: every stock matches, or each difference listed is a real one (e.g. a trade not yet recorded).
+5. 🎉 **Milestone C:** you can stop updating the portfolio sheet (keep the small price sheet).
 
 ### Completion record
 - Completed on:

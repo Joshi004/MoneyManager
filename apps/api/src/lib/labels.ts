@@ -4,7 +4,7 @@
  */
 import { newId, nowIso, validationError, type LabelRef } from '@mm/core';
 import { and, eq, getTableColumns, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
-import { labels, transactionLabels, transactions, type TransactionRow } from '../db/schema';
+import { labels, trades, transactionLabels, transactions, type TransactionRow } from '../db/schema';
 import type { Db } from './db';
 
 /** `transactions.id`, table-qualified: Drizzle omits the table name in single-table selects. */
@@ -24,14 +24,33 @@ const labelsJson = sql<string>`(
   ) x
 )`;
 
-/** Columns of a transaction plus its labels (decode with `withLabels`). */
-export const transactionWithLabels = { ...getTableColumns(transactions), labelsJson };
+/** An investment's or redemption's live trade as JSON (SPEC §6.6, v0.12); null for others. */
+const tradeJson = sql<string | null>`(
+  SELECT json_object('folioId', tr.folio_id, 'quantity', tr.quantity, 'charges', tr.charges)
+  FROM ${trades} tr
+  WHERE tr.transaction_id = ${txnId} AND tr.deleted_at IS NULL
+  LIMIT 1
+)`;
 
-export type TransactionWithLabels = TransactionRow & { labels: LabelRef[] };
+/** Columns of a transaction plus its labels and trade (decode with `withLabels`). */
+export const transactionWithLabels = { ...getTableColumns(transactions), labelsJson, tradeJson };
 
-export function withLabels(row: TransactionRow & { labelsJson: string | null }) {
-  const { labelsJson: json, ...rest } = row;
-  return { ...rest, labels: json ? (JSON.parse(json) as LabelRef[]) : [] };
+interface TradeFields {
+  folioId: string | null;
+  quantity: number | null;
+  charges: number | null;
+}
+
+export type TransactionWithLabels = TransactionRow & TradeFields & { labels: LabelRef[] };
+
+export function withLabels(
+  row: TransactionRow & { labelsJson: string | null; tradeJson: string | null },
+): TransactionWithLabels {
+  const { labelsJson: json, tradeJson: trade, ...rest } = row;
+  const fields: TradeFields = trade
+    ? (JSON.parse(trade) as TradeFields)
+    : { folioId: null, quantity: null, charges: null };
+  return { ...rest, ...fields, labels: json ? (JSON.parse(json) as LabelRef[]) : [] };
 }
 
 /** Transactions that carry a label (for `GET /api/transactions?label=`). */

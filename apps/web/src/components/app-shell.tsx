@@ -1,4 +1,5 @@
 import {
+  BriefcaseIcon,
   HomeIcon,
   LineChartIcon,
   ListIcon,
@@ -20,7 +21,10 @@ const NAV = [
 ] as const;
 
 /** Sidebar-only items (wide screens); on phones they're under More. */
-const SIDEBAR_EXTRA = [{ to: '/reports', label: 'Reports', icon: LineChartIcon }] as const;
+const SIDEBAR_EXTRA = [
+  { to: '/portfolio', label: 'Portfolio', icon: BriefcaseIcon },
+  { to: '/reports', label: 'Reports', icon: LineChartIcon },
+] as const;
 
 /** Mobile-first layout: bottom tab bar on phones, sidebar on wide screens (PLAN 1.18). */
 export function AppShell() {
@@ -76,7 +80,13 @@ export function AppShell() {
         ))}
       </aside>
 
-      <main className="mx-auto w-full max-w-3xl px-4 pt-safe pb-28 md:px-8 md:pb-10">
+      <main
+        className={cn(
+          'mx-auto w-full px-4 pt-safe pb-28 md:px-8 md:pb-10',
+          // The holdings table has the sheet's eleven columns.
+          pathname === '/portfolio' ? 'max-w-6xl' : 'max-w-3xl',
+        )}
+      >
         <Outlet />
       </main>
 

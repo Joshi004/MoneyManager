@@ -17,6 +17,7 @@ import {
   fetchTransactionsForExport,
   useAccounts,
   useCategories,
+  useInstruments,
   useLabels,
   useSettings,
   useTransactions,
@@ -66,6 +67,7 @@ export function TransactionsPage() {
 
   const accounts = useAccounts();
   const categories = useCategories();
+  const instruments = useInstruments();
   const labels = useLabels();
   const { data: settings } = useSettings();
   const query = {
@@ -90,6 +92,7 @@ export function TransactionsPage() {
         accounts.data ?? [],
         categories.data ?? [],
         settings?.baseCurrency ?? 'INR',
+        instruments.data ?? [],
       );
       const span = ranged ? `${from}_${to}` : label ? 'label' : month;
       await saveFile(`moneymanager-transactions-${span}.csv`, csv, CSV_TYPE);

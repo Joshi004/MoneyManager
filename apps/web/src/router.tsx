@@ -30,6 +30,14 @@ export const router = createBrowserRouter([
         path: 'reports',
         lazy: () => import('@/routes/reports').then((m) => ({ Component: m.ReportsPage })),
       },
+      {
+        path: 'portfolio',
+        lazy: () => import('@/routes/portfolio').then((m) => ({ Component: m.PortfolioPage })),
+      },
+      {
+        path: 'portfolio/:id',
+        lazy: () => import('@/routes/instrument').then((m) => ({ Component: m.InstrumentPage })),
+      },
       { path: 'more', element: <MorePage /> },
       {
         path: 'more/backup',

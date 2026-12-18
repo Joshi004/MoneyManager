@@ -2,6 +2,10 @@ import {
   applyRate,
   categoryKindsFor,
   decimalToScaled,
+  DIVIDEND_ID,
+  formatQuantity,
+  isTradeType,
+  parseQuantity,
   foreignSide,
   impliedRate,
   isValidDate,
@@ -12,6 +16,7 @@ import {
   todayLocal,
   TXN_TYPES,
   type Category,
+  type InstrumentWithFolios,
   type Transaction,
   type TxnType,
 } from '@mm/core';
@@ -36,6 +41,7 @@ import {
   useCreateTransaction,
   useDeleteTransaction,
   useFxRate,
+  useInstruments,
   useLockedMonths,
   useSetTransactionLabels,
   useSettings,
@@ -58,6 +64,7 @@ export function TransactionFormPage() {
   const categories = useCategories();
   // Recently used categories come from the latest transactions, across months.
   const recent = useTransactions({ limit: 50 });
+  const instruments = useInstruments();
 
   const title = id ? 'Edit transaction' : 'Add transaction';
   const queries = [accounts, categories, ...(id ? [existing] : [])];
@@ -104,6 +111,7 @@ export function TransactionFormPage() {
       existing={existing.data}
       accounts={accounts.data ?? []}
       categories={categories.data ?? []}
+      instruments={instruments.data ?? []}
       recentCategoryIds={(recent.data ?? []).map((t) => t.categoryId)}
     />
   );
@@ -138,6 +146,12 @@ interface FormState {
   /** The rate input is open (the owner chose "Change"). */
   editRate: boolean;
   labelIds: string[];
+  /** Investments and redemptions: the folio, the quantity (text) and the charges (text). */
+  folioId: string;
+  quantity: string;
+  charges: string;
+  /** A dividend's instrument (optional). */
+  instrumentId: string;
 }
 
 type Errors = Partial<Record<keyof FormState, string>>;
@@ -147,12 +161,14 @@ function TransactionForm({
   existing,
   accounts,
   categories,
+  instruments,
   recentCategoryIds,
 }: {
   title: string;
   existing: Transaction | undefined;
   accounts: AccountWithBalance[];
   categories: Category[];
+  instruments: InstrumentWithFolios[];
   recentCategoryIds: (string | null)[];
 }) {
   const navigate = useNavigate();
@@ -187,7 +203,19 @@ function TransactionForm({
   const isTransfer = form.type === 'transfer';
   const to = isTransfer ? accounts.find((a) => a.id === form.counterAccountId) : undefined;
   const crossCurrency = Boolean(to && to.currency !== currency);
-  const paidOther = !isTransfer && form.paidOther && form.originalCurrency !== currency;
+  const isTrade = isTradeType(form.type);
+  const isBuy = form.type === 'investment';
+  const paidOther = !isTransfer && !isTrade && form.paidOther && form.originalCurrency !== currency;
+  // Investments and redemptions (SPEC §6.6, v0.12): the chosen folio and its instrument.
+  const folioChoice = instruments
+    .flatMap((i) => i.folios.map((f) => ({ instrument: i, folio: f })))
+    .find((x) => x.folio.id === form.folioId);
+  const unitWord = folioChoice?.instrument.type === 'equity' ? 'shares' : 'units';
+  // A dividend can name the instrument that paid it.
+  const dividendCategory = categories.find((c) => c.id === form.categoryId);
+  const isDividend =
+    form.type === 'income' &&
+    (dividendCategory?.id === DIVIDEND_ID || dividendCategory?.parentId === DIVIDEND_ID);
 
   // A foreign spend: estimate the account amount from the original amount and the current rate.
   const fxRate = useFxRate(form.originalCurrency, currency, paidOther);
@@ -362,7 +390,26 @@ function TransactionForm({
     else if (rateNeeded && !typedRate) {
       next.baseRate = `Enter how much 1 ${rateCurrency} is in ${base}`;
     }
-    if (!isTransfer && !form.categoryId) next.categoryId = 'Choose a category';
+    if (!isTransfer && !isTrade && !form.categoryId) next.categoryId = 'Choose a category';
+    let quantity: number | null = null;
+    let charges: number | null = null;
+    if (isTrade) {
+      if (!form.folioId) next.folioId = 'Choose the holding';
+      if (form.quantity.trim() !== '') {
+        const q = parseQuantity(form.quantity);
+        if (q.ok) quantity = q.quantity;
+        else next.quantity = q.error;
+      } else if (!isBuy) {
+        next.quantity = 'Enter the quantity sold';
+      } else if (folioChoice?.instrument.type === 'equity') {
+        next.quantity = 'Enter the number of shares';
+      }
+      if (form.charges.trim() !== '') {
+        const c = parseAmount(form.charges, currency);
+        if (c.ok) charges = c.minor;
+        else next.charges = c.error;
+      }
+    }
     if (!form.date) next.date = 'Choose a date';
     setErrors(next);
     if (Object.keys(next).length > 0 || !parsed.ok) return;
@@ -379,8 +426,12 @@ function TransactionForm({
       amountIsEstimate: estimating,
       // Omitted: the server keeps the transaction's own rate, else uses the current one.
       ...(typedRate?.ok ? { baseRate: typedRate.scaled } : {}),
-      categoryId: isTransfer ? null : form.categoryId,
-      merchant: isTransfer ? null : form.merchant,
+      categoryId: isTransfer || isTrade ? null : form.categoryId,
+      merchant: isTransfer || isTrade ? null : form.merchant,
+      folioId: isTrade ? form.folioId : null,
+      quantity: isTrade ? quantity : null,
+      charges: isTrade ? charges : null,
+      instrumentId: isDividend && form.instrumentId ? form.instrumentId : null,
       note: form.note,
       labelIds: form.labelIds,
     };
@@ -456,7 +507,7 @@ function TransactionForm({
           <div
             role="radiogroup"
             aria-label="Type"
-            className="grid grid-cols-4 gap-1 rounded-xl bg-secondary p-1"
+            className="grid grid-cols-3 gap-1 rounded-xl bg-secondary p-1"
           >
             {TXN_TYPES.map((t) => (
               <button
@@ -511,7 +562,7 @@ function TransactionForm({
               />
             </div>
             <FieldError id="amount-error">{errors.amount}</FieldError>
-            {isTransfer ? null : (
+            {isTransfer || isTrade ? null : (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Chip selected={paidOther} onClick={togglePaidOther}>
                   Paid in another currency
@@ -594,8 +645,8 @@ function TransactionForm({
             </div>
           ) : null}
 
-          {/* Category (not for transfers) */}
-          {isTransfer ? null : (
+          {/* Category (not for transfers, investments or redemptions) */}
+          {isTransfer || isTrade ? null : (
             <CategoryPicker
               type={form.type}
               categories={categories}
@@ -606,10 +657,53 @@ function TransactionForm({
             />
           )}
 
+          {/* A dividend: the instrument that paid it (optional). */}
+          {isDividend ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="instrument">
+                Paid by <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <NativeSelect
+                id="instrument"
+                value={form.instrumentId}
+                aria-invalid={Boolean(errors.instrumentId)}
+                onChange={(e) => set('instrumentId', e.target.value)}
+              >
+                <option value="">No instrument</option>
+                {instruments
+                  .filter((i) => i.archivedAt === null || i.id === existing?.instrumentId)
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+              </NativeSelect>
+              <FieldError>{errors.instrumentId}</FieldError>
+            </div>
+          ) : null}
+
+          {/* An investment or redemption: the holding, the quantity and the charges. */}
+          {isTrade ? (
+            <TradeFields
+              isBuy={isBuy}
+              instruments={instruments}
+              currentFolioId={existing?.folioId ?? null}
+              form={form}
+              errors={errors}
+              set={set}
+              currency={currency}
+              unitWord={unitWord}
+              pendingAllowed={isBuy && folioChoice?.instrument.type === 'mf'}
+              held={folioChoice ? folioChoice.folio.quantity : null}
+            />
+          ) : null}
+
           {/* Accounts */}
           <div className={cn('grid gap-4', isTransfer && 'sm:grid-cols-2')}>
             <div className="space-y-1.5">
-              <Label htmlFor="account">{isTransfer ? 'From' : 'Account'}</Label>
+              <Label htmlFor="account">
+                {isTransfer ? 'From' : isBuy ? 'Paid from' : isTrade ? 'Received in' : 'Account'}
+              </Label>
               <NativeSelect
                 id="account"
                 value={form.accountId}
@@ -760,7 +854,7 @@ function TransactionForm({
                 </p>
               ) : null}
             </div>
-            {isTransfer ? null : (
+            {isTransfer || isTrade ? null : (
               <div className="space-y-1.5">
                 <Label htmlFor="merchant">
                   {form.type === 'income' ? 'From (payer)' : 'Merchant'}{' '}
@@ -809,7 +903,7 @@ function TransactionForm({
                   ? 'Saving…'
                   : existing
                     ? 'Save changes'
-                    : `Add ${TXN_TYPE_LABEL[form.type].toLowerCase()}`}
+                    : `Add ${SUBMIT_NOUN[form.type]}`}
             </Button>
           </div>
         </fieldset>
@@ -876,6 +970,11 @@ function initialState(
       baseRateFor: '',
       editRate: false,
       labelIds: existing.labels.map((l) => l.id),
+      folioId: existing.folioId ?? '',
+      quantity: existing.quantity !== null ? formatQuantity(existing.quantity) : '',
+      charges:
+        existing.charges !== null ? toDecimalString(existing.charges, existing.currency) : '',
+      instrumentId: existing.instrumentId ?? '',
     };
   }
   // ?accountId= and ?date= prefill (e.g. "Add a forgotten transaction" from the Close Month wizard).
@@ -893,7 +992,9 @@ function initialState(
     counterAccountId: '',
     amount: '',
     counterAmount: '',
-    categoryId: null,
+    // ?categoryId=, ?folioId= and ?instrumentId= prefill (Invest, Redeem and Record dividend
+    // from an instrument's page, Phase 7.7).
+    categoryId: params.get('categoryId'),
     date: dateParam && isValidDate(dateParam) ? dateParam : todayLocal(),
     merchant: '',
     note: '',
@@ -905,7 +1006,134 @@ function initialState(
     baseRateFor: '',
     editRate: false,
     labelIds: [],
+    folioId: params.get('folioId') ?? '',
+    quantity: '',
+    charges: '',
+    instrumentId: params.get('instrumentId') ?? '',
   };
+}
+
+/** The submit button's noun per type ("Add investment"). */
+const SUBMIT_NOUN: Record<TxnType, string> = {
+  expense: 'expense',
+  income: 'income',
+  transfer: 'transfer',
+  refund: 'refund',
+  investment: 'investment',
+  redemption: 'redemption',
+};
+
+/**
+ * The holding of an investment or redemption (folios grouped by instrument, with what each holds
+ * now), the quantity, and the charges included in the amount (SPEC §6.6, v0.12).
+ */
+function TradeFields({
+  isBuy,
+  instruments,
+  currentFolioId,
+  form,
+  errors,
+  set,
+  currency,
+  unitWord,
+  pendingAllowed,
+  held,
+}: {
+  isBuy: boolean;
+  instruments: InstrumentWithFolios[];
+  currentFolioId: string | null;
+  form: FormState;
+  errors: Errors;
+  set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+  currency: string;
+  unitWord: string;
+  pendingAllowed: boolean;
+  held: number | null;
+}) {
+  // No new money into an inactive folio or an archived instrument; the current choice stays.
+  const groups = instruments
+    .map((i) => ({
+      instrument: i,
+      folios: i.folios.filter(
+        (f) =>
+          f.id === currentFolioId || (i.archivedAt === null && (!isBuy || f.status === 'active')),
+      ),
+    }))
+    .filter((g) => g.folios.length > 0);
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <Label htmlFor="folio">Holding</Label>
+        <NativeSelect
+          id="folio"
+          value={form.folioId}
+          aria-invalid={Boolean(errors.folioId)}
+          onChange={(e) => set('folioId', e.target.value)}
+        >
+          <option value="" disabled>
+            {groups.length ? 'Choose the holding' : 'No holdings yet'}
+          </option>
+          {groups.map(({ instrument, folios }) => (
+            <optgroup key={instrument.id} label={instrument.name}>
+              {folios.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {`${instrument.name} · ${f.platform}${f.status === 'inactive' ? ' (inactive)' : ''}`}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </NativeSelect>
+        <FieldError>{errors.folioId}</FieldError>
+        {held !== null ? (
+          <p className="text-xs text-muted-foreground" data-testid="held">
+            Held now: {formatQuantity(held)} {unitWord}
+          </p>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="quantity">
+            {unitWord === 'shares' ? 'Shares' : 'Units'}
+            {pendingAllowed ? (
+              <span className="font-normal text-muted-foreground"> (if allotted)</span>
+            ) : null}
+          </Label>
+          <Input
+            id="quantity"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder={pendingAllowed ? 'Pending' : '0'}
+            className="tabular-nums"
+            value={form.quantity}
+            aria-invalid={Boolean(errors.quantity)}
+            onChange={(e) => set('quantity', e.target.value)}
+          />
+          <FieldError>{errors.quantity}</FieldError>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="charges">
+            Charges <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Input
+            id="charges"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0"
+            className="tabular-nums"
+            value={form.charges}
+            aria-invalid={Boolean(errors.charges)}
+            onChange={(e) => set('charges', e.target.value)}
+          />
+          <FieldError>{errors.charges}</FieldError>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {isBuy
+          ? `The amount is what left the account, charges included (${currency}). It isn't spending.`
+          : `The amount is what arrived, after charges (${currency}). It isn't income.`}
+      </p>
+    </div>
+  );
 }
 
 /** A rate typed by the owner, "1 foreign = x base", as a scaled integer. */

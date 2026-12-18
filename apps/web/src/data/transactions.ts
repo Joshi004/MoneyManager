@@ -31,6 +31,9 @@ function useInvalidateLedger() {
       qc.invalidateQueries({ queryKey: keys.accounts }),
       // An open month's tally is computed from its transactions.
       qc.invalidateQueries({ queryKey: ['months'] }),
+      // An investment or redemption moves a holding.
+      qc.invalidateQueries({ queryKey: keys.instruments }),
+      qc.invalidateQueries({ queryKey: keys.portfolio }),
     ]);
 }
 

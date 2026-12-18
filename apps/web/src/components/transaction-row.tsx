@@ -1,13 +1,15 @@
-import type { Category, Transaction } from '@mm/core';
+import { formatQuantity, isTradeType, type Category, type Transaction } from '@mm/core';
 import {
   ArrowDownLeftIcon,
   ArrowLeftRightIcon,
   ArrowUpRightIcon,
+  CoinsIcon,
   LockIcon,
+  TrendingUpIcon,
   Undo2Icon,
 } from 'lucide-react';
 import { Link } from 'react-router';
-import { useLockedMonths, type AccountWithBalance } from '@/data';
+import { useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
 import { categoryPath } from '@/lib/categories';
 import { useMoney } from '@/lib/format';
 import { transferLabel } from '@/lib/labels';
@@ -18,6 +20,8 @@ const ICON = {
   income: ArrowDownLeftIcon,
   transfer: ArrowLeftRightIcon,
   refund: Undo2Icon,
+  investment: TrendingUpIcon,
+  redemption: CoinsIcon,
 } as const;
 
 export function TransactionRow({
@@ -35,21 +39,35 @@ export function TransactionRow({
   const counter = accounts.find((a) => a.id === txn.counterAccountId);
   const Icon = ICON[txn.type];
   const isTransfer = txn.type === 'transfer';
+  const isTrade = isTradeType(txn.type);
+  // Investments, redemptions and dividends name their instrument (SPEC §6.6).
+  const instruments = useInstruments({ enabled: txn.instrumentId !== null });
+  const instrument = instruments.data?.find((i) => i.id === txn.instrumentId);
+  const folio = instrument?.folios.find((f) => f.id === txn.folioId);
 
   const title = isTransfer
     ? transferLabel(account?.type, counter?.type)
-    : txn.merchant || categoryPath(categories, txn.categoryId) || 'Uncategorized';
+    : isTrade
+      ? (instrument?.name ?? (txn.type === 'investment' ? 'Investment' : 'Redemption'))
+      : txn.merchant || categoryPath(categories, txn.categoryId) || 'Uncategorized';
   const subtitle = isTransfer
     ? `${account?.name ?? '?'} → ${counter?.name ?? '?'}`
-    : [
-        txn.merchant ? categoryPath(categories, txn.categoryId) : null,
-        account?.name,
-        txn.type === 'refund' ? 'Refund' : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
+    : isTrade
+      ? [txn.type === 'investment' ? 'Buy' : 'Sell', folio?.platform, account?.name]
+          .filter(Boolean)
+          .join(' · ')
+      : [
+          txn.merchant ? categoryPath(categories, txn.categoryId) : null,
+          instrument?.name,
+          account?.name,
+          txn.type === 'refund' ? 'Refund' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   // R22: income green, expenses default text, transfers muted; refunds read as money back.
+  // Investments and redemptions move money between your own holdings: muted, like transfers.
+  const muted = isTransfer || isTrade;
   const positive = txn.type === 'income' || txn.type === 'refund';
   const amount = money(txn.amount, txn.currency);
   // Second line under the amount: what the merchant charged (a foreign spend), or what arrived
@@ -59,7 +77,11 @@ export function TransactionRow({
       ? `${txn.originalCurrency} ${money(txn.originalAmount, txn.originalCurrency, { symbol: false, alwaysShowDecimals: true })}${txn.amountIsEstimate ? ' · est.' : ''}`
       : isTransfer && counter && counter.currency !== txn.currency && txn.counterAmount !== null
         ? `→ ${money(txn.counterAmount, counter.currency)}`
-        : null;
+        : isTrade
+          ? txn.quantity === null
+            ? 'units pending'
+            : `${formatQuantity(txn.quantity)} ${instrument?.type === 'equity' ? 'shares' : 'units'}`
+          : null;
 
   return (
     <Link
@@ -70,7 +92,7 @@ export function TransactionRow({
         className={cn(
           'flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary',
           positive && 'bg-income/10 text-income',
-          isTransfer && 'text-muted-foreground',
+          muted && 'text-muted-foreground',
         )}
       >
         <Icon className="size-5" />
@@ -117,10 +139,10 @@ export function TransactionRow({
           className={cn(
             'block font-medium',
             positive && 'text-income',
-            isTransfer && 'text-muted-foreground',
+            muted && 'text-muted-foreground',
           )}
         >
-          {positive ? '+' : isTransfer ? '' : '−'}
+          {positive ? '+' : muted ? '' : '−'}
           {amount}
         </span>
         {secondary ? (

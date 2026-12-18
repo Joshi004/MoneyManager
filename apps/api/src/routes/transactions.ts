@@ -2,14 +2,17 @@ import {
   TransactionCreateSchema,
   TransactionLabelsSchema,
   TransactionQuerySchema,
+  TransactionUnitsSchema,
   TransactionUpdateSchema,
   counterAmountFor,
   foreignSide,
+  isTradeType,
   newId,
   normalizeTxnDraft,
   notFound,
   nowIso,
   validateTransaction,
+  validationError,
   type TxnDraft,
 } from '@mm/core';
 import {
@@ -27,7 +30,14 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { accounts, categories, transactions, type TransactionRow } from '../db/schema';
+import {
+  accounts,
+  categories,
+  folios,
+  instruments,
+  transactions,
+  type TransactionRow,
+} from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { resolveBase } from '../lib/fx';
@@ -40,6 +50,7 @@ import {
 } from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
 import { readSettings } from '../lib/settings';
+import { liveTradeOf, tradeStatements } from '../lib/trades';
 import { validate } from '../lib/validator';
 
 export const transactionsRoute = new Hono<AppEnv>();
@@ -59,9 +70,16 @@ async function respond(db: Db, id: string) {
   return row;
 }
 
-/** Load what the business rules need and run them (packages/core validate.ts). */
-async function checkRules(db: Db, draft: TxnDraft, previous?: TransactionRow) {
-  const [account, counterAccount, category] = await Promise.all([
+/**
+ * Load what the business rules need and run them (packages/core validate.ts). An investment or
+ * redemption takes its instrument from its folio: `draft.instrumentId` is set here.
+ */
+async function checkRules(db: Db, draft: TxnDraft, previous?: TxnDraft) {
+  const folio = draft.folioId
+    ? await db.query.folios.findFirst({ where: eq(folios.id, draft.folioId) })
+    : undefined;
+  if (isTradeType(draft.type)) draft.instrumentId = folio?.instrumentId ?? null;
+  const [account, counterAccount, category, instrument] = await Promise.all([
     db.query.accounts.findFirst({ where: eq(accounts.id, draft.accountId) }),
     draft.counterAccountId
       ? db.query.accounts.findFirst({ where: eq(accounts.id, draft.counterAccountId) })
@@ -69,8 +87,11 @@ async function checkRules(db: Db, draft: TxnDraft, previous?: TransactionRow) {
     draft.categoryId
       ? db.query.categories.findFirst({ where: eq(categories.id, draft.categoryId) })
       : undefined,
+    draft.instrumentId
+      ? db.query.instruments.findFirst({ where: eq(instruments.id, draft.instrumentId) })
+      : undefined,
   ]);
-  validateTransaction(draft, { account, counterAccount, category, previous });
+  validateTransaction(draft, { account, counterAccount, category, instrument, folio, previous });
   // validateTransaction throws when the account is missing.
   return { account: account!, counterAccount };
 }
@@ -183,6 +204,10 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
     categoryId: input.categoryId ?? null,
     originalAmount: input.originalAmount ?? null,
     originalCurrency: input.originalCurrency ?? null,
+    instrumentId: input.instrumentId ?? null,
+    folioId: input.folioId ?? null,
+    quantity: input.quantity ?? null,
+    charges: input.charges ?? null,
   });
   await assertMonthsOpen(db, [draft.date]);
   const derived = await derivedAmounts(
@@ -193,30 +218,47 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
     input.baseRate,
   );
   const now = nowIso();
-  const [row] = await db
-    .insert(transactions)
-    .values({
-      ...draft,
+  const id = input.id ?? newId();
+  const { folioId, quantity, charges, ...row } = draft;
+  // The transaction and its trade are written together (D1 runs a batch as one transaction).
+  const trade = await tradeStatements(
+    db,
+    { ...draft, transactionId: id, currency: derived.currency, folioId, quantity, charges },
+    undefined,
+    now,
+  );
+  await db.batch([
+    db.insert(transactions).values({
+      ...row,
       ...derived,
       amountIsEstimate: draft.amountIsEstimate ?? false,
-      id: input.id ?? newId(),
+      id,
       isAdjustment: false,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
-    })
-    .returning({ id: transactions.id });
-  if (labelIds) await setTransactionLabels(db, row!.id, labelIds);
-  return c.json(await respond(db, row!.id), 201);
+    }),
+    ...trade,
+  ]);
+  if (labelIds) await setTransactionLabels(db, id, labelIds);
+  return c.json(await respond(db, id), 201);
 });
 
 transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async (c) => {
   const { labelIds, ...input } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const existing = await findTransaction(db, c.req.param('id'));
+  const existingTrade = await liveTradeOf(db, existing.id);
+  // The stored row with its trade's fields, as the rules and the merge see it.
+  const previous = {
+    ...existing,
+    folioId: existingTrade?.folioId ?? null,
+    quantity: existingTrade?.quantity ?? null,
+    charges: existingTrade?.charges ?? null,
+  };
 
   // Merge the update into the stored row; `undefined` means "unchanged", `null` clears.
-  const merged = { ...existing };
+  const merged = { ...previous };
   for (const [key, value] of Object.entries(input)) {
     if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
   }
@@ -227,35 +269,45 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
     db,
     c.env,
     draft,
-    await checkRules(db, draft, existing),
+    await checkRules(db, draft, previous),
     input.baseRate,
     existing,
   );
+  const now = nowIso();
+  const trade = await tradeStatements(
+    db,
+    { ...draft, transactionId: existing.id, currency: derived.currency },
+    existingTrade,
+    now,
+  );
 
-  const [row] = await db
-    .update(transactions)
-    .set({
-      date: draft.date,
-      type: draft.type,
-      status: draft.status,
-      accountId: draft.accountId,
-      counterAccountId: draft.counterAccountId,
-      categoryId: draft.categoryId,
-      amount: draft.amount,
-      ...derived,
-      originalAmount: draft.originalAmount,
-      originalCurrency: draft.originalCurrency,
-      amountIsEstimate: draft.amountIsEstimate,
-      merchant: draft.merchant,
-      note: draft.note,
-      refNo: draft.refNo,
-      location: draft.location,
-      updatedAt: nowIso(),
-    })
-    .where(eq(transactions.id, existing.id))
-    .returning({ id: transactions.id });
-  if (labelIds) await setTransactionLabels(db, row!.id, labelIds);
-  return c.json(await respond(db, row!.id));
+  const [update] = [
+    db
+      .update(transactions)
+      .set({
+        date: draft.date,
+        type: draft.type,
+        status: draft.status,
+        accountId: draft.accountId,
+        counterAccountId: draft.counterAccountId,
+        categoryId: draft.categoryId,
+        amount: draft.amount,
+        ...derived,
+        originalAmount: draft.originalAmount,
+        originalCurrency: draft.originalCurrency,
+        amountIsEstimate: draft.amountIsEstimate,
+        merchant: draft.merchant,
+        note: draft.note,
+        refNo: draft.refNo,
+        location: draft.location,
+        instrumentId: draft.instrumentId,
+        updatedAt: now,
+      })
+      .where(eq(transactions.id, existing.id)),
+  ];
+  await db.batch([update, ...trade]);
+  if (labelIds) await setTransactionLabels(db, existing.id, labelIds);
+  return c.json(await respond(db, existing.id));
 });
 
 /**
@@ -274,16 +326,61 @@ transactionsRoute.put('/:id/labels', validate('json', TransactionLabelsSchema), 
   return c.json(await respond(db, existing.id));
 });
 
+/**
+ * Enter the units of a pending fund buy (SPEC v0.13). Allowed in a locked month, because the
+ * units don't change the buy's month; refused when they would change the booked profit of a
+ * month locked in the app (a later sell from the same folio), or leave a later sell short.
+ */
+transactionsRoute.put('/:id/units', validate('json', TransactionUnitsSchema), async (c) => {
+  const { quantity } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  const existing = await findTransaction(db, c.req.param('id'));
+  const trade = await liveTradeOf(db, existing.id);
+  if (existing.type !== 'investment' || !trade) {
+    throw validationError('Only an investment has units to enter');
+  }
+  if (trade.quantity !== null) {
+    throw validationError('The units are already entered: edit the investment to change them');
+  }
+  const now = nowIso();
+  const statements = await tradeStatements(
+    db,
+    {
+      transactionId: existing.id,
+      type: existing.type,
+      status: existing.status,
+      date: existing.date,
+      amount: existing.amount,
+      currency: existing.currency,
+      folioId: trade.folioId,
+      quantity,
+      charges: trade.charges,
+    },
+    trade,
+    now,
+  );
+  await db.batch([
+    db.update(transactions).set({ updatedAt: now }).where(eq(transactions.id, existing.id)),
+    ...statements,
+  ]);
+  return c.json(await respond(db, existing.id));
+});
+
 /** Soft delete (R15): the row stays, with deleted_at set. */
 transactionsRoute.delete('/:id', async (c) => {
   const db = getDb(c.env.DB);
   const existing = await findTransaction(db, c.req.param('id'));
   await assertMonthsOpen(db, [existing.date]);
   const now = nowIso();
-  await db
-    .update(transactions)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(eq(transactions.id, existing.id));
+  // Its trade goes too, unless a later sell needs the units it bought.
+  const trade = await tradeStatements(db, null, await liveTradeOf(db, existing.id), now);
+  await db.batch([
+    db
+      .update(transactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(transactions.id, existing.id)),
+    ...trade,
+  ]);
   return c.body(null, 204);
 });
 

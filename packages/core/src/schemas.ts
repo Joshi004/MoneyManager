@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { MONTH_RE, isValidDate } from './dates';
+import { FOLIO_STATUSES, INSTRUMENT_TYPES } from './investments';
 
 // ---------- Primitives ----------
 
@@ -54,7 +55,15 @@ export type AccountType = z.infer<typeof AccountTypeSchema>;
 export const AccountStatusSchema = z.enum(['active', 'closed']);
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 
-export const TXN_TYPES = ['expense', 'income', 'transfer', 'refund'] as const;
+/** `investment` and `redemption` move money into and out of a holding (SPEC §6.6, Phase 7). */
+export const TXN_TYPES = [
+  'expense',
+  'income',
+  'transfer',
+  'refund',
+  'investment',
+  'redemption',
+] as const;
 export const TxnTypeSchema = z.enum(TXN_TYPES);
 export type TxnType = z.infer<typeof TxnTypeSchema>;
 
@@ -154,6 +163,14 @@ export const TransactionSchema = z.object({
   /** Unused since Phase 3 (superseded by `baseRate`); always null. */
   fxRate: z.number().nullable(),
   isAdjustment: z.boolean(),
+  /** An investment's or redemption's instrument, or the instrument that paid a dividend. */
+  instrumentId: IdSchema.nullable(),
+  /** Investments and redemptions: the trade they created (SPEC §6.6, v0.12). */
+  folioId: IdSchema.nullable(),
+  /** Units × 1000 (`QUANTITY_SCALE`); null for a mutual-fund buy whose units are pending. */
+  quantity: z.int().nullable(),
+  /** Brokerage and taxes, part of `amount` (minor units). */
+  charges: MinorSchema.nullable(),
   labels: z.array(LabelRefSchema),
   ...timestamps,
 });
@@ -241,6 +258,14 @@ export const TransactionCreateSchema = z.object({
   location: optionalText(100),
   status: TxnStatusSchema.default('confirmed'),
   source: TxnSourceSchema.default('manual'),
+  /** A dividend's instrument (income only; investments and redemptions take it from the folio). */
+  instrumentId: IdSchema.nullish(),
+  /** Investments and redemptions: the folio the trade is in. */
+  folioId: IdSchema.nullish(),
+  /** Units × 1000; required for a sell and a stock buy, null for pending mutual-fund units. */
+  quantity: z.int().positive({ message: 'Enter a quantity above zero' }).nullish(),
+  /** Brokerage and taxes included in the amount. */
+  charges: MinorSchema.min(0, { message: "Charges can't be negative" }).nullish(),
   /** Replaces the transaction's labels. */
   labelIds: z.array(IdSchema).max(20, { message: 'At most 20 labels' }).optional(),
 });
@@ -433,3 +458,121 @@ export interface JobsResponse {
   jobs: JobInfo[];
   recent: JobRun[];
 }
+
+// ---------- Portfolio (Phase 7.7, SPEC §6.6 "Portfolio screen") ----------
+
+const quantitySchema = z.int({ message: 'Enter a quantity' });
+const ratioPart = z
+  .int({ message: 'Enter a whole number' })
+  .min(1, { message: 'At least 1' })
+  .max(1000, { message: 'At most 1000' });
+
+/** An NSE symbol as typed: trimmed, upper case (e.g. `RELIANCE`, `M&M`, `BAJAJ-AUTO`). */
+const SymbolSchema = z
+  .string()
+  .trim()
+  .transform((s) => s.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z0-9&-]{1,20}$/, { message: 'Use the NSE symbol, e.g. RELIANCE' }));
+
+const AmfiCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{3,8}$/, { message: 'Use the AMFI scheme code, e.g. 122639' });
+
+const PlatformSchema = z
+  .string()
+  .trim()
+  .min(1, { message: 'Enter the platform, e.g. Zerodha' })
+  .max(40, { message: 'At most 40 characters' });
+
+export const InstrumentCreateSchema = z.object({
+  id: IdSchema.optional(),
+  type: z.enum(INSTRUMENT_TYPES),
+  name: name(80),
+  symbol: SymbolSchema.nullish(),
+  amfiCode: AmfiCodeSchema.nullish(),
+  /** Equity: a sector from `EQUITY_SECTORS`; MF: the fund category (e.g. Flexi Cap). */
+  sector: optionalText(40),
+  currency: CurrencySchema.default('INR'),
+  notes: optionalText(500),
+  /** Its first folio. */
+  platform: PlatformSchema,
+  folioNumber: optionalText(40),
+});
+export type InstrumentCreate = z.input<typeof InstrumentCreateSchema>;
+
+/** The type and currency stay as created. */
+export const InstrumentUpdateSchema = z
+  .object({
+    name: name(80),
+    symbol: SymbolSchema.nullish(),
+    amfiCode: AmfiCodeSchema.nullish(),
+    sector: optionalText(40),
+    notes: optionalText(500),
+  })
+  .partial();
+export type InstrumentUpdate = z.input<typeof InstrumentUpdateSchema>;
+
+export const FolioCreateSchema = z.object({
+  id: IdSchema.optional(),
+  instrumentId: IdSchema,
+  platform: PlatformSchema,
+  folioNumber: optionalText(40),
+  status: z.enum(FOLIO_STATUSES).default('active'),
+});
+export type FolioCreate = z.input<typeof FolioCreateSchema>;
+
+export const FolioUpdateSchema = FolioCreateSchema.omit({ id: true, instrumentId: true })
+  .extend({ status: z.enum(FOLIO_STATUSES) })
+  .partial();
+export type FolioUpdate = z.input<typeof FolioUpdateSchema>;
+
+const manualTradeBase = {
+  folioId: IdSchema,
+  date: DateSchema,
+  notes: optionalText(200),
+};
+
+/**
+ * A trade entered without a transaction (SPEC v0.13). Buys and sells are investments and
+ * redemptions instead. Quantities × 1000, prices × 10⁴, amounts in minor units.
+ */
+export const ManualTradeSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...manualTradeBase,
+    kind: z.literal('opening'),
+    quantity: quantitySchema.positive({ message: 'Enter a quantity above zero' }),
+    price: z.int({ message: 'Enter a price' }).positive({ message: 'Enter a price above zero' }),
+  }),
+  z.object({
+    ...manualTradeBase,
+    kind: z.enum(['split', 'bonus']),
+    ratioFrom: ratioPart,
+    ratioTo: ratioPart,
+  }),
+  z.object({
+    ...manualTradeBase,
+    kind: z.literal('correction'),
+    /** Signed changes of the quantity and the cost. */
+    quantity: quantitySchema,
+    amount: MinorSchema,
+    notes: z
+      .string()
+      .trim()
+      .min(1, { message: 'Say what the correction is for' })
+      .max(200, { message: 'At most 200 characters' }),
+  }),
+]);
+export type ManualTradeInput = z.infer<typeof ManualTradeSchema>;
+export type ManualTradeCreate = z.input<typeof ManualTradeSchema> & { id?: string };
+
+export const PriceSetSchema = z.object({
+  date: DateSchema,
+  price: z.int({ message: 'Enter a price' }).positive({ message: 'Enter a price above zero' }),
+});
+export type PriceSet = z.input<typeof PriceSetSchema>;
+
+/** PUT /api/transactions/:id/units: the units of a pending fund buy. */
+export const TransactionUnitsSchema = z.object({
+  quantity: quantitySchema.positive({ message: 'Enter a quantity above zero' }),
+});
