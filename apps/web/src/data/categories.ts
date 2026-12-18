@@ -23,7 +23,8 @@ function useInvalidateCategories() {
 export function useCreateCategory() {
   const invalidate = useInvalidateCategories();
   return useMutation({
-    mutationFn: (input: CategoryCreate) => request<Category>('POST', '/categories', { body: input }),
+    mutationFn: (input: CategoryCreate) =>
+      request<Category>('POST', '/categories', { body: input }),
     onSuccess: invalidate,
   });
 }

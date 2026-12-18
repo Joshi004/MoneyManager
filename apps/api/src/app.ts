@@ -13,6 +13,7 @@ import { categoriesRoute } from './routes/categories';
 import { fxRoute } from './routes/fx';
 import { healthRoute } from './routes/health';
 import { jobsRoute } from './routes/jobs';
+import { monthsRoute } from './routes/months';
 import { settingsRoute } from './routes/settings';
 import { summaryRoute } from './routes/summary';
 import { transactionsRoute } from './routes/transactions';
@@ -28,6 +29,7 @@ app.route('/api/summary', summaryRoute);
 app.route('/api/settings', settingsRoute);
 app.route('/api/fx', fxRoute);
 app.route('/api/jobs', jobsRoute);
+app.route('/api/months', monthsRoute);
 
 app.onError(handleError);
 app.notFound(handleNotFound);

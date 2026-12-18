@@ -9,7 +9,7 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 | [DESIGN.md](DESIGN.md) | How it's built: tables, endpoints, screens, calculations |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents working on the code |
 
-**Current state:** Phase 3. The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). It holds test data only: daily use starts once all phases are built (SPEC v0.4).
+**Current state:** Phase 4 (built locally; production has Phases 1–2 until the next approved deploy). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
 ## Prerequisites
 
@@ -96,7 +96,8 @@ To change the database schema: edit `apps/api/src/db/schema.ts`, run `pnpm --fil
 ```
 apps/api        Hono API on Cloudflare Workers + D1 database; also serves the web app in production
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
-packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries (pure, tested)
+packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries,
+                month-end tally (pure, tested)
 scripts/mac/    Weekly backup job (launchd)
 docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)
@@ -113,4 +114,8 @@ data/           Your private files: never committed (see data/README.md)
 - **Start over with an empty database**: `pnpm db:reset:local`.
 - **The form asks for a rate** ("1 AED in INR"): the stored rate is over 7 days old and no rate source answered. Enter the rate from your bank or app; or open More → System status → Run now and check the job's message.
 - **"N transactions in another currency were saved before exchange rates existed"** on Home: open each one and save it; it's valued at the current rate.
+- **"November 2026 is locked"** when saving a transaction: that month is closed. Open More → Month close → the month → **Unlock month** (give a reason), make the change, then close it again.
+- **Month close asks for a month-end rate**: no rate source answered for the month's last day and no current rate is stored. Enter the rate (1 AED in INR) from your bank or a rate site for that date.
+- **Investments in the tally**: until Phase 7, record a SIP or share purchase as a transfer to an account of type **Other** (e.g. "Investments"); the tally counts it as invested, not spent. Wallets belong in type **Wallet**, so they stay in Total Cash.
+- **Errors about `month_closes` locally after pulling**: run `pnpm db:migrate:local`.
 - **Errors about `fx_rates` or `base_rate` locally after pulling**: run `pnpm db:migrate:local`. If migration `0001` was applied in an earlier form, run `pnpm db:reset:local` (it empties the local database).

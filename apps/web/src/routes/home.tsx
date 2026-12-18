@@ -1,5 +1,11 @@
-import type { CurrencyTotals } from '@mm/core';
-import { ChevronDownIcon, PlusIcon, ReceiptIcon, WalletIcon } from 'lucide-react';
+import { addMonths, currentMonth, type CurrencyTotals } from '@mm/core';
+import {
+  CalendarCheckIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  ReceiptIcon,
+  WalletIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { SyncIndicator } from '@/components/app-status';
@@ -10,7 +16,15 @@ import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
 import { Button } from '@/components/ui/button';
 import { Card, Skeleton } from '@/components/ui/misc';
-import { useAccounts, useCategories, useSettings, useSummary, useTransactions } from '@/data';
+import {
+  useAccounts,
+  useCategories,
+  useMonths,
+  useSettings,
+  useSummary,
+  useTransactions,
+} from '@/data';
+import { monthLabel } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -39,6 +53,7 @@ export function HomePage() {
   return (
     <div>
       <PageHeader title="Home" actions={<SyncIndicator />} />
+      <CloseMonthPrompt />
       <MonthPicker month={month} onChange={setMonth} />
 
       {/* Month totals in the base currency (SPEC §6.3), with the per-currency breakdown. */}
@@ -189,6 +204,23 @@ export function HomePage() {
 }
 
 /** Spending and income for one currency (the base totals, or one original currency). */
+/** "November 2026 isn't closed yet": shown while last month is open (SPEC §6.4). */
+function CloseMonthPrompt() {
+  const months = useMonths();
+  const last = addMonths(currentMonth(), -1);
+  const item = months.data?.find((m) => m.month === last);
+  if (item?.status !== 'open') return null;
+  return (
+    <Card className="mb-3 flex items-center gap-3 p-3" data-testid="close-month-prompt">
+      <CalendarCheckIcon className="size-5 shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-sm">{monthLabel(last)} isn't closed yet.</span>
+      <Button asChild size="sm">
+        <Link to={`/months/${last}/close`}>Close month</Link>
+      </Button>
+    </Card>
+  );
+}
+
 function TotalsCard({ totals: t, label }: { totals: CurrencyTotals; label: string }) {
   const money = useMoney();
   return (

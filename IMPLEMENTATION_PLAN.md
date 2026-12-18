@@ -32,8 +32,8 @@ It has two readers:
 |---|---|---|---|---|---|
 | 1 | Local MVP: accounts and expenses on your Mac | A | L | ✅ | 2026-12-17 (test suites) |
 | 2 | Go live: Cloudflare, Google login, iPhone app, backups | A | M | ✅ | 2026-12-17 |
-| 3 | Multi-currency and automatic exchange rates | B | M | 🟨 | |
-| 4 | Month-end close and tally | B | M | ⬜ | |
+| 3 | Multi-currency and automatic exchange rates | B | M | ✅ | 2026-12-18 |
+| 4 | Month-end close and tally | B | M | 🔍 | |
 | 5 | Import history from the cash sheet | B | M | ⬜ | |
 | 6 | Reports and trends | B | M | ⬜ | |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ⬜ | |
@@ -394,7 +394,7 @@ The app goes online at a private address like `https://money-manager.<your-name>
 
 ## Phase 3: Multi-currency and automatic exchange rates
 
-**Status:** 🟨 · **Milestone:** B · **Size:** M · **Depends on:** Phase 2
+**Status:** ✅ · **Milestone:** B · **Size:** M · **Depends on:** Phase 2
 
 ### In plain words
 The app fetches exchange rates every morning by itself. Your Mashreq AED balance and any foreign-currency card spends are converted to INR, so totals become one number, with the breakdown by currency one tap away. For a foreign spend you can record both "USD 20" and "₹1,712 actually charged". This phase also adds the first **scheduled job**, and a "System status" screen showing when each job last ran.
@@ -420,7 +420,7 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 - [x] 3.9 Home and summaries in the base currency, with a per-currency breakdown. Account balances shown in their own currency plus the base equivalent at today's rate.
 - [x] 3.10 More → System status: each job's last run, result and message, with a "Run now" button (protected endpoint). Document how to test scheduled jobs locally (`wrangler dev --test-scheduled`).
 - [x] 3.11 Tests: conversion and rounding, fallback when the primary source fails (mocked), the latest/stale/owner-entered rate rule, rates kept on edit, summaries in the base currency.
-- [ ] 3.12 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [x] 3.12 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record. *(Docs and record done; the production migration and deploy are deferred by the owner, see the completion record.)*
 
 ### 🧪 How you verify
 1. More → System status → the exchange-rate job shows a successful run today. If it hasn't run yet, tap "Run now".
@@ -430,7 +430,7 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
 5. The next day, System status shows the job ran again by itself.
 
 ### Completion record
-- Completed on: 2026-12-18 locally (3.1–3.11). Production (3.12) waits for the owner's approval.
+- Completed on: 2026-12-18 (built and tested locally; commit `dca9910`).
 - What was built (key files):
   - Core: `packages/core/src/fx.ts` (scaled rates, `convert`, `applyRate`, `impliedRate`, `isRateFresh`, `foreignSide`, `baseAmounts`, jsDelivr/Frankfurter parsers, AED peg); `summary.ts` `baseMonthSummary`; `validate.ts` (cross-currency transfers, original amounts); `schemas.ts` (`baseRate`, FX and jobs types).
   - API: migration `0001_phase3_fx.sql` (`fx_rates` one row per currency, `job_runs`, `transactions.base_rate`/`counter_base_amount`/`amount_is_estimate`); `src/lib/fx-sources.ts` (latest rates, fallback chain, fixture); `src/lib/fx.ts` (current rates, the rate rule `resolveBase`, `baseBalance`); `src/jobs/` (registry, `fx-rates` job, run log); `src/routes/fx.ts`, `jobs.ts`; base amounts in `transactions.ts`, `summary.ts`, `accounts.ts`; Worker entry split into `src/index.ts` (fetch + scheduled) and `src/app.ts`; Cron Trigger `0 1 * * *` in `wrangler.jsonc`.
@@ -447,13 +447,13 @@ The app fetches exchange rates every morning by itself. Your Mashreq AED balance
   - A transfer between two foreign currencies (e.g. AED → USD) values its second side at the current rate on each save; rare, revisit if it happens.
   - The web bundle's existing ~620 kB chunk warning is unchanged.
 - Notes for the next phase: Phase 4's FX effect = balances revalued at month-end rates − flows at their stored `base_rate`, plus the conversion difference of transfers (`counter_base_amount − base_amount`). Store the month-end rate per foreign currency with the close.
-- Owner verified on:
+- Owner verified on: 2026-12-18. The owner reviewed the phase and accepted it, to revisit any issues later. Not yet in production: migration `0001` (`pnpm db:migrate:remote`, which backs up first), `pnpm run deploy` and a first Run now need the owner's approval. 🧪 1, 2 and 5 can be checked after that deploy.
 
 ---
 
 ## Phase 4: Month-end close and tally
 
-**Status:** ⬜ · **Milestone:** B · **Size:** M · **Depends on:** Phase 3
+**Status:** 🔍 · **Milestone:** B · **Size:** M · **Depends on:** Phase 3
 
 ### In plain words
 This is the heart of the app. Once a month, the **Close Month** wizard:
@@ -472,14 +472,14 @@ This is the heart of the app. Once a month, the **Close Month** wizard:
 **Out:** balances filled from statements (11) · history months (5) · investment market values (8).
 
 ### 🤖 Agent checklist
-- [ ] 4.1 Schema: `month_close` (month `YYYY-MM`, status open/locked, kind full/snapshot_only, totals, legacy metrics, notes, locked_at, unlock reasons), `account_snapshots` (month, account, actual closing balance, source manual/statement/import), and the **month-end rate per foreign currency** stored with the close (prefilled from the latest rate, or fetched for the month's last day, and editable; SPEC v0.5: there is no daily rate history).
-- [ ] 4.2 `packages/core/tally`: pure functions implementing **SPEC §6.4 exactly**, including its "Precise definitions" (opening balance rule, expected closing, per-account unaccounted, FX revaluation, conversion differences, FX effect, Total Cash, implied outflow, implied spend, counted expense, unaccounted spend) and the legacy metrics table.
-- [ ] 4.3 Tests: golden cases, including the old sheet's July 2020 row (443,106 + 90,800 − 514,948 = **18,958** Total Reduction; Deficit **−8,958**); credit cards; lending; FX gain and loss; a cross-currency transfer; and the identity "Σ per-account unaccounted (base) = overall unaccounted spend".
-- [ ] 4.4 API: `GET /api/months` (list with status and headline numbers), `GET /api/months/:month` (a live draft tally for an open month, stored figures for a locked one), `PUT /api/months/:month/snapshots`, `POST /api/months/:month/lock`, `POST /api/months/:month/unlock` (requires a reason, which is stored).
-- [ ] 4.5 Lock enforcement: creating, editing or deleting a transaction dated in a locked month returns 409 with a clear message. The UI shows a lock icon and offers "Unlock month".
-- [ ] 4.6 Wizard (works on the phone, best on the Mac): pick a month (default: last month) → enter actual balances (the expected balance shown beside each, with a "Matches" button that copies it) → review the tally → resolve gaps (jump to add a transaction for that account, or "Record gap as Unaccounted", which creates an adjustment as described in SPEC §6.2) → lock, with optional notes (like the sheet's Comments column).
-- [ ] 4.7 Months list and month summary page: tally, legacy metrics, category breakdown, notes.
-- [ ] 4.8 API tests for the lock rules. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [x] 4.1 Schema: `month_close` (month `YYYY-MM`, status open/locked, kind full/snapshot_only, totals, legacy metrics, notes, locked_at, unlock reasons), `account_snapshots` (month, account, actual closing balance, source manual/statement/import), and the **month-end rate per foreign currency** stored with the close (prefilled from the latest rate, or fetched for the month's last day, and editable; SPEC v0.5: there is no daily rate history).
+- [x] 4.2 `packages/core/tally`: pure functions implementing **SPEC §6.4 exactly**, including its "Precise definitions" (opening balance rule, expected closing, per-account unaccounted, FX revaluation, conversion differences, FX effect, Total Cash, implied outflow, implied spend, counted expense, unaccounted spend) and the legacy metrics table.
+- [x] 4.3 Tests: golden cases, including the old sheet's July 2020 row (443,106 + 90,800 − 514,948 = **18,958** Total Reduction; Deficit **−8,958**); credit cards; lending; FX gain and loss; a cross-currency transfer; and the identity "Σ per-account unaccounted (base) = overall unaccounted spend".
+- [x] 4.4 API: `GET /api/months` (list with status and headline numbers), `GET /api/months/:month` (a live draft tally for an open month, stored figures for a locked one), `PUT /api/months/:month/snapshots`, `POST /api/months/:month/lock`, `POST /api/months/:month/unlock` (requires a reason, which is stored). Also (SPEC v0.6): `PUT /api/months/:month/rates` (edit the month-end and opening rates) and `POST /api/months/:month/adjustments` (record an account's gap as Unaccounted; the server computes the gap).
+- [x] 4.5 Lock enforcement: creating, editing or deleting a transaction dated in a locked month returns 409 with a clear message. The UI shows a lock icon and offers "Unlock month".
+- [x] 4.6 Wizard (works on the phone, best on the Mac): pick a month (default: last month) → enter actual balances (the expected balance shown beside each, with a "Matches" button that copies it) → review the tally → resolve gaps (jump to add a transaction for that account, or "Record gap as Unaccounted", which creates an adjustment as described in SPEC §6.2) → lock, with optional notes (like the sheet's Comments column).
+- [x] 4.7 Months list and month summary page: tally, legacy metrics, category breakdown, notes.
+- [x] 4.8 API tests for the lock rules. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record. *(Tests, docs and record done; the deploy waits for the owner's approval, see the completion record.)*
 
 ### 🧪 How you verify
 *(Local test data.)*
@@ -491,12 +491,28 @@ This is the heart of the app. Once a month, the **Close Month** wizard:
 6. When your first real month ends, close it in production.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-18 (built and tested locally; not committed).
 - What was built (key files):
-- New dependencies:
+  - SPEC v0.6 (§6.4 precise definitions: accounts in a month, Total Cash vs `other` accounts, Net invested, month-end and opening rates, gaps and locking, the legacy metrics as the app reads them; decision log, changelog).
+  - Core: `packages/core/src/tally.ts` (`computeTally`, `isTotalCashType`, `foreignCurrencies`, `gapAdjustment`, `lockBlockers`, the `MonthDetail`/`MonthListItem` response types); `dates.ts` `lastDayOfMonth`, `monthLabel`; `categories.ts` `SALARY_ID`, `INTEREST_ID`, `DIVIDEND_ID`; `schemas.ts` month inputs.
+  - API: migration `0002_phase4_close.sql` (`month_closes`, `account_snapshots`, `month_rates`); `src/lib/months.ts` (tally loading, `ensureMonthRates`, `assertMonthsOpen`, `assertNoLockedFrom`, `monthDetail`); `src/lib/fx-sources.ts` `fetchRatesOn` (dated files); `src/routes/months.ts` (list, detail, snapshots, rates, adjustments, lock, unlock); lock checks in `routes/transactions.ts` and `routes/accounts.ts`.
+  - Web: `routes/months.tsx` (months list, month summary), `routes/month-close.tsx` (wizard), `components/tally.tsx`, `components/month-lock.tsx`, `lib/gap-label.ts`, `data/months.ts`; More → Month close; Home "isn't closed yet" prompt; lock icon on transaction rows; read-only form with Unlock month in locked months; `?accountId=`, `?date=`, `?returnTo=` on Add.
+  - Tests: core `tally.test.ts` (18) + schema and date tests; API `test/months.test.ts` (16); E2E `e2e/07-month-close.spec.ts` (3). Totals: 140 core + 21 web + 76 API unit/API tests, 39 E2E, all passing; typecheck and lint clean.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - Owner's decision (SPEC v0.6): until Phase 7, Net invested = transfers from Total Cash accounts into `other` accounts − transfers back. SIPs go to an "Investments" account of type Other; the sheet's "Wallets/Other" is a Wallet account.
+  - Two endpoints beyond 4.4's list (added to 4.4): `PUT /api/months/:month/rates` and `POST /api/months/:month/adjustments` (the server computes the gap).
+  - Month-end rates are prefilled from a dated source for the month's last day (latest rate as fallback); the first closed month also stores an opening rate per currency.
+  - The wizard has three steps (Balances → Review and resolve → Lock); the month is picked from More → Month close or the Home prompt, which default to last month (`/months/close` redirects there).
+  - A locked month also blocks changes to an account's opening balance or date that would alter it.
+  - Fixed a Phase 1 bug found here: `PATCH /api/accounts/:id` without `openingBalance` reset it to 0 (`AccountUpdateSchema` kept the create schema's default). The web form always sent it, so it hadn't shown.
 - Known issues / follow-ups:
-- Notes for the next phase:
+  - "Ended" uses the Worker's UTC clock: from 00:00 to 05:30 IST on the 1st, last month still counts as current.
+  - Frankfurter v1 (fallback source) is deprecated in favour of v2 but still served; move both fetchers to v2 when convenient.
+  - Unlocking a month doesn't recompute later locked months; their stored figures stay as locked (by design: they never change silently).
+  - The legacy metrics' formulas stay provisional until the full sheet is read in Phase 5 (Q4).
+  - The web bundle's ~620 kB chunk warning is unchanged.
+- Notes for the next phase: Phase 5 imports history months as `month_closes.kind = 'snapshot_only'` with `account_snapshots.source = 'import'` and `month_rates` fetched per month (`fetchRatesOn` exists). The next month's legacy Total Cash and Asset Value are read from the previous locked close's columns, so imported months should be stored locked with those columns filled.
 - Owner verified on:
 
 ---

@@ -7,4 +7,5 @@ export * from './ids';
 export * from './money';
 export * from './schemas';
 export * from './summary';
+export * from './tally';
 export * from './validate';

@@ -1,0 +1,391 @@
+/**
+ * Month-end close in the Worker (SPEC §6.4, Phase 4): loading what the tally needs, month-end
+ * rates, and the lock rule. The figures are computed by packages/core tally.ts (R16).
+ */
+import {
+  addMonths,
+  computeTally,
+  conflict,
+  crossRate,
+  currentMonth,
+  foreignCurrencies,
+  lastDayOfMonth,
+  lockBlockers,
+  monthLabel,
+  monthOf,
+  newId,
+  nowIso,
+  type MonthDetail,
+  type MonthRate,
+  type MonthTally,
+  type UnlockEntry,
+} from '@mm/core';
+import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import {
+  accountSnapshots,
+  accounts,
+  categories,
+  monthCloses,
+  monthRates,
+  transactions,
+  type MonthCloseRow,
+  type MonthRateRow,
+} from '../db/schema';
+import type { Db } from './db';
+import { currentCross, loadRates } from './fx';
+import { fetchRatesOn, type FxSourceEnv } from './fx-sources';
+
+/** A month is over once the current month is later (server clock). */
+export const hasEnded = (month: string, now: Date = new Date()) => month < currentMonth(now);
+
+export async function findClose(db: Db, month: string): Promise<MonthCloseRow | undefined> {
+  return db.query.monthCloses.findFirst({
+    where: and(eq(monthCloses.month, month), isNull(monthCloses.deletedAt)),
+  });
+}
+
+/** The locked months among those of the given dates. */
+async function lockedAmong(db: Db, months: readonly string[]): Promise<string[]> {
+  if (months.length === 0) return [];
+  const rows = await db
+    .select({ month: monthCloses.month })
+    .from(monthCloses)
+    .where(
+      and(
+        inArray(monthCloses.month, [...months]),
+        eq(monthCloses.status, 'locked'),
+        isNull(monthCloses.deletedAt),
+      ),
+    );
+  return rows.map((r) => r.month).sort();
+}
+
+/** 409 when any of the dates falls in a locked month (SPEC §6.4). */
+export async function assertMonthsOpen(
+  db: Db,
+  dates: readonly (string | null | undefined)[],
+  what = 'its transactions',
+): Promise<void> {
+  const months = [...new Set(dates.filter((d): d is string => !!d).map(monthOf))];
+  const [locked] = await lockedAmong(db, months);
+  if (locked) {
+    throw conflict(`${monthLabel(locked)} is locked. Unlock it to change ${what}.`);
+  }
+}
+
+/** 409 when a locked month exists from `month` on (account opening balance or date changes). */
+export async function assertNoLockedFrom(db: Db, month: string): Promise<void> {
+  const [row] = await db
+    .select({ month: monthCloses.month })
+    .from(monthCloses)
+    .where(
+      and(
+        gte(monthCloses.month, month),
+        eq(monthCloses.status, 'locked'),
+        isNull(monthCloses.deletedAt),
+      ),
+    )
+    .orderBy(monthCloses.month)
+    .limit(1);
+  if (row) {
+    throw conflict(
+      `${monthLabel(row.month)} is locked, and this change would alter it. Unlock it first.`,
+    );
+  }
+}
+
+const parseLog = (json: string): UnlockEntry[] => {
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? (value as UnlockEntry[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+async function loadMonthRates(db: Db, months: readonly string[]): Promise<MonthRateRow[]> {
+  return db
+    .select()
+    .from(monthRates)
+    .where(and(inArray(monthRates.month, [...months]), isNull(monthRates.deletedAt)));
+}
+
+/** "1 currency = x base" for each currency from per-USD quotes of one fetch. */
+async function fetchCross(
+  env: FxSourceEnv,
+  date: string,
+  currencies: readonly string[],
+  base: string,
+): Promise<Map<string, { rate: number; date: string }>> {
+  const out = new Map<string, { rate: number; date: string }>();
+  if (currencies.length === 0) return out;
+  try {
+    const { quotes } = await fetchRatesOn(date, [...currencies, base], env);
+    const table = Object.fromEntries(quotes.map((q) => [q.currency, q.rateScaled]));
+    const dates = new Map(quotes.map((q) => [q.currency, q.date]));
+    for (const c of currencies) {
+      const rate = crossRate(c, base, table);
+      if (rate !== null) out.set(c, { rate, date: dates.get(c) ?? dates.get(base) ?? date });
+    }
+  } catch (e) {
+    console.warn(`Month-end rates for ${date}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return out;
+}
+
+interface ResolvedRates {
+  rates: MonthRate[];
+  closing: Record<string, number>;
+  opening: Record<string, number>;
+}
+
+/**
+ * The month-end and opening rates for the foreign currencies of a month (SPEC §6.4). Missing
+ * ones are fetched once for the month's (or previous month's) last day, else the latest rate is
+ * used. They're saved only for an ended month (`persist`), so the current month's draft never
+ * stores a rate that would go stale.
+ */
+export async function ensureMonthRates(
+  db: Db,
+  env: FxSourceEnv,
+  month: string,
+  base: string,
+  currencies: readonly string[],
+  persist: boolean,
+): Promise<ResolvedRates> {
+  const previous = addMonths(month, -1);
+  const rows = await loadMonthRates(db, [month, previous]);
+  const own = new Map(rows.filter((r) => r.month === month).map((r) => [r.currency, r]));
+  const prev = new Map(rows.filter((r) => r.month === previous).map((r) => [r.currency, r]));
+
+  const needClosing = currencies.filter((c) => !own.has(c));
+  const needOpening = currencies.filter((c) => !prev.has(c) && own.get(c)?.openingRate == null);
+  const [fetchedClosing, fetchedOpening] = await Promise.all([
+    fetchCross(env, lastDayOfMonth(month), needClosing, base),
+    fetchCross(env, lastDayOfMonth(previous), needOpening, base),
+  ]);
+  let latest: Awaited<ReturnType<typeof loadRates>> | undefined;
+  const latestCross = async (c: string) => {
+    latest ??= await loadRates(db);
+    return currentCross(latest, c, base);
+  };
+
+  const now = nowIso();
+  const result: ResolvedRates = { rates: [], closing: {}, opening: {} };
+  for (const c of currencies) {
+    const row = own.get(c);
+    let closingRate = row?.closingRate ?? null;
+    let closingSource = row?.closingSource ?? null;
+    let rateDate = row?.rateDate ?? null;
+    if (closingRate === null) {
+      const fetched = fetchedClosing.get(c);
+      const fallback = fetched ? null : await latestCross(c);
+      if (fetched) [closingRate, closingSource, rateDate] = [fetched.rate, 'fetched', fetched.date];
+      else if (fallback)
+        [closingRate, closingSource, rateDate] = [fallback.rate, 'latest', fallback.rateDate];
+    }
+
+    let openingRate = prev.get(c)?.closingRate ?? row?.openingRate ?? null;
+    const openingFrom = prev.has(c) ? 'previous' : openingRate !== null ? 'this' : null;
+    let newOpening: number | null = null;
+    if (openingRate === null) {
+      const fetched = fetchedOpening.get(c);
+      newOpening = fetched?.rate ?? (await latestCross(c))?.rate ?? null;
+      openingRate = newOpening;
+    }
+
+    if (persist && closingRate !== null && (!row || newOpening !== null)) {
+      const values = {
+        closingRate,
+        closingSource: closingSource ?? 'latest',
+        rateDate,
+        openingRate: row?.openingRate ?? newOpening,
+      };
+      await db
+        .insert(monthRates)
+        .values({ id: newId(), month, currency: c, ...values, createdAt: now, updatedAt: now })
+        .onConflictDoUpdate({
+          target: [monthRates.month, monthRates.currency],
+          set: { openingRate: values.openingRate, updatedAt: now },
+        });
+    }
+
+    if (closingRate !== null) result.closing[c] = closingRate;
+    if (openingRate !== null) result.opening[c] = openingRate;
+    result.rates.push({
+      currency: c,
+      closingRate,
+      closingSource,
+      closingRateDate: rateDate,
+      openingRate,
+      openingFrom: openingFrom ?? (openingRate !== null ? 'this' : null),
+    });
+  }
+  return result;
+}
+
+/** The stored rates of a locked month, for display. */
+async function storedRates(
+  db: Db,
+  month: string,
+  currencies: readonly string[],
+): Promise<MonthRate[]> {
+  const previous = addMonths(month, -1);
+  const rows = await loadMonthRates(db, [month, previous]);
+  return currencies.map((c) => {
+    const own = rows.find((r) => r.month === month && r.currency === c);
+    const prev = rows.find((r) => r.month === previous && r.currency === c);
+    const openingRate = prev?.closingRate ?? own?.openingRate ?? null;
+    return {
+      currency: c,
+      closingRate: own?.closingRate ?? null,
+      closingSource: own?.closingSource ?? null,
+      closingRateDate: own?.rateDate ?? null,
+      openingRate,
+      openingFrom: prev ? 'previous' : openingRate !== null ? 'this' : null,
+    };
+  });
+}
+
+/** Everything `computeTally` needs except the rates. */
+async function loadTallyRows(db: Db, month: string) {
+  const previous = addMonths(month, -1);
+  const [accountRows, txnRows, categoryRows, snapshotRows, previousClose] = await Promise.all([
+    db
+      .select({
+        id: accounts.id,
+        name: accounts.name,
+        type: accounts.type,
+        currency: accounts.currency,
+        openingBalance: accounts.openingBalance,
+        openingDate: accounts.openingDate,
+        status: accounts.status,
+        closedOn: accounts.closedOn,
+      })
+      .from(accounts)
+      .where(isNull(accounts.deletedAt))
+      .orderBy(accounts.name),
+    db
+      .select({
+        type: transactions.type,
+        status: transactions.status,
+        date: transactions.date,
+        accountId: transactions.accountId,
+        counterAccountId: transactions.counterAccountId,
+        amount: transactions.amount,
+        counterAmount: transactions.counterAmount,
+        currency: transactions.currency,
+        categoryId: transactions.categoryId,
+        baseAmount: transactions.baseAmount,
+        counterBaseAmount: transactions.counterBaseAmount,
+        deletedAt: transactions.deletedAt,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.status, 'confirmed'),
+          isNull(transactions.deletedAt),
+          lte(transactions.date, lastDayOfMonth(month)),
+        ),
+      ),
+    db
+      .select({ id: categories.id, name: categories.name, parentId: categories.parentId })
+      .from(categories),
+    db
+      .select({
+        month: accountSnapshots.month,
+        accountId: accountSnapshots.accountId,
+        balance: accountSnapshots.balance,
+      })
+      .from(accountSnapshots)
+      .where(
+        and(inArray(accountSnapshots.month, [month, previous]), isNull(accountSnapshots.deletedAt)),
+      ),
+    findClose(db, previous),
+  ]);
+  const snapshots = (m: string) =>
+    new Map(snapshotRows.filter((r) => r.month === m).map((r) => [r.accountId, r.balance]));
+  return {
+    accounts: accountRows,
+    transactions: txnRows,
+    categories: categoryRows,
+    previousSnapshots: snapshots(previous),
+    snapshots: snapshots(month),
+    previous:
+      previousClose?.status === 'locked'
+        ? { legacyTotalCash: previousClose.legacyTotalCash, assetValue: previousClose.assetValue }
+        : null,
+  };
+}
+
+/** The live tally of a month, with its rates (fetched and stored when the month has ended). */
+export async function liveTally(
+  db: Db,
+  env: FxSourceEnv,
+  month: string,
+  base: string,
+): Promise<{ tally: MonthTally; rates: MonthRate[]; accountName: (id: string) => string }> {
+  const rows = await loadTallyRows(db, month);
+  const input = { month, baseCurrency: base, ...rows, closingRates: {}, openingRates: {} };
+  // A first pass finds the month's accounts, hence the foreign currencies that need rates.
+  const currencies = foreignCurrencies(computeTally(input));
+  const resolved = await ensureMonthRates(db, env, month, base, currencies, hasEnded(month));
+  const tally = computeTally({
+    ...input,
+    closingRates: resolved.closing,
+    openingRates: resolved.opening,
+  });
+  const names = new Map(rows.accounts.map((a) => [a.id, a.name]));
+  return { tally, rates: resolved.rates, accountName: (id) => names.get(id) ?? id };
+}
+
+/** GET /api/months/:month: a live draft for an open month, the stored figures for a locked one. */
+export async function monthDetail(
+  db: Db,
+  env: FxSourceEnv,
+  month: string,
+  base: string,
+): Promise<MonthDetail> {
+  const close = await findClose(db, month);
+  const ended = hasEnded(month);
+  const common = {
+    month,
+    kind: close?.kind ?? 'full',
+    ended,
+    notes: close?.notes ?? null,
+    lockedAt: close?.lockedAt ?? null,
+    unlockLog: parseLog(close?.unlockLogJson ?? '[]'),
+  } as const;
+  if (close?.status === 'locked' && close.figuresJson) {
+    const tally = JSON.parse(close.figuresJson) as MonthTally;
+    return {
+      ...common,
+      status: 'locked',
+      tally,
+      rates: await storedRates(db, month, foreignCurrencies(tally)),
+      canLock: false,
+      lockBlockers: [],
+    };
+  }
+  const { tally, rates, accountName } = await liveTally(db, env, month, base);
+  const blockers = lockBlockers(tally, { ended, accountName });
+  return {
+    ...common,
+    status: 'open',
+    tally,
+    rates,
+    canLock: blockers.length === 0,
+    lockBlockers: blockers,
+  };
+}
+
+/** Create the month's close row (open) if it doesn't exist yet. */
+export async function ensureClose(db: Db, month: string): Promise<void> {
+  const now = nowIso();
+  await db
+    .insert(monthCloses)
+    .values({ id: newId(), month, createdAt: now, updatedAt: now })
+    .onConflictDoNothing({ target: monthCloses.month });
+}
+
+export { parseLog };

@@ -1,0 +1,421 @@
+/**
+ * Month-end close and tally (SPEC §6.4, "Precise definitions"). Pure functions: the API loads the
+ * rows, this computes every figure, and the result is what a locked month stores.
+ *
+ * Rates here are "1 unit of the currency = x base", scaled by 10¹⁰ (the same convention as
+ * `transactions.base_rate`), so `applyRate` converts directly.
+ */
+import { accountBalance, countsTowardBalance, transactionEffect } from './balance';
+import type { BalanceTransaction } from './balance';
+import { DIVIDEND_ID, INTEREST_ID, SALARY_ID } from './categories';
+import { addMonths, lastDayOfMonth } from './dates';
+import { applyRate } from './fx';
+import type {
+  Account,
+  AccountType,
+  CategoryTotal,
+  MonthKind,
+  MonthRateSource,
+  MonthStatus,
+  Transaction,
+} from './schemas';
+import { baseMonthSummary, type SummaryCategory } from './summary';
+
+/** Account types counted in Total Cash. `other` accounts are reconciled but sit outside it. */
+export function isTotalCashType(type: AccountType): boolean {
+  return type !== 'other';
+}
+
+export type TallyAccount = Pick<
+  Account,
+  'id' | 'name' | 'type' | 'currency' | 'openingBalance' | 'openingDate' | 'status' | 'closedOn'
+>;
+
+export type TallyTransaction = BalanceTransaction &
+  Pick<Transaction, 'currency' | 'categoryId' | 'baseAmount' | 'counterBaseAmount'>;
+
+export interface TallyInput {
+  month: string;
+  baseCurrency: string;
+  accounts: readonly TallyAccount[];
+  /** Confirmed, non-deleted transactions; anything after the month is ignored. */
+  transactions: readonly TallyTransaction[];
+  categories: readonly SummaryCategory[];
+  /** Actual closing balances of the previous month, by account id. */
+  previousSnapshots: ReadonlyMap<string, number>;
+  /** Actual closing balances of this month, by account id. */
+  snapshots: ReadonlyMap<string, number>;
+  /** This month's month-end rate per foreign currency ("1 currency = x base", scaled). */
+  closingRates: Readonly<Record<string, number>>;
+  /** The previous month-end rate per foreign currency. */
+  openingRates: Readonly<Record<string, number>>;
+  /** Legacy figures stored with the previous month's close, if it is locked. */
+  previous: { legacyTotalCash: number | null; assetValue: number | null } | null;
+}
+
+export interface TallyAccountRow {
+  accountId: string;
+  name: string;
+  type: AccountType;
+  currency: string;
+  inTotalCash: boolean;
+  /** Still open on the month's last day (closed accounts need no actual balance). */
+  openAtMonthEnd: boolean;
+  /** All amounts below up to `actual` are in the account's currency. */
+  opening: number;
+  openingSource: 'snapshot' | 'computed';
+  flows: number;
+  expected: number;
+  actual: number | null;
+  /** expected − actual (positive = money missing from the account). */
+  unaccounted: number | null;
+  // In the base currency:
+  openingBase: number;
+  flowsBase: number;
+  expectedBase: number;
+  actualBase: number | null;
+  unaccountedBase: number | null;
+  /** Foreign accounts only; 0 for base-currency accounts. */
+  fxRevaluation: number;
+}
+
+export interface TallyTotals {
+  openingTotalCash: number;
+  /** Actual balances; expected where an actual one is still missing (draft). */
+  closingTotalCash: number;
+  income: number;
+  expenses: number;
+  refunds: number;
+  /** Expenses − refunds (gaps recorded as "Unaccounted" included). */
+  countedExpense: number;
+  netInvested: number;
+  conversionDifference: number;
+  fxRevaluation: number;
+  /** FX revaluation + conversion differences (positive = gain). */
+  fxEffect: number;
+  /** Opening Total Cash + income − closing Total Cash (the sheet's "Total Reduction" basis). */
+  impliedOutflow: number;
+  impliedSpend: number;
+  unaccountedSpend: number;
+}
+
+export interface LegacyMetrics {
+  previousTotalCash: number;
+  /** Total Cash without credit-card debt. */
+  totalCash: number;
+  fixedIncome: number;
+  otherIncome: number;
+  totalReduction: number;
+  invested: number;
+  deficit: number;
+  assetValue: number;
+  cashAssetEq: number;
+  passiveIncome: number;
+}
+
+export interface MonthTally {
+  month: string;
+  baseCurrency: string;
+  accounts: TallyAccountRow[];
+  totals: TallyTotals;
+  legacy: LegacyMetrics;
+  /** Base currency, Total Cash accounts only (matches `countedExpense` and `income`). */
+  spendingByCategory: CategoryTotal[];
+  incomeByCategory: CategoryTotal[];
+  /** Foreign transactions in the month without a base amount (counted as 0). */
+  unconvertedCount: number;
+  /** Accounts open at month end without an actual balance yet. */
+  missingSnapshots: string[];
+  /** Foreign currencies without a month-end (or opening) rate; their accounts count as 0. */
+  missingRates: string[];
+}
+
+/**
+ * An account belongs to month M if it was opened by M's last day and either wasn't closed before
+ * M's first day or still has transactions in M.
+ */
+function inMonth(a: TallyAccount, month: string, hasTxns: boolean): boolean {
+  if (a.openingDate > lastDayOfMonth(month)) return false;
+  const closedBefore = a.status === 'closed' && a.closedOn !== null && a.closedOn < `${month}-01`;
+  return !closedBefore || hasTxns;
+}
+
+export function computeTally(input: TallyInput): MonthTally {
+  const { month, baseCurrency: base } = input;
+  const monthEnd = lastDayOfMonth(month);
+  const previousEnd = lastDayOfMonth(addMonths(month, -1));
+  const byId = new Map(input.accounts.map((a) => [a.id, a]));
+
+  const counted = input.transactions.filter((t) => countsTowardBalance(t) && t.date <= monthEnd);
+  // M's transactions, keeping the opening-date rule of balances (SPEC §6.1).
+  const touches = (t: TallyTransaction, id: string) =>
+    t.accountId === id || (t.type === 'transfer' && t.counterAccountId === id);
+  const inM = counted.filter((t) => t.date.startsWith(`${month}-`));
+  const touched = new Set(inM.flatMap((t) => [t.accountId, t.counterAccountId ?? t.accountId]));
+  const scope = input.accounts.filter((a) => inMonth(a, month, touched.has(a.id)));
+  const scopeIds = new Set(scope.map((a) => a.id));
+  const isTc = (id: string | null) => {
+    const a = id ? byId.get(id) : undefined;
+    return !!a && scopeIds.has(a.id) && isTotalCashType(a.type);
+  };
+  const isOther = (id: string | null) => {
+    const a = id ? byId.get(id) : undefined;
+    return !!a && scopeIds.has(a.id) && !isTotalCashType(a.type);
+  };
+  const applies = (t: TallyTransaction, id: string | null) => {
+    const a = id ? byId.get(id) : undefined;
+    return !!a && t.date >= a.openingDate;
+  };
+
+  // Base amounts of each side; null when a foreign side has none (saved before Phase 3).
+  const unconverted = new Set<TallyTransaction>();
+  const sentBase = (t: TallyTransaction): number => {
+    const v = t.baseAmount ?? (t.currency === base ? t.amount : null);
+    if (v === null) unconverted.add(t);
+    return v ?? 0;
+  };
+  const receivedBase = (t: TallyTransaction): number => {
+    const counterCurrency = byId.get(t.counterAccountId ?? '')?.currency;
+    const v =
+      t.counterBaseAmount ?? (counterCurrency === base ? (t.counterAmount ?? t.amount) : null);
+    if (v === null) unconverted.add(t);
+    return v ?? 0;
+  };
+
+  // A rate is needed only for a non-zero foreign amount; a missing one counts as 0 and is listed.
+  const missingRates = new Set<string>();
+  const toBase = (amount: number, currency: string, table: Readonly<Record<string, number>>) => {
+    if (currency === base || amount === 0) return amount;
+    const r = table[currency];
+    if (r === undefined) {
+      missingRates.add(currency);
+      return 0;
+    }
+    return applyRate(amount, currency, base, r);
+  };
+
+  const rows: TallyAccountRow[] = scope.map((a) => {
+    const prevSnapshot = input.previousSnapshots.get(a.id);
+    const opening = prevSnapshot ?? accountBalance(a, counted, previousEnd);
+    let flows = 0;
+    let flowsBase = 0;
+    for (const t of inM) {
+      if (!touches(t, a.id) || t.date < a.openingDate) continue;
+      flows += transactionEffect(t, a.id);
+      if (t.accountId === a.id) {
+        const sign = t.type === 'income' || t.type === 'refund' ? 1 : -1;
+        flowsBase += sign * sentBase(t);
+      }
+      if (t.type === 'transfer' && t.counterAccountId === a.id) flowsBase += receivedBase(t);
+    }
+    const expected = opening + flows;
+    const actual = input.snapshots.get(a.id) ?? null;
+    const unaccounted = actual === null ? null : expected - actual;
+    const foreign = a.currency !== base;
+    const openingBase = toBase(opening, a.currency, input.openingRates);
+    const expectedBase = toBase(expected, a.currency, input.closingRates);
+    return {
+      accountId: a.id,
+      name: a.name,
+      type: a.type,
+      currency: a.currency,
+      inTotalCash: isTotalCashType(a.type),
+      openAtMonthEnd: !(a.status === 'closed' && a.closedOn !== null && a.closedOn <= monthEnd),
+      opening,
+      openingSource: prevSnapshot === undefined ? 'computed' : 'snapshot',
+      flows,
+      expected,
+      actual,
+      unaccounted,
+      openingBase,
+      flowsBase,
+      expectedBase,
+      actualBase: actual === null ? null : toBase(actual, a.currency, input.closingRates),
+      unaccountedBase:
+        unaccounted === null ? null : toBase(unaccounted, a.currency, input.closingRates),
+      fxRevaluation: foreign ? expectedBase - openingBase - flowsBase : 0,
+    };
+  });
+
+  // Overall tally over the Total Cash accounts.
+  const tcRows = rows.filter((r) => r.inTotalCash);
+  const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
+  const closingOf = (r: TallyAccountRow) => r.actualBase ?? r.expectedBase;
+  let income = 0;
+  let expenses = 0;
+  let refunds = 0;
+  let netInvested = 0;
+  let conversionDifference = 0;
+  const tcTxns: (TallyTransaction & { baseAmount: number })[] = [];
+  for (const t of inM) {
+    if (t.type === 'transfer') {
+      const fromTc = isTc(t.accountId) && applies(t, t.accountId);
+      const toTc = isTc(t.counterAccountId) && applies(t, t.counterAccountId);
+      if (fromTc && toTc) conversionDifference += receivedBase(t) - sentBase(t);
+      else if (fromTc && isOther(t.counterAccountId)) netInvested += sentBase(t);
+      else if (toTc && isOther(t.accountId)) netInvested -= receivedBase(t);
+      continue;
+    }
+    if (!isTc(t.accountId) || !applies(t, t.accountId)) continue;
+    const amount = sentBase(t);
+    if (t.type === 'income') income += amount;
+    else if (t.type === 'expense') expenses += amount;
+    else refunds += amount;
+    tcTxns.push({ ...t, baseAmount: amount });
+  }
+  const openingTotalCash = sum(tcRows.map((r) => r.openingBase));
+  const closingTotalCash = sum(tcRows.map(closingOf));
+  const fxRevaluation = sum(tcRows.map((r) => r.fxRevaluation));
+  const fxEffect = fxRevaluation + conversionDifference;
+  const countedExpense = expenses - refunds;
+  const impliedOutflow = openingTotalCash + income - closingTotalCash;
+  const impliedSpend = impliedOutflow - netInvested + fxEffect;
+
+  // Category breakdown (base currency, Total Cash accounts) and the legacy income splits.
+  const { totals: byCategory } = baseMonthSummary(tcTxns, input.categories, month, base);
+  const incomeIn = (ids: readonly string[]) =>
+    sum(
+      byCategory.incomeByCategory
+        .filter((c) => ids.includes(c.categoryId ?? ''))
+        .map((c) => c.amount),
+    );
+
+  const legacyRows = tcRows.filter((r) => r.type !== 'credit_card');
+  const legacyTotalCash = sum(legacyRows.map(closingOf));
+  const previousTotalCash =
+    input.previous?.legacyTotalCash ?? sum(legacyRows.map((r) => r.openingBase));
+  const fixedIncome = incomeIn([SALARY_ID]);
+  const totalReduction = previousTotalCash + income - legacyTotalCash;
+  const assetValue = (input.previous?.assetValue ?? 0) + netInvested;
+
+  return {
+    month,
+    baseCurrency: base,
+    accounts: rows,
+    totals: {
+      openingTotalCash,
+      closingTotalCash,
+      income,
+      expenses,
+      refunds,
+      countedExpense,
+      netInvested,
+      conversionDifference,
+      fxRevaluation,
+      fxEffect,
+      impliedOutflow,
+      impliedSpend,
+      unaccountedSpend: impliedSpend - countedExpense,
+    },
+    legacy: {
+      previousTotalCash,
+      totalCash: legacyTotalCash,
+      fixedIncome,
+      otherIncome: income - fixedIncome,
+      totalReduction,
+      invested: netInvested,
+      deficit: netInvested - totalReduction,
+      assetValue,
+      cashAssetEq: legacyTotalCash + assetValue,
+      passiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]),
+    },
+    spendingByCategory: byCategory.spendingByCategory,
+    incomeByCategory: byCategory.incomeByCategory,
+    unconvertedCount: unconverted.size,
+    missingSnapshots: rows
+      .filter((r) => r.openAtMonthEnd && r.actual === null)
+      .map((r) => r.accountId),
+    missingRates: [...missingRates].sort(),
+  };
+}
+
+/** Foreign currencies used by the accounts of a month (those that need month-end rates). */
+export function foreignCurrencies(tally: Pick<MonthTally, 'accounts' | 'baseCurrency'>): string[] {
+  return [
+    ...new Set(tally.accounts.map((r) => r.currency).filter((c) => c !== tally.baseCurrency)),
+  ].sort();
+}
+
+/**
+ * What "Record gap as Unaccounted" creates for a gap (expected − actual, account currency):
+ * an expense when money is missing, an income when there is more than expected. Null if none.
+ */
+export function gapAdjustment(gap: number): { type: 'expense' | 'income'; amount: number } | null {
+  if (gap === 0) return null;
+  return gap > 0 ? { type: 'expense', amount: gap } : { type: 'income', amount: -gap };
+}
+
+/** Why a month can't be locked yet (SPEC §6.4); empty when it can. */
+export function lockBlockers(
+  tally: MonthTally,
+  opts: { ended: boolean; accountName?: (id: string) => string },
+): string[] {
+  const out: string[] = [];
+  if (!opts.ended) out.push('The month hasn’t ended yet.');
+  if (tally.missingSnapshots.length > 0) {
+    const names = tally.missingSnapshots.map((id) => opts.accountName?.(id) ?? id);
+    out.push(`Enter the actual balance for ${names.join(', ')}.`);
+  }
+  if (tally.missingRates.length > 0) {
+    out.push(`Enter the month-end rate for ${tally.missingRates.join(', ')}.`);
+  }
+  if (tally.unconvertedCount > 0) {
+    out.push(
+      `${tally.unconvertedCount} foreign transaction(s) have no amount in ${tally.baseCurrency}: open and save each one.`,
+    );
+  }
+  return out;
+}
+
+// ---------- API responses ----------
+
+export interface MonthRate {
+  currency: string;
+  /** This month's month-end rate ("1 currency = x base", scaled); null until one is found. */
+  closingRate: number | null;
+  closingSource: MonthRateSource | null;
+  /** The date the closing rate was published for (the month's last day, or the latest rate's). */
+  closingRateDate: string | null;
+  /** The previous month-end rate used for the FX revaluation. */
+  openingRate: number | null;
+  /** previous: the previous month's stored rate; this: stored with this month (no previous close). */
+  openingFrom: 'previous' | 'this' | null;
+}
+
+export interface UnlockEntry {
+  at: string;
+  reason: string;
+}
+
+export interface MonthDetail {
+  month: string;
+  status: MonthStatus;
+  kind: MonthKind;
+  /** The month is over (only ended months can be locked). */
+  ended: boolean;
+  notes: string | null;
+  lockedAt: string | null;
+  unlockLog: UnlockEntry[];
+  /** Live for an open month; the stored figures for a locked one. */
+  tally: MonthTally;
+  rates: MonthRate[];
+  canLock: boolean;
+  lockBlockers: string[];
+}
+
+export interface MonthHeadline {
+  totalCash: number;
+  income: number;
+  countedExpense: number;
+  netInvested: number;
+  fxEffect: number;
+  unaccountedSpend: number;
+}
+
+export interface MonthListItem {
+  month: string;
+  status: MonthStatus;
+  lockedAt: string | null;
+  /** Stored figures of a locked month; null while open. */
+  headline: MonthHeadline | null;
+}

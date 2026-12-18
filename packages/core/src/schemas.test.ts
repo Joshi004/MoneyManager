@@ -3,12 +3,29 @@ import { STARTER_CATEGORIES, UNACCOUNTED_ID, UNCATEGORIZED_ID } from './categori
 import { newId } from './ids';
 import {
   AccountCreateSchema,
+  AccountUpdateSchema,
   IdSchema,
+  MonthRatesSchema,
+  MonthUnlockSchema,
   TransactionCreateSchema,
   TransactionQuerySchema,
 } from './schemas';
 
 describe('schemas', () => {
+  it('leaves the opening balance out of a partial account update', () => {
+    expect(AccountUpdateSchema.parse({ name: 'HDFC Savings' })).toEqual({ name: 'HDFC Savings' });
+    expect(AccountUpdateSchema.parse({ openingBalance: 0 })).toEqual({ openingBalance: 0 });
+  });
+
+  it('validates month inputs', () => {
+    expect(MonthUnlockSchema.safeParse({ reason: '  ' }).success).toBe(false);
+    expect(MonthUnlockSchema.parse({ reason: ' Forgot a spend ' }).reason).toBe('Forgot a spend');
+    expect(
+      MonthRatesSchema.safeParse({ rates: [{ currency: 'aed', closingRate: 0 }] }).success,
+    ).toBe(false);
+    expect(MonthRatesSchema.parse({ rates: [{ currency: 'aed' }] }).rates[0]!.currency).toBe('AED');
+  });
+
   it('fills defaults on a transaction', () => {
     const parsed = TransactionCreateSchema.parse({
       date: '2026-12-17',

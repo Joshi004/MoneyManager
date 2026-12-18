@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.5 (Phase 3 in progress) |
+| **Status** | Draft v0.6 (Phase 4 in progress) |
 | **Last updated** | 2026-12-18 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -154,30 +154,39 @@ Unaccounted      = Expected closing − Actual closing      → shows which acco
 ```
 Total Cash        = Σ (bank + wallet + cash + lent balances) − credit-card debt
 Implied outflow   = Opening Total Cash + Income − Closing Total Cash      (the sheet's "Total Reduction")
-Implied spend     = Implied outflow − Net invested (investments − redemptions) + FX effect
+Implied spend     = Implied outflow − Net invested + FX effect
 Counted expense   = Σ confirmed expenses − refunds   (includes gaps recorded as "Unaccounted")
 Unaccounted spend = Implied spend − Counted expense                      → target: close to 0
 ```
 
 **Precise definitions** (used by the tally code and its tests)
 - Month M covers transactions whose local calendar date falls from the 1st to the last day of M.
+- *Accounts in M*: every account opened on or before M's last day and not closed before M's first day. The **Total Cash accounts** are those of type bank, wallet, cash, lent and credit_card. Accounts of type `other` are reconciled the same way but sit **outside** Total Cash.
+- *Net invested* (until Phase 7 adds investments) = base amount of transfers from Total Cash accounts into `other` accounts − base amount received by Total Cash accounts from `other` accounts. SIPs are recorded as transfers to an `other` account such as "Investments" (owner's choice, v0.6).
+- *Income* and *Counted expense* in the tally count only transactions on Total Cash accounts, at their stored base amounts.
 - *Opening balance* of an account for M = its actual closing snapshot for M−1 if one exists; otherwise its opening balance plus the effect of all confirmed transactions before M.
 - *Expected closing* = opening + effect of M's confirmed transactions. *Unaccounted (account)* = expected − actual, in the account's currency, converted at M's month-end rate.
 - *FX revaluation* of a foreign-currency account = expected closing × M's month-end rate − opening × the previous month-end rate − Σ base amounts of M's transactions on that account (signed by their effect). Base-currency accounts have none.
+- *Month-end rates*: one per foreign currency, stored with M's close, prefilled with the rate for M's last day from a dated source (the latest rate if that fails), and editable. The *previous month-end rate* is M−1's stored rate; when M−1 has no close, an opening rate (M−1's last day, editable) is stored with M's close instead.
 - *Conversion difference* of a cross-currency transfer = base amount received − base amount sent.
 - *FX effect* = Σ FX revaluation + Σ conversion differences (positive = gain).
-- Identity, checked by tests: Σ per-account unaccounted (in base currency) = overall unaccounted spend, up to rounding.
+- Identity, checked by tests: Σ per-account unaccounted (in base currency) over the Total Cash accounts = overall unaccounted spend, up to rounding.
+
+**Gaps and locking**
+- *Record gap as Unaccounted* creates an `expense` (expected > actual) or `income` (expected < actual) for the gap on that account, in the "Unaccounted" category, flagged as an adjustment, dated M's last day and valued at M's month-end rate.
+- Only a month that has ended can be locked. Locking needs an actual balance for every account in M that is still open at month end, a month-end rate for every foreign currency, and no foreign transaction without a base amount. Locking stores the tally's figures, so later rate changes never alter them.
+- A locked month rejects creating, editing or deleting any transaction dated in it (an edit checks both the old and the new date), changes to its actual balances and rates, and changes to an account's opening balance or opening date that would alter it. Unlocking requires a reason; every unlock is kept in a log, and the stored figures are recomputed at the next lock.
 
 **Legacy metrics** are still computed, so the history since June 2020 stays continuous with the old sheet:
 
 | Sheet column | Meaning, as worked out from the sheet |
 |---|---|
-| Total Cash | Σ bank balances + Wallets/Other + Lent Amount |
-| Total Reduction | Previous Total Cash + Fixed Income + Other Income − current Total Cash |
-| Deficit | Invested Last Month − Total Reduction |
-| Asset Value | Running total of amounts invested |
+| Total Cash | Σ bank balances + Wallets/Other + Lent Amount (in the app: Total Cash without credit-card debt) |
+| Total Reduction | Previous Total Cash + Fixed Income + Other Income − current Total Cash (in the app: Fixed Income = the Salary category, Other Income = all other income) |
+| Deficit | Invested Last Month − Total Reduction (in the app: the month's Net invested) |
+| Asset Value | Running total of amounts invested (in the app: the previous close's Asset Value + Net invested; history arrives in Phase 5) |
 | CashAsset Eq | Total Cash + Asset Value |
-| Passive Income | Dividends, interest, etc. |
+| Passive Income | Dividends, interest, etc. (in the app: the Interest and Dividend categories) |
 
 > ⚠️ These formulas were inferred from the first two rows only. The roles of **Extracted Money** and **Counted Expense**, and which month each dated row describes (the row dated 1 July probably holds balances at the end of June), must be confirmed against the full sheet during import (Phase 5, §14 Q4).
 
@@ -520,6 +529,9 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **The latest rate is used if at most 7 days old, shown and editable; otherwise the owner enters it.** No averaging | An average isn't a rate anyone got; asking only when rates are missing keeps entry fast |
 | 2026-12-18 | **Month-end rates are stored with each month's close** (Phase 4) and fetched once per month for imported history (Phase 5) | The tally's FX revaluation needs one rate per month, not per day |
 | 2026-12-18 | **Transactions store the received side's base amount (`counter_base_amount`) and an estimated/actual flag (`amount_is_estimate`)** | Phase 4's conversion difference needs both sides; foreign spends are often entered before the card's actual charge is known |
+| 2026-12-18 | **Until Phase 7, Net invested = transfers from Total Cash accounts into `other` accounts, minus transfers back**; SIPs are recorded as transfers to an "Investments" account of type `other`, and the sheet's "Wallets/Other" is a `wallet` account | Owner's choice (Phase 4): automatic, no manual figure, and the per-account identity stays exact. Phase 7 replaces it with real investment transactions |
+| 2026-12-18 | **Month-end rates are prefilled from a dated source for the month's last day**, the latest rate as fallback, editable; the first closed month also stores an opening rate | Closing usually happens days after month end, when the latest rate has moved; the FX revaluation needs the previous month's rate |
+| 2026-12-18 | **Locking stores the tally's figures; a locked month also blocks edits to account opening balances and dates that would change it** | Locked months must not change silently (§6.4) |
 
 ## 16. Glossary
 
@@ -553,4 +565,5 @@ Placed in `data/` (never committed):
 | 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
 | 2026-12-17 | v0.3 | Opening-date rule for account balances (§6.1). Q10 resolved: two-level starter categories. |
 | 2026-12-17 | v0.4 | Daily use deferred until all phases are built; Q11 (live start date) and owner input 1 move to "before daily use". Free-tier figures re-verified (§7.7). Installing the weekly backup job moves to go-live. |
+| 2026-12-18 | v0.6 | §6.4: accounts in a month, Total Cash vs `other` accounts, Net invested from transfers to `other` accounts until Phase 7, tally income and expense on Total Cash accounts, month-end and opening rates, gaps and locking rules, the app's reading of the legacy metrics. |
 | 2026-12-18 | v0.5 | Q2 resolved: base currency INR; currencies INR, AED, USD. §6.3: latest rate per currency only (no daily history), the rate stored on each transaction, the 7-day freshness rule with owner entry as fallback, estimated vs actual amounts, both sides of cross-currency transfers, how amounts are shown, an FX-effect example, month-end rates stored at close. |

@@ -4,6 +4,7 @@ export * from './categories';
 export * from './fx';
 export * from './jobs';
 export * from './local-prefs';
+export * from './months';
 export * from './query-client';
 export * from './settings';
 export * from './summary';

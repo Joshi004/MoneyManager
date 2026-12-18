@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, currentMonth, isValidDate, monthOf, todayLocal } from './dates';
+import {
+  addMonths,
+  currentMonth,
+  isValidDate,
+  lastDayOfMonth,
+  monthLabel,
+  monthOf,
+  todayLocal,
+} from './dates';
 
 describe('dates', () => {
   it('validates real calendar dates', () => {
@@ -22,5 +30,9 @@ describe('dates', () => {
     expect(addMonths('2026-12', 1)).toBe('2027-01');
     expect(addMonths('2027-01', -1)).toBe('2026-12');
     expect(addMonths('2026-03', -14)).toBe('2025-01');
+    expect(lastDayOfMonth('2026-11')).toBe('2026-11-30');
+    expect(lastDayOfMonth('2024-02')).toBe('2024-02-29');
+    expect(lastDayOfMonth('2026-12')).toBe('2026-12-31');
+    expect(monthLabel('2026-11')).toBe('November 2026');
   });
 });

@@ -1,7 +1,13 @@
 import type { Category, Transaction } from '@mm/core';
-import { ArrowDownLeftIcon, ArrowLeftRightIcon, ArrowUpRightIcon, Undo2Icon } from 'lucide-react';
+import {
+  ArrowDownLeftIcon,
+  ArrowLeftRightIcon,
+  ArrowUpRightIcon,
+  LockIcon,
+  Undo2Icon,
+} from 'lucide-react';
 import { Link } from 'react-router';
-import type { AccountWithBalance } from '@/data';
+import { useLockedMonths, type AccountWithBalance } from '@/data';
 import { categoryPath } from '@/lib/categories';
 import { useMoney } from '@/lib/format';
 import { transferLabel } from '@/lib/labels';
@@ -24,6 +30,7 @@ export function TransactionRow({
   categories: readonly Category[];
 }) {
   const money = useMoney();
+  const locked = useLockedMonths()(txn.date);
   const account = accounts.find((a) => a.id === txn.accountId);
   const counter = accounts.find((a) => a.id === txn.counterAccountId);
   const Icon = ICON[txn.type];
@@ -69,7 +76,16 @@ export function TransactionRow({
         <Icon className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{title}</span>
+        <span className="flex items-center gap-1 truncate font-medium">
+          <span className="truncate">{title}</span>
+          {locked ? (
+            <LockIcon
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-label="In a locked month"
+              data-testid="txn-locked"
+            />
+          ) : null}
+        </span>
         <span className="block truncate text-sm text-muted-foreground">
           {subtitle}
           {txn.note ? ` · ${txn.note}` : ''}

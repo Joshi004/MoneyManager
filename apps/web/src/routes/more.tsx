@@ -1,9 +1,21 @@
-import { ActivityIcon, ChevronRightIcon, SettingsIcon, TagsIcon } from 'lucide-react';
+import {
+  ActivityIcon,
+  CalendarCheckIcon,
+  ChevronRightIcon,
+  SettingsIcon,
+  TagsIcon,
+} from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '@/components/page-header';
 import { Card } from '@/components/ui/misc';
 
 const ITEMS = [
+  {
+    to: '/months',
+    label: 'Month close',
+    hint: 'Check balances, tally and lock a month',
+    icon: CalendarCheckIcon,
+  },
   { to: '/more/categories', label: 'Categories', hint: 'Add, rename and archive', icon: TagsIcon },
   {
     to: '/more/settings',

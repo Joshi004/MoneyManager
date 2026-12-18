@@ -177,7 +177,10 @@ export const AccountCreateSchema = z.object({
 });
 export type AccountCreate = z.input<typeof AccountCreateSchema>;
 
-export const AccountUpdateSchema = AccountCreateSchema.omit({ id: true }).partial();
+// No default for the opening balance here: a partial update without it must leave it unchanged.
+export const AccountUpdateSchema = AccountCreateSchema.omit({ id: true })
+  .extend({ openingBalance: MinorSchema })
+  .partial();
 export type AccountUpdate = z.input<typeof AccountUpdateSchema>;
 
 export const AccountCloseSchema = z.object({ closedOn: DateSchema.optional() });
@@ -255,6 +258,55 @@ export const SettingsUpdateSchema = z
   })
   .partial();
 export type SettingsUpdate = z.input<typeof SettingsUpdateSchema>;
+
+// ---------- Month close (Phase 4, SPEC §6.4) ----------
+
+export const MonthStatusSchema = z.enum(['open', 'locked']);
+export type MonthStatus = z.infer<typeof MonthStatusSchema>;
+export type MonthKind = 'full' | 'snapshot_only';
+export type SnapshotSource = 'manual' | 'statement' | 'import';
+/** fetched: a dated source for the month's last day; latest: the current rate; owner: typed. */
+export type MonthRateSource = 'fetched' | 'latest' | 'owner';
+
+export const MonthParamSchema = z.object({ month: MonthSchema });
+
+export const MonthSnapshotsSchema = z.object({
+  balances: z
+    .array(z.object({ accountId: IdSchema, balance: MinorSchema }))
+    .min(1, { message: 'Enter at least one balance' })
+    .max(200),
+});
+export type MonthSnapshotsInput = z.input<typeof MonthSnapshotsSchema>;
+
+/** Rates are "1 currency = x base", scaled by 10¹⁰ (see fx.ts). */
+const scaledRate = z.int().positive({ message: 'Enter a rate above zero' });
+export const MonthRatesSchema = z.object({
+  rates: z
+    .array(
+      z.object({
+        currency: CurrencySchema,
+        closingRate: scaledRate.optional(),
+        openingRate: scaledRate.optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+export type MonthRatesInput = z.input<typeof MonthRatesSchema>;
+
+export const MonthAdjustmentSchema = z.object({ accountId: IdSchema });
+
+export const MonthLockSchema = z.object({ notes: optionalText(1000) });
+export type MonthLockInput = z.input<typeof MonthLockSchema>;
+
+export const MonthUnlockSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(1, { message: 'Give a reason for unlocking' })
+    .max(500, { message: 'At most 500 characters' }),
+});
+export type MonthUnlockInput = z.input<typeof MonthUnlockSchema>;
 
 // ---------- Summary response ----------
 

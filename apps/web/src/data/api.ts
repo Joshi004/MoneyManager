@@ -41,7 +41,7 @@ function sessionExpired(status: number): ApiError {
 }
 
 export async function request<T>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   options: { body?: unknown; query?: Query } = {},
 ): Promise<T> {

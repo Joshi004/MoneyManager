@@ -40,6 +40,22 @@ export function addMonths(month: string, delta: number): string {
   return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}`;
 }
 
+/** The last calendar day of a month: lastDayOfMonth('2026-02') → '2026-02-28'. */
+export function lastDayOfMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return `${month}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+}
+
+/** A month in words for messages: '2026-11' → 'November 2026'. */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
+    month: 'long',
+    timeZone: 'UTC',
+  });
+  return `${name} ${y}`;
+}
+
 /** UTC ISO timestamp, e.g. for created_at / updated_at. */
 export function nowIso(now: Date = new Date()): string {
   return now.toISOString();

@@ -1,0 +1,470 @@
+import { describe, expect, it } from 'vitest';
+import { DIVIDEND_ID, SALARY_ID, STARTER_CATEGORIES, UNACCOUNTED_ID } from './categories';
+import { decimalToScaled } from './fx';
+import {
+  computeTally,
+  foreignCurrencies,
+  gapAdjustment,
+  lockBlockers,
+  type TallyAccount,
+  type TallyInput,
+  type TallyTransaction,
+} from './tally';
+
+// Synthetic data only. Amounts are minor units (₹1 = 100).
+const M = '2026-11';
+const seedCategoryId = (name: string) => STARTER_CATEGORIES.find((c) => c.name === name)!.id;
+const FOOD = seedCategoryId('Food');
+const categories = STARTER_CATEGORIES.map(({ id, name, parentId }) => ({ id, name, parentId }));
+const rate = (r: string) => decimalToScaled(r);
+
+function account(
+  id: string,
+  type: TallyAccount['type'] = 'bank',
+  openingBalance = 0,
+  over: Partial<TallyAccount> = {},
+): TallyAccount {
+  return {
+    id,
+    name: id.toUpperCase(),
+    type,
+    currency: 'INR',
+    openingBalance,
+    openingDate: '2026-01-01',
+    status: 'active',
+    closedOn: null,
+    ...over,
+  };
+}
+
+function t(
+  p: Partial<TallyTransaction> & Pick<TallyTransaction, 'type' | 'accountId' | 'amount'>,
+): TallyTransaction {
+  const currency = p.currency ?? 'INR';
+  return {
+    status: 'confirmed',
+    date: `${M}-10`,
+    counterAccountId: null,
+    counterAmount: p.type === 'transfer' ? p.amount : null,
+    categoryId: p.type === 'transfer' ? null : FOOD,
+    baseAmount: currency === 'INR' ? p.amount : null,
+    counterBaseAmount: p.type === 'transfer' && currency === 'INR' ? p.amount : null,
+    deletedAt: null,
+    ...p,
+    currency,
+  };
+}
+
+function tally(over: Partial<TallyInput>) {
+  return computeTally({
+    month: M,
+    baseCurrency: 'INR',
+    accounts: [],
+    transactions: [],
+    categories,
+    previousSnapshots: new Map(),
+    snapshots: new Map(),
+    closingRates: {},
+    openingRates: {},
+    previous: null,
+    ...over,
+  });
+}
+
+/** Actual balances equal to the expected ones, so only the effect under test shows. */
+function matching(input: Partial<TallyInput>) {
+  const draft = tally(input);
+  return tally({
+    ...input,
+    snapshots: new Map(draft.accounts.map((r) => [r.accountId, r.expected])),
+  });
+}
+
+describe('computeTally: legacy metrics', () => {
+  it("reproduces the old sheet's July 2020 row (Total Reduction 18,958; Deficit −8,958)", () => {
+    const result = tally({
+      accounts: [account('pnb'), account('investments', 'other')],
+      previousSnapshots: new Map([['pnb', 443_106_00]]),
+      transactions: [
+        t({ type: 'income', accountId: 'pnb', amount: 90_800_00, categoryId: SALARY_ID }),
+        t({
+          type: 'transfer',
+          accountId: 'pnb',
+          counterAccountId: 'investments',
+          amount: 10_000_00,
+        }),
+        t({ type: 'expense', accountId: 'pnb', amount: 8_958_00 }),
+      ],
+      snapshots: new Map([
+        ['pnb', 514_948_00],
+        ['investments', 10_000_00],
+      ]),
+      previous: { legacyTotalCash: 443_106_00, assetValue: 0 },
+    });
+    expect(result.legacy).toMatchObject({
+      previousTotalCash: 443_106_00,
+      totalCash: 514_948_00,
+      fixedIncome: 90_800_00,
+      otherIncome: 0,
+      totalReduction: 18_958_00,
+      invested: 10_000_00,
+      deficit: -8_958_00,
+      assetValue: 10_000_00,
+      cashAssetEq: 524_948_00,
+    });
+    // 443,106 + 90,800 − 514,948 = 18,958 implied outflow; − 10,000 invested = 8,958 spent.
+    expect(result.totals).toMatchObject({
+      impliedOutflow: 18_958_00,
+      netInvested: 10_000_00,
+      impliedSpend: 8_958_00,
+      countedExpense: 8_958_00,
+      unaccountedSpend: 0,
+    });
+  });
+
+  it('takes the previous Total Cash from opening balances when the previous month has no close', () => {
+    const result = matching({
+      accounts: [account('pnb', 'bank', 1_000_00), account('card', 'credit_card', -500_00)],
+    });
+    expect(result.legacy.previousTotalCash).toBe(1_000_00); // card debt left out
+    expect(result.totals.openingTotalCash).toBe(500_00); // card debt included
+  });
+
+  it('counts passive income from Interest and Dividend, and the running Asset Value', () => {
+    const result = matching({
+      accounts: [account('hdfc'), account('investments', 'other')],
+      transactions: [
+        t({
+          type: 'income',
+          accountId: 'hdfc',
+          amount: 100_00,
+          categoryId: seedCategoryId('Interest'),
+        }),
+        t({ type: 'income', accountId: 'hdfc', amount: 50_00, categoryId: DIVIDEND_ID }),
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'investments', amount: 30_00 }),
+      ],
+      previous: { legacyTotalCash: 0, assetValue: 1_000_00 },
+    });
+    expect(result.legacy.passiveIncome).toBe(150_00);
+    expect(result.legacy.otherIncome).toBe(150_00);
+    expect(result.legacy.assetValue).toBe(1_030_00);
+  });
+});
+
+describe('computeTally: per-account gaps', () => {
+  const accounts = [account('hdfc', 'bank', 100_000_00)];
+  const spends = [t({ type: 'expense', accountId: 'hdfc', amount: 2_000_00 })];
+
+  it('shows ₹500 unaccounted on HDFC and overall when its actual balance is ₹500 lower', () => {
+    const result = tally({
+      accounts,
+      transactions: spends,
+      snapshots: new Map([['hdfc', 97_500_00]]),
+    });
+    const hdfc = result.accounts[0]!;
+    expect(hdfc).toMatchObject({ opening: 100_000_00, flows: -2_000_00, expected: 98_000_00 });
+    expect(hdfc.unaccounted).toBe(500_00);
+    expect(hdfc.unaccountedBase).toBe(500_00);
+    expect(result.totals.unaccountedSpend).toBe(500_00);
+  });
+
+  it('brings both gaps to 0 once the gap is recorded as Unaccounted', () => {
+    const adjustment = gapAdjustment(500_00)!;
+    const result = tally({
+      accounts,
+      transactions: [
+        ...spends,
+        t({ ...adjustment, accountId: 'hdfc', date: `${M}-30`, categoryId: UNACCOUNTED_ID }),
+      ],
+      snapshots: new Map([['hdfc', 97_500_00]]),
+    });
+    expect(result.accounts[0]!.unaccounted).toBe(0);
+    expect(result.totals.unaccountedSpend).toBe(0);
+    expect(result.totals.countedExpense).toBe(2_500_00);
+    expect(result.spendingByCategory).toContainEqual({
+      categoryId: UNACCOUNTED_ID,
+      name: 'Unaccounted',
+      amount: 500_00,
+    });
+  });
+
+  it('uses the previous snapshot as the opening balance when there is one', () => {
+    const result = matching({
+      accounts,
+      transactions: [
+        t({ type: 'expense', accountId: 'hdfc', amount: 1_000_00, date: '2026-10-05' }),
+      ],
+      previousSnapshots: new Map([['hdfc', 98_800_00]]),
+    });
+    expect(result.accounts[0]).toMatchObject({ opening: 98_800_00, openingSource: 'snapshot' });
+    const computed = matching({
+      accounts,
+      transactions: [
+        t({ type: 'expense', accountId: 'hdfc', amount: 1_000_00, date: '2026-10-05' }),
+      ],
+    });
+    expect(computed.accounts[0]).toMatchObject({ opening: 99_000_00, openingSource: 'computed' });
+  });
+
+  it('decides which accounts belong to the month', () => {
+    const result = tally({
+      accounts: [
+        account('new', 'bank', 5_000_00, { openingDate: `${M}-15` }),
+        account('later', 'bank', 1_00, { openingDate: '2026-12-01' }),
+        account('gone', 'bank', 0, { status: 'closed', closedOn: '2026-10-20' }),
+        account('closing', 'bank', 0, { status: 'closed', closedOn: `${M}-20` }),
+      ],
+    });
+    expect(result.accounts.map((r) => r.accountId)).toEqual(['new', 'closing']);
+    expect(result.accounts[0]).toMatchObject({ opening: 5_000_00, openAtMonthEnd: true });
+    expect(result.accounts[1]!.openAtMonthEnd).toBe(false);
+    expect(result.missingSnapshots).toEqual(['new']);
+  });
+
+  it('ignores pending, deleted and later transactions', () => {
+    const result = matching({
+      accounts,
+      transactions: [
+        t({ type: 'expense', accountId: 'hdfc', amount: 1_00, status: 'pending' }),
+        t({ type: 'expense', accountId: 'hdfc', amount: 2_00, deletedAt: '2026-11-11T00:00:00Z' }),
+        t({ type: 'expense', accountId: 'hdfc', amount: 3_00, date: '2026-12-01' }),
+      ],
+    });
+    expect(result.accounts[0]!.expected).toBe(100_000_00);
+    expect(result.totals.countedExpense).toBe(0);
+  });
+});
+
+describe('computeTally: transfers', () => {
+  it('treats credit-card spends as spending and card payments as neutral', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 50_000_00), account('card', 'credit_card', -5_000_00)],
+      transactions: [
+        t({ type: 'expense', accountId: 'card', amount: 3_000_00 }),
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'card', amount: 5_000_00 }),
+      ],
+    });
+    expect(result.accounts.find((r) => r.accountId === 'card')!.expected).toBe(-3_000_00);
+    expect(result.totals).toMatchObject({
+      openingTotalCash: 45_000_00,
+      closingTotalCash: 42_000_00,
+      countedExpense: 3_000_00,
+      netInvested: 0,
+      unaccountedSpend: 0,
+    });
+  });
+
+  it('keeps lending and repayments out of spending', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 50_000_00), account('lent', 'lent')],
+      transactions: [
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'lent', amount: 31_100_00 }),
+        t({ type: 'transfer', accountId: 'lent', counterAccountId: 'hdfc', amount: 10_000_00 }),
+      ],
+    });
+    expect(result.totals).toMatchObject({
+      impliedOutflow: 0,
+      countedExpense: 0,
+      unaccountedSpend: 0,
+    });
+    expect(result.legacy.totalCash).toBe(50_000_00);
+  });
+
+  it('counts transfers into `other` accounts as Net invested, not spending', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 50_000_00), account('investments', 'other')],
+      transactions: [
+        t({
+          type: 'transfer',
+          accountId: 'hdfc',
+          counterAccountId: 'investments',
+          amount: 10_000_00,
+        }),
+        t({
+          type: 'transfer',
+          accountId: 'investments',
+          counterAccountId: 'hdfc',
+          amount: 2_000_00,
+        }),
+      ],
+    });
+    expect(result.totals).toMatchObject({
+      impliedOutflow: 8_000_00,
+      netInvested: 8_000_00,
+      impliedSpend: 0,
+      countedExpense: 0,
+      unaccountedSpend: 0,
+    });
+    expect(result.accounts.find((r) => r.accountId === 'investments')!.inTotalCash).toBe(false);
+  });
+});
+
+describe('computeTally: FX effect', () => {
+  // SPEC §6.3: AED 10,000 at 23.00, AED 1,000 spent at 23.10, AED 9,000 left at 23.30.
+  const mashreq = account('mashreq', 'bank', 10_000_00, { currency: 'AED' });
+  const spend = t({
+    type: 'expense',
+    accountId: 'mashreq',
+    currency: 'AED',
+    amount: 1_000_00,
+    baseAmount: 23_100_00,
+  });
+
+  it('shows the SPEC example as a ₹2,800 gain, so nothing looks unaccounted', () => {
+    const result = tally({
+      accounts: [mashreq],
+      transactions: [spend],
+      openingRates: { AED: rate('23') },
+      closingRates: { AED: rate('23.3') },
+      snapshots: new Map([['mashreq', 9_000_00]]),
+    });
+    expect(result.accounts[0]).toMatchObject({
+      openingBase: 230_000_00,
+      flowsBase: -23_100_00,
+      expectedBase: 209_700_00,
+      fxRevaluation: 2_800_00,
+    });
+    expect(result.totals).toMatchObject({
+      impliedOutflow: 20_300_00,
+      fxEffect: 2_800_00,
+      impliedSpend: 23_100_00,
+      countedExpense: 23_100_00,
+      unaccountedSpend: 0,
+    });
+  });
+
+  it('shows a fall in the rate as an FX loss', () => {
+    const result = matching({
+      accounts: [mashreq],
+      transactions: [spend],
+      openingRates: { AED: rate('23') },
+      closingRates: { AED: rate('22.8') },
+    });
+    expect(result.totals.fxEffect).toBe(-1_700_00);
+    expect(result.totals.unaccountedSpend).toBe(0);
+  });
+
+  it('counts the conversion difference of a cross-currency transfer', () => {
+    const result = matching({
+      accounts: [mashreq, account('hdfc')],
+      transactions: [
+        t({
+          type: 'transfer',
+          accountId: 'mashreq',
+          counterAccountId: 'hdfc',
+          currency: 'AED',
+          amount: 10_000_00,
+          counterAmount: 227_100_00,
+          baseAmount: 232_000_00,
+          counterBaseAmount: 227_100_00,
+        }),
+      ],
+      openingRates: { AED: rate('23.2') },
+      closingRates: { AED: rate('23.2') },
+    });
+    expect(result.totals).toMatchObject({
+      conversionDifference: -4_900_00,
+      fxRevaluation: 0,
+      fxEffect: -4_900_00,
+      impliedOutflow: 4_900_00,
+      impliedSpend: 0,
+      unaccountedSpend: 0,
+    });
+  });
+
+  it('lists missing rates and unconverted transactions', () => {
+    const result = tally({
+      accounts: [mashreq],
+      transactions: [{ ...spend, baseAmount: null }],
+    });
+    expect(result.missingRates).toEqual(['AED']);
+    expect(result.unconvertedCount).toBe(1);
+    expect(foreignCurrencies(result)).toEqual(['AED']);
+  });
+});
+
+describe('computeTally: identity', () => {
+  it('Σ per-account unaccounted (base) = overall unaccounted spend, up to rounding', () => {
+    const result = tally({
+      accounts: [
+        account('hdfc', 'bank', 123_456_78),
+        account('card', 'credit_card', -9_876_54),
+        account('cash', 'cash', 4_321_00),
+        account('lent', 'lent', 31_100_00),
+        account('investments', 'other', 50_000_00),
+        account('mashreq', 'bank', 7_777_77, { currency: 'AED' }),
+        account('usd', 'wallet', 333_33, { currency: 'USD' }),
+      ],
+      transactions: [
+        t({ type: 'income', accountId: 'hdfc', amount: 250_000_00, categoryId: SALARY_ID }),
+        t({ type: 'expense', accountId: 'card', amount: 12_345_67 }),
+        t({ type: 'refund', accountId: 'card', amount: 1_234_56 }),
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'card', amount: 9_876_54 }),
+        t({
+          type: 'transfer',
+          accountId: 'hdfc',
+          counterAccountId: 'investments',
+          amount: 25_000_00,
+        }),
+        t({
+          type: 'expense',
+          accountId: 'mashreq',
+          currency: 'AED',
+          amount: 333_33,
+          baseAmount: 7_689_99,
+        }),
+        t({
+          type: 'transfer',
+          accountId: 'mashreq',
+          counterAccountId: 'hdfc',
+          currency: 'AED',
+          amount: 2_000_00,
+          counterAmount: 45_901_23,
+          baseAmount: 46_123_45,
+          counterBaseAmount: 45_901_23,
+        }),
+        t({
+          type: 'expense',
+          accountId: 'usd',
+          currency: 'USD',
+          amount: 12_34,
+          baseAmount: 1_051_11,
+        }),
+      ],
+      openingRates: { AED: rate('23.0711'), USD: rate('84.9123') },
+      closingRates: { AED: rate('23.4567'), USD: rate('85.4321') },
+      snapshots: new Map([
+        ['hdfc', 330_000_00],
+        ['card', -11_000_00],
+        ['cash', 4_000_00],
+        ['lent', 31_100_00],
+        ['investments', 75_000_00],
+        ['mashreq', 5_400_00],
+        ['usd', 300_00],
+      ]),
+    });
+    const sumAccounts = result.accounts
+      .filter((r) => r.inTotalCash)
+      .reduce((s, r) => s + r.unaccountedBase!, 0);
+    expect(Math.abs(sumAccounts - result.totals.unaccountedSpend)).toBeLessThanOrEqual(2);
+    expect(result.totals.unaccountedSpend).not.toBe(0);
+  });
+});
+
+describe('lockBlockers and gapAdjustment', () => {
+  it('explains what is missing before a month can be locked', () => {
+    const result = tally({ accounts: [account('hdfc', 'bank', 1_00)] });
+    expect(lockBlockers(result, { ended: false, accountName: () => 'HDFC' })).toEqual([
+      'The month hasn’t ended yet.',
+      'Enter the actual balance for HDFC.',
+    ]);
+    const done = matching({ accounts: [account('hdfc', 'bank', 1_00)] });
+    expect(lockBlockers(done, { ended: true })).toEqual([]);
+  });
+
+  it('records a gap as an expense when money is missing and as income otherwise', () => {
+    expect(gapAdjustment(500_00)).toEqual({ type: 'expense', amount: 500_00 });
+    expect(gapAdjustment(-200_00)).toEqual({ type: 'income', amount: 200_00 });
+    expect(gapAdjustment(0)).toBeNull();
+  });
+});

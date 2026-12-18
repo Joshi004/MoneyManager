@@ -28,13 +28,16 @@ function useInvalidateLedger() {
       qc.invalidateQueries({ queryKey: ['transactions'] }),
       qc.invalidateQueries({ queryKey: ['summary'] }),
       qc.invalidateQueries({ queryKey: keys.accounts }),
+      // An open month's tally is computed from its transactions.
+      qc.invalidateQueries({ queryKey: ['months'] }),
     ]);
 }
 
 export function useCreateTransaction() {
   const invalidate = useInvalidateLedger();
   return useMutation({
-    mutationFn: (input: TransactionCreate) => request<Transaction>('POST', '/transactions', { body: input }),
+    mutationFn: (input: TransactionCreate) =>
+      request<Transaction>('POST', '/transactions', { body: input }),
     onSuccess: invalidate,
   });
 }

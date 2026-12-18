@@ -4,6 +4,8 @@ import {
   decimalToScaled,
   foreignSide,
   impliedRate,
+  isValidDate,
+  monthOf,
   parseAmount,
   scaledToDecimal,
   toDecimalString,
@@ -17,6 +19,7 @@ import { HandCoinsIcon, CreditCardIcon, Trash2Icon, UndoIcon, WalletIcon } from 
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
+import { LockedMonthBanner } from '@/components/month-lock';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -32,6 +35,7 @@ import {
   useCreateTransaction,
   useDeleteTransaction,
   useFxRate,
+  useLockedMonths,
   useSettings,
   useTransaction,
   useTransactions,
@@ -41,6 +45,7 @@ import {
 import { categoriesForPicker } from '@/lib/categories';
 import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES, TXN_TYPE_LABEL } from '@/lib/labels';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
+import { monthLabel } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
 /** Add (/add) or edit (/transactions/:id) a transaction (PLAN 1.20). */
@@ -314,8 +319,15 @@ function TransactionForm({
     }));
   }
 
+  // In a locked month (SPEC §6.4) an existing transaction is read-only until it's unlocked.
+  const isLocked = useLockedMonths();
+  const locked = Boolean(existing && isLocked(existing.date));
+  // ?returnTo= (e.g. back to the Close Month wizard after adding a forgotten transaction).
+  const returnTo = params.get('returnTo');
+
   function goBack() {
-    if (window.history.state?.idx > 0) navigate(-1);
+    if (returnTo?.startsWith('/')) navigate(returnTo, { replace: true });
+    else if (window.history.state?.idx > 0) navigate(-1);
     else navigate('/');
   }
 
@@ -403,7 +415,7 @@ function TransactionForm({
         title={title}
         back="/"
         actions={
-          existing ? (
+          existing && !locked ? (
             <Button
               variant="ghost"
               size="icon"
@@ -416,351 +428,361 @@ function TransactionForm({
         }
       />
 
+      {locked && existing ? <LockedMonthBanner month={monthOf(existing.date)} /> : null}
       <form onSubmit={submit} className="space-y-5" noValidate>
-        {/* Type */}
-        <div
-          role="radiogroup"
-          aria-label="Type"
-          className="grid grid-cols-4 gap-1 rounded-xl bg-secondary p-1"
-        >
-          {TXN_TYPES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="radio"
-              aria-checked={form.type === t}
-              onClick={() => changeType(t)}
-              className={cn(
-                'h-10 cursor-pointer rounded-lg text-sm font-medium text-muted-foreground',
-                form.type === t && 'bg-card text-foreground shadow-sm',
-              )}
-            >
-              {TXN_TYPE_LABEL[t]}
-            </button>
-          ))}
-        </div>
-
-        {/* Shortcuts: card payments and lending are transfers (SPEC §6.2). */}
-        {existing ? null : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <Chip onClick={() => applyShortcut('card')}>
-              <CreditCardIcon className="size-4" /> Pay card bill
-            </Chip>
-            <Chip onClick={() => applyShortcut('lend')}>
-              <HandCoinsIcon className="size-4" /> Lend
-            </Chip>
-            <Chip onClick={() => applyShortcut('repay')}>
-              <UndoIcon className="size-4" /> Get repaid
-            </Chip>
+        <fieldset disabled={locked} className="contents">
+          {/* Type */}
+          <div
+            role="radiogroup"
+            aria-label="Type"
+            className="grid grid-cols-4 gap-1 rounded-xl bg-secondary p-1"
+          >
+            {TXN_TYPES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="radio"
+                aria-checked={form.type === t}
+                onClick={() => changeType(t)}
+                className={cn(
+                  'h-10 cursor-pointer rounded-lg text-sm font-medium text-muted-foreground',
+                  form.type === t && 'bg-card text-foreground shadow-sm',
+                )}
+              >
+                {TXN_TYPE_LABEL[t]}
+              </button>
+            ))}
           </div>
-        )}
 
-        {/* Amount */}
-        <div className="space-y-1.5">
-          <Label htmlFor="amount">Amount</Label>
-          <div className="relative">
-            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-              {currency}
-            </span>
-            <Input
-              id="amount"
-              inputMode="decimal"
-              autoComplete="off"
-              autoFocus={!existing}
-              placeholder="0"
-              className="h-14 pl-14 text-2xl font-semibold tabular-nums"
-              value={amountValue}
-              aria-invalid={Boolean(errors.amount)}
-              aria-describedby="amount-error"
-              onChange={(e) => changeAmount(e.target.value)}
-            />
-          </div>
-          <FieldError id="amount-error">{errors.amount}</FieldError>
-          {isTransfer ? null : (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Chip selected={paidOther} onClick={togglePaidOther}>
-                Paid in another currency
+          {/* Shortcuts: card payments and lending are transfers (SPEC §6.2). */}
+          {existing ? null : (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              <Chip onClick={() => applyShortcut('card')}>
+                <CreditCardIcon className="size-4" /> Pay card bill
               </Chip>
-              {paidOther ? (
-                <span className="text-xs text-muted-foreground" data-testid="amount-mode">
-                  {estimating ? (
-                    <>
-                      <Badge>Estimated</Badge>{' '}
-                      {fxRate.data
-                        ? `at 1 ${form.originalCurrency} = ${scaledToDecimal(fxRate.data.rateScaled, 4)} ${currency}`
-                        : fxRate.isPending
-                          ? 'Getting the rate…'
-                          : 'No exchange rate available'}
-                    </>
-                  ) : (
-                    <>
-                      <Badge>Actual</Badge> amount charged
-                      {estimate ? (
-                        <button
-                          type="button"
-                          className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
-                          onClick={() => setForm((f) => ({ ...f, amountMode: 'estimate' }))}
-                        >
-                          Use estimate
-                        </button>
-                      ) : null}
-                    </>
-                  )}
-                  {estimating && estimate ? (
-                    <button
-                      type="button"
-                      className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
-                      onClick={() =>
-                        setForm((f) => ({ ...f, amount: estimate, amountMode: 'actual' }))
-                      }
-                    >
-                      Mark as actual
-                    </button>
-                  ) : null}
-                </span>
-              ) : null}
+              <Chip onClick={() => applyShortcut('lend')}>
+                <HandCoinsIcon className="size-4" /> Lend
+              </Chip>
+              <Chip onClick={() => applyShortcut('repay')}>
+                <UndoIcon className="size-4" /> Get repaid
+              </Chip>
             </div>
           )}
-        </div>
 
-        {/* A spend in another currency: what the merchant charged (SPEC §6.3). */}
-        {paidOther ? (
-          <div className="grid grid-cols-[7rem_1fr] gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="original-currency">Paid in</Label>
-              <NativeSelect
-                id="original-currency"
-                value={form.originalCurrency}
-                aria-invalid={Boolean(errors.originalCurrency)}
-                onChange={(e) => set('originalCurrency', e.target.value)}
-              >
-                {currencyOptions(currency, form.originalCurrency).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </NativeSelect>
-              <FieldError>{errors.originalCurrency}</FieldError>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="original-amount">Amount paid</Label>
+          {/* Amount */}
+          <div className="space-y-1.5">
+            <Label htmlFor="amount">Amount</Label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+                {currency}
+              </span>
               <Input
-                id="original-amount"
+                id="amount"
                 inputMode="decimal"
                 autoComplete="off"
+                autoFocus={!existing}
                 placeholder="0"
-                className="tabular-nums"
-                value={form.originalAmount}
-                aria-invalid={Boolean(errors.originalAmount)}
-                onChange={(e) => set('originalAmount', e.target.value)}
+                className="h-14 pl-14 text-2xl font-semibold tabular-nums"
+                value={amountValue}
+                aria-invalid={Boolean(errors.amount)}
+                aria-describedby="amount-error"
+                onChange={(e) => changeAmount(e.target.value)}
               />
-              <FieldError>{errors.originalAmount}</FieldError>
             </div>
+            <FieldError id="amount-error">{errors.amount}</FieldError>
+            {isTransfer ? null : (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Chip selected={paidOther} onClick={togglePaidOther}>
+                  Paid in another currency
+                </Chip>
+                {paidOther ? (
+                  <span className="text-xs text-muted-foreground" data-testid="amount-mode">
+                    {estimating ? (
+                      <>
+                        <Badge>Estimated</Badge>{' '}
+                        {fxRate.data
+                          ? `at 1 ${form.originalCurrency} = ${scaledToDecimal(fxRate.data.rateScaled, 4)} ${currency}`
+                          : fxRate.isPending
+                            ? 'Getting the rate…'
+                            : 'No exchange rate available'}
+                      </>
+                    ) : (
+                      <>
+                        <Badge>Actual</Badge> amount charged
+                        {estimate ? (
+                          <button
+                            type="button"
+                            className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
+                            onClick={() => setForm((f) => ({ ...f, amountMode: 'estimate' }))}
+                          >
+                            Use estimate
+                          </button>
+                        ) : null}
+                      </>
+                    )}
+                    {estimating && estimate ? (
+                      <button
+                        type="button"
+                        className="ml-2 cursor-pointer text-primary underline-offset-2 hover:underline"
+                        onClick={() =>
+                          setForm((f) => ({ ...f, amount: estimate, amountMode: 'actual' }))
+                        }
+                      >
+                        Mark as actual
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </div>
+            )}
           </div>
-        ) : null}
 
-        {/* Category (not for transfers) */}
-        {isTransfer ? null : (
-          <CategoryPicker
-            type={form.type}
-            categories={categories}
-            recentCategoryIds={recentCategoryIds}
-            value={form.categoryId}
-            onChange={(id) => set('categoryId', id)}
-            error={errors.categoryId}
-          />
-        )}
+          {/* A spend in another currency: what the merchant charged (SPEC §6.3). */}
+          {paidOther ? (
+            <div className="grid grid-cols-[7rem_1fr] gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="original-currency">Paid in</Label>
+                <NativeSelect
+                  id="original-currency"
+                  value={form.originalCurrency}
+                  aria-invalid={Boolean(errors.originalCurrency)}
+                  onChange={(e) => set('originalCurrency', e.target.value)}
+                >
+                  {currencyOptions(currency, form.originalCurrency).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <FieldError>{errors.originalCurrency}</FieldError>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="original-amount">Amount paid</Label>
+                <Input
+                  id="original-amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  className="tabular-nums"
+                  value={form.originalAmount}
+                  aria-invalid={Boolean(errors.originalAmount)}
+                  onChange={(e) => set('originalAmount', e.target.value)}
+                />
+                <FieldError>{errors.originalAmount}</FieldError>
+              </div>
+            </div>
+          ) : null}
 
-        {/* Accounts */}
-        <div className={cn('grid gap-4', isTransfer && 'sm:grid-cols-2')}>
-          <div className="space-y-1.5">
-            <Label htmlFor="account">{isTransfer ? 'From' : 'Account'}</Label>
-            <NativeSelect
-              id="account"
-              value={form.accountId}
-              aria-invalid={Boolean(errors.accountId)}
-              onChange={(e) => changeFrom(e.target.value)}
-            >
-              <option value="" disabled>
-                Choose an account
-              </option>
-              {fromOptions.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {accountOptionLabel(a)}
-                </option>
-              ))}
-            </NativeSelect>
-            <FieldError>{errors.accountId}</FieldError>
-          </div>
-          {isTransfer ? (
+          {/* Category (not for transfers) */}
+          {isTransfer ? null : (
+            <CategoryPicker
+              type={form.type}
+              categories={categories}
+              recentCategoryIds={recentCategoryIds}
+              value={form.categoryId}
+              onChange={(id) => set('categoryId', id)}
+              error={errors.categoryId}
+            />
+          )}
+
+          {/* Accounts */}
+          <div className={cn('grid gap-4', isTransfer && 'sm:grid-cols-2')}>
             <div className="space-y-1.5">
-              <Label htmlFor="counter">To</Label>
+              <Label htmlFor="account">{isTransfer ? 'From' : 'Account'}</Label>
               <NativeSelect
-                id="counter"
-                value={form.counterAccountId}
-                aria-invalid={Boolean(errors.counterAccountId)}
-                onChange={(e) => set('counterAccountId', e.target.value)}
+                id="account"
+                value={form.accountId}
+                aria-invalid={Boolean(errors.accountId)}
+                onChange={(e) => changeFrom(e.target.value)}
               >
                 <option value="" disabled>
-                  {toOptions.length ? 'Choose an account' : 'No other account'}
+                  Choose an account
                 </option>
-                {toOptions.map((a) => (
+                {fromOptions.map((a) => (
                   <option key={a.id} value={a.id}>
                     {accountOptionLabel(a)}
                   </option>
                 ))}
               </NativeSelect>
-              <FieldError>{errors.counterAccountId}</FieldError>
-              <p className="text-xs text-muted-foreground">
-                Transfers move money between your own accounts and never count as spending.
+              <FieldError>{errors.accountId}</FieldError>
+            </div>
+            {isTransfer ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="counter">To</Label>
+                <NativeSelect
+                  id="counter"
+                  value={form.counterAccountId}
+                  aria-invalid={Boolean(errors.counterAccountId)}
+                  onChange={(e) => set('counterAccountId', e.target.value)}
+                >
+                  <option value="" disabled>
+                    {toOptions.length ? 'Choose an account' : 'No other account'}
+                  </option>
+                  {toOptions.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {accountOptionLabel(a)}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <FieldError>{errors.counterAccountId}</FieldError>
+                <p className="text-xs text-muted-foreground">
+                  Transfers move money between your own accounts and never count as spending.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
+          {crossCurrency && to ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="counter-amount">Received</Label>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+                  {to.currency}
+                </span>
+                <Input
+                  id="counter-amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  className="h-12 pl-14 text-lg font-semibold tabular-nums"
+                  value={form.counterAmount}
+                  aria-invalid={Boolean(errors.counterAmount)}
+                  onChange={(e) => set('counterAmount', e.target.value)}
+                />
+              </div>
+              <FieldError>{errors.counterAmount}</FieldError>
+              <p className="text-xs text-muted-foreground" data-testid="implied-rate">
+                {obtained !== undefined
+                  ? `Rate obtained: 1 ${currency} = ${scaledToDecimal(obtained, 4)} ${to.currency}`
+                  : `Enter what arrived in ${to.name}.`}
               </p>
             </div>
           ) : null}
-        </div>
 
-        {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
-        {crossCurrency && to ? (
-          <div className="space-y-1.5">
-            <Label htmlFor="counter-amount">Received</Label>
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-                {to.currency}
-              </span>
-              <Input
-                id="counter-amount"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="0"
-                className="h-12 pl-14 text-lg font-semibold tabular-nums"
-                value={form.counterAmount}
-                aria-invalid={Boolean(errors.counterAmount)}
-                onChange={(e) => set('counterAmount', e.target.value)}
-              />
-            </div>
-            <FieldError>{errors.counterAmount}</FieldError>
-            <p className="text-xs text-muted-foreground" data-testid="implied-rate">
-              {obtained !== undefined
-                ? `Rate obtained: 1 ${currency} = ${scaledToDecimal(obtained, 4)} ${to.currency}`
-                : `Enter what arrived in ${to.name}.`}
-            </p>
-          </div>
-        ) : null}
-
-        {/* The rate that values the foreign side in the base currency. */}
-        {rateCurrency === null ? null : rateOpen ? (
-          <div className="space-y-1.5">
-            <Label htmlFor="base-rate">
-              1 {rateCurrency} in {base}
-            </Label>
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
-                {base}
-              </span>
-              <Input
-                id="base-rate"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder={current.data ? scaledToDecimal(current.data.rateScaled, 4) : '0'}
-                className="pl-14 tabular-nums"
-                value={form.baseRateFor === rateCurrency ? form.baseRate : ''}
-                aria-invalid={Boolean(errors.baseRate)}
-                aria-describedby="base-rate-hint"
-                onChange={(e) => changeRate(e.target.value)}
-              />
-            </div>
-            <FieldError>{errors.baseRate}</FieldError>
-            <p id="base-rate-hint" className="text-xs text-muted-foreground">
-              {current.data && !current.data.fresh
-                ? `The last rate, ${scaledToDecimal(current.data.rateScaled, 4)} on ${current.data.rateDate}, is over 7 days old.`
-                : shownRate !== null
-                  ? `Leave empty to use ${scaledToDecimal(shownRate, 4)}.`
-                  : 'No exchange rate is available right now.'}
-            </p>
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground" data-testid="base-rate">
-            {shownRate === null
-              ? 'Getting the exchange rate…'
-              : `In ${base} at 1 ${rateCurrency} = ${scaledToDecimal(shownRate, 4)} ${base}${
-                  storedRate !== null
-                    ? ' (saved with this transaction)'
-                    : freshRate
-                      ? ` (rate of ${freshRate.rateDate})`
-                      : ''
-                }`}
-            {shownRate === null ? null : (
-              <button
-                type="button"
-                className="ml-2 min-h-11 cursor-pointer text-primary underline-offset-2 hover:underline"
-                onClick={() =>
-                  setForm((f) => ({
-                    ...f,
-                    editRate: true,
-                    baseRateFor: rateCurrency,
-                    baseRate: '',
-                  }))
-                }
-              >
-                Change rate
-              </button>
-            )}
-          </p>
-        )}
-
-        {/* Date and optional details */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="date">Date</Label>
-            <Input
-              id="date"
-              type="date"
-              value={form.date}
-              aria-invalid={Boolean(errors.date)}
-              onChange={(e) => set('date', e.target.value)}
-            />
-            <FieldError>{errors.date}</FieldError>
-          </div>
-          {isTransfer ? null : (
+          {/* The rate that values the foreign side in the base currency. */}
+          {rateCurrency === null ? null : rateOpen ? (
             <div className="space-y-1.5">
-              <Label htmlFor="merchant">
-                {form.type === 'income' ? 'From (payer)' : 'Merchant'}{' '}
-                <span className="font-normal text-muted-foreground">(optional)</span>
+              <Label htmlFor="base-rate">
+                1 {rateCurrency} in {base}
               </Label>
-              <Input
-                id="merchant"
-                autoComplete="off"
-                value={form.merchant}
-                onChange={(e) => set('merchant', e.target.value)}
-                maxLength={100}
-              />
-              <FieldError>{errors.merchant}</FieldError>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+                  {base}
+                </span>
+                <Input
+                  id="base-rate"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={current.data ? scaledToDecimal(current.data.rateScaled, 4) : '0'}
+                  className="pl-14 tabular-nums"
+                  value={form.baseRateFor === rateCurrency ? form.baseRate : ''}
+                  aria-invalid={Boolean(errors.baseRate)}
+                  aria-describedby="base-rate-hint"
+                  onChange={(e) => changeRate(e.target.value)}
+                />
+              </div>
+              <FieldError>{errors.baseRate}</FieldError>
+              <p id="base-rate-hint" className="text-xs text-muted-foreground">
+                {current.data && !current.data.fresh
+                  ? `The last rate, ${scaledToDecimal(current.data.rateScaled, 4)} on ${current.data.rateDate}, is over 7 days old.`
+                  : shownRate !== null
+                    ? `Leave empty to use ${scaledToDecimal(shownRate, 4)}.`
+                    : 'No exchange rate is available right now.'}
+              </p>
             </div>
+          ) : (
+            <p className="text-xs text-muted-foreground" data-testid="base-rate">
+              {shownRate === null
+                ? 'Getting the exchange rate…'
+                : `In ${base} at 1 ${rateCurrency} = ${scaledToDecimal(shownRate, 4)} ${base}${
+                    storedRate !== null
+                      ? ' (saved with this transaction)'
+                      : freshRate
+                        ? ` (rate of ${freshRate.rateDate})`
+                        : ''
+                  }`}
+              {shownRate === null ? null : (
+                <button
+                  type="button"
+                  className="ml-2 min-h-11 cursor-pointer text-primary underline-offset-2 hover:underline"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      editRate: true,
+                      baseRateFor: rateCurrency,
+                      baseRate: '',
+                    }))
+                  }
+                >
+                  Change rate
+                </button>
+              )}
+            </p>
           )}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="note">
-            Note <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <Input
-            id="note"
-            autoComplete="off"
-            value={form.note}
-            onChange={(e) => set('note', e.target.value)}
-            maxLength={500}
-          />
-          <FieldError>{errors.note}</FieldError>
-        </div>
 
-        {/* Save: sticky, within thumb reach above the tab bar (R21). */}
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 bg-background/95 px-4 py-2 backdrop-blur md:bottom-0 md:mx-0 md:px-0">
-          <Button type="submit" size="lg" className="w-full" disabled={saving}>
-            {saving
-              ? 'Saving…'
-              : existing
-                ? 'Save changes'
-                : `Add ${TXN_TYPE_LABEL[form.type].toLowerCase()}`}
-          </Button>
-        </div>
+          {/* Date and optional details */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="date">Date</Label>
+              <Input
+                id="date"
+                type="date"
+                value={form.date}
+                aria-invalid={Boolean(errors.date)}
+                onChange={(e) => set('date', e.target.value)}
+              />
+              <FieldError>{errors.date}</FieldError>
+              {!locked && isLocked(form.date) ? (
+                <p className="text-sm text-muted-foreground">
+                  {monthLabel(monthOf(form.date))} is locked: unlock it to save this.
+                </p>
+              ) : null}
+            </div>
+            {isTransfer ? null : (
+              <div className="space-y-1.5">
+                <Label htmlFor="merchant">
+                  {form.type === 'income' ? 'From (payer)' : 'Merchant'}{' '}
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                </Label>
+                <Input
+                  id="merchant"
+                  autoComplete="off"
+                  value={form.merchant}
+                  onChange={(e) => set('merchant', e.target.value)}
+                  maxLength={100}
+                />
+                <FieldError>{errors.merchant}</FieldError>
+              </div>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="note">
+              Note <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Input
+              id="note"
+              autoComplete="off"
+              value={form.note}
+              onChange={(e) => set('note', e.target.value)}
+              maxLength={500}
+            />
+            <FieldError>{errors.note}</FieldError>
+          </div>
+
+          {/* Save: sticky, within thumb reach above the tab bar (R21). */}
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 bg-background/95 px-4 py-2 backdrop-blur md:bottom-0 md:mx-0 md:px-0">
+            <Button type="submit" size="lg" className="w-full" disabled={saving || locked}>
+              {locked
+                ? 'Locked'
+                : saving
+                  ? 'Saving…'
+                  : existing
+                    ? 'Save changes'
+                    : `Add ${TXN_TYPE_LABEL[form.type].toLowerCase()}`}
+            </Button>
+          </div>
+        </fieldset>
       </form>
 
       <Confirm
@@ -825,9 +847,11 @@ function initialState(
       editRate: false,
     };
   }
-  const last = getLastAccountId();
+  // ?accountId= and ?date= prefill (e.g. "Add a forgotten transaction" from the Close Month wizard).
+  const last = params.get('accountId') ?? getLastAccountId();
   const defaultAccount =
     active.find((a) => a.id === last) ?? active.find((a) => a.type !== 'lent') ?? active[0];
+  const dateParam = params.get('date');
   const typeParam = params.get('type');
   const type = (TXN_TYPES as readonly string[]).includes(typeParam ?? '')
     ? (typeParam as TxnType)
@@ -839,7 +863,7 @@ function initialState(
     amount: '',
     counterAmount: '',
     categoryId: null,
-    date: todayLocal(),
+    date: dateParam && isValidDate(dateParam) ? dateParam : todayLocal(),
     merchant: '',
     note: '',
     paidOther: false,

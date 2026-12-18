@@ -16,6 +16,7 @@ import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { baseBalance, loadRates } from '../lib/fx';
 import { readSettings } from '../lib/settings';
+import { assertNoLockedFrom } from '../lib/months';
 import { loadBalanceTransactions } from '../lib/queries';
 import { validate } from '../lib/validator';
 
@@ -90,6 +91,14 @@ accountsRoute.patch('/:id', validate('json', AccountUpdateSchema), async (c) => 
     transactionCount: usage?.count ?? 0,
     earliestTransactionDate: usage?.earliest ?? null,
   });
+  // A change to the opening balance or date would alter every month after it (SPEC §6.4).
+  const openingChanged =
+    (input.openingBalance !== undefined && input.openingBalance !== account.openingBalance) ||
+    (input.openingDate !== undefined && input.openingDate !== account.openingDate);
+  if (openingChanged) {
+    const from = [account.openingDate, input.openingDate ?? account.openingDate].sort()[0]!;
+    await assertNoLockedFrom(db, from.slice(0, 7));
+  }
 
   const [row] = await db
     .update(accounts)

@@ -24,13 +24,15 @@ function useInvalidateAccounts() {
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.accounts }),
       qc.invalidateQueries({ queryKey: ['summary'] }),
+      qc.invalidateQueries({ queryKey: ['months'] }),
     ]);
 }
 
 export function useCreateAccount() {
   const invalidate = useInvalidateAccounts();
   return useMutation({
-    mutationFn: (input: AccountCreate) => request<AccountWithBalance>('POST', '/accounts', { body: input }),
+    mutationFn: (input: AccountCreate) =>
+      request<AccountWithBalance>('POST', '/accounts', { body: input }),
     onSuccess: invalidate,
   });
 }

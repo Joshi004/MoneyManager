@@ -5,7 +5,15 @@
  * Never edit an applied migration (R17): change this file, then `pnpm db:generate` a new one.
  */
 import { sql } from 'drizzle-orm';
-import { check, index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+  check,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 const timestamps = {
   createdAt: text('created_at').notNull(),
@@ -152,6 +160,88 @@ export const jobRuns = sqliteTable(
   ],
 );
 
+/**
+ * One month's close (SPEC §6.4, Phase 4). `figures_json` holds the full tally (core MonthTally)
+ * stored at lock time, with headline figures as columns for the months list; all null while open.
+ */
+export const monthCloses = sqliteTable(
+  'month_closes',
+  {
+    id: text('id').primaryKey(),
+    month: text('month').notNull().unique(),
+    status: text('status', { enum: ['open', 'locked'] })
+      .notNull()
+      .default('open'),
+    kind: text('kind', { enum: ['full', 'snapshot_only'] })
+      .notNull()
+      .default('full'),
+    figuresJson: text('figures_json'),
+    totalCash: integer('total_cash'),
+    income: integer('income'),
+    countedExpense: integer('counted_expense'),
+    netInvested: integer('net_invested'),
+    fxEffect: integer('fx_effect'),
+    unaccountedSpend: integer('unaccounted_spend'),
+    legacyTotalCash: integer('legacy_total_cash'),
+    totalReduction: integer('total_reduction'),
+    deficit: integer('deficit'),
+    assetValue: integer('asset_value'),
+    notes: text('notes'),
+    lockedAt: text('locked_at'),
+    /** JSON list of `{ at, reason }`, one per unlock. */
+    unlockLogJson: text('unlock_log_json').notNull().default('[]'),
+    ...timestamps,
+  },
+  (t) => [
+    check('month_closes_status_check', sql`${t.status} IN ('open','locked')`),
+    check('month_closes_kind_check', sql`${t.kind} IN ('full','snapshot_only')`),
+  ],
+);
+
+/** The actual closing balance of an account for a month, in its currency (one row, updated in place). */
+export const accountSnapshots = sqliteTable(
+  'account_snapshots',
+  {
+    id: text('id').primaryKey(),
+    month: text('month').notNull(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    balance: integer('balance').notNull(),
+    source: text('source', { enum: ['manual', 'statement', 'import'] })
+      .notNull()
+      .default('manual'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('account_snapshots_month_account_idx').on(t.month, t.accountId),
+    check('account_snapshots_source_check', sql`${t.source} IN ('manual','statement','import')`),
+  ],
+);
+
+/**
+ * Month-end rates stored with a month's close (SPEC §6.3/§6.4): "1 currency = x base" × 10¹⁰.
+ * `opening_rate` is set only when the previous month has no rate of its own.
+ */
+export const monthRates = sqliteTable(
+  'month_rates',
+  {
+    id: text('id').primaryKey(),
+    month: text('month').notNull(),
+    currency: text('currency').notNull(),
+    closingRate: integer('closing_rate').notNull(),
+    closingSource: text('closing_source', { enum: ['fetched', 'latest', 'owner'] }).notNull(),
+    rateDate: text('rate_date'),
+    openingRate: integer('opening_rate'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('month_rates_month_currency_idx').on(t.month, t.currency),
+    check('month_rates_closing_check', sql`${t.closingRate} > 0`),
+    check('month_rates_source_check', sql`${t.closingSource} IN ('fetched','latest','owner')`),
+  ],
+);
+
 /** Key/value settings; `value` holds JSON. */
 export const settings = sqliteTable('settings', {
   id: text('id').primaryKey(),
@@ -166,3 +256,6 @@ export type TransactionRow = typeof transactions.$inferSelect;
 export type SettingRow = typeof settings.$inferSelect;
 export type FxRateRow = typeof fxRates.$inferSelect;
 export type JobRunRow = typeof jobRuns.$inferSelect;
+export type MonthCloseRow = typeof monthCloses.$inferSelect;
+export type AccountSnapshotRow = typeof accountSnapshots.$inferSelect;
+export type MonthRateRow = typeof monthRates.$inferSelect;

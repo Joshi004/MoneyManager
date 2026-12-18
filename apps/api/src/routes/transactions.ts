@@ -17,6 +17,7 @@ import { accounts, categories, transactions, type TransactionRow } from '../db/s
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { resolveBase } from '../lib/fx';
+import { assertMonthsOpen } from '../lib/months';
 import { readSettings } from '../lib/settings';
 import { validate } from '../lib/validator';
 
@@ -147,6 +148,7 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
     originalAmount: input.originalAmount ?? null,
     originalCurrency: input.originalCurrency ?? null,
   });
+  await assertMonthsOpen(db, [draft.date]);
   const derived = await derivedAmounts(
     db,
     c.env,
@@ -182,6 +184,8 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
     if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
   }
   const draft = normalizeTxnDraft(merged);
+  // Locked months (SPEC §6.4): neither the old nor the new date may be in one.
+  await assertMonthsOpen(db, [existing.date, draft.date]);
   const derived = await derivedAmounts(
     db,
     c.env,
@@ -220,6 +224,7 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
 transactionsRoute.delete('/:id', async (c) => {
   const db = getDb(c.env.DB);
   const existing = await findTransaction(db, c.req.param('id'));
+  await assertMonthsOpen(db, [existing.date]);
   const now = nowIso();
   await db
     .update(transactions)
