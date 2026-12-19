@@ -4,6 +4,8 @@ import type {
   InstrumentCreate,
   InstrumentDetail,
   InstrumentUpdate,
+  JobName,
+  JobRun,
   ManualTradeCreate,
   PortfolioView,
   PriceSet,
@@ -42,7 +44,29 @@ function useInvalidatePortfolio() {
       qc.invalidateQueries({ queryKey: keys.instruments }),
       qc.invalidateQueries({ queryKey: ['months'] }),
       qc.invalidateQueries({ queryKey: ['transactions'] }),
+      qc.invalidateQueries({ queryKey: ['kite'] }),
     ]);
+}
+
+/** The jobs behind Update prices, one request each so each has its own CPU limit (SPEC v0.16). */
+export const PRICE_JOBS = ['stock-prices', 'mf-navs'] as const satisfies readonly JobName[];
+
+/**
+ * Update prices (SPEC §6.6, v0.16): runs the stock and fund price jobs now, in parallel. Each
+ * finished run comes back, successful or not; the portfolio and System status refresh.
+ */
+export function useUpdatePrices() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      Promise.all(PRICE_JOBS.map((job) => request<JobRun>('POST', `/jobs/${job}/run`))),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.portfolio }),
+        qc.invalidateQueries({ queryKey: keys.instruments }),
+        qc.invalidateQueries({ queryKey: keys.jobs }),
+      ]),
+  });
 }
 
 function useMutate<V, R>(fn: (vars: V) => Promise<R>) {

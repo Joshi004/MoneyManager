@@ -4,16 +4,23 @@
  * from the API (packages/core buildPortfolio); this only lays them out.
  */
 import type { AllocationSlice, PortfolioTotals, PortfolioView } from '@mm/core';
-import { AlertTriangleIcon, ChevronRightIcon, PlusIcon } from 'lucide-react';
+import {
+  AlertTriangleIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ScaleIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { toast } from 'sonner';
 import { ChartCard } from '@/components/charts';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { InstrumentDialog } from '@/components/portfolio-dialogs';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/misc';
-import { usePortfolio } from '@/data';
+import { startKiteCheck, usePortfolio, useUpdatePrices } from '@/data';
 import { shortDate } from '@/lib/dates';
 import { useMoney, useUnits } from '@/lib/format';
 import { pnlClass, signedPercent, TYPE_LABEL } from '@/lib/portfolio';
@@ -83,6 +90,12 @@ export function PortfolioPage() {
     <div>
       {header}
       <Totals p={p} />
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={startKiteCheck}>
+          <ScaleIcon /> Check with Kite
+        </Button>
+        <UpdatePricesButton />
+      </div>
 
       {p.missingPrices.length > 0 || issues.length > 0 || pendingBuys > 0 ? (
         <Card className="mt-3 space-y-1 p-4 text-sm" role="status" data-testid="portfolio-notes">
@@ -175,6 +188,41 @@ export function PortfolioPage() {
       )}
       {dialog}
     </div>
+  );
+}
+
+const JOB_LABEL: Record<string, string> = {
+  'stock-prices': 'Stock prices',
+  'mf-navs': 'Fund NAVs',
+};
+
+/**
+ * Update prices (SPEC §6.6, v0.16): fetches the latest stock prices and fund NAVs now. There is no
+ * scheduled price job; each run is also listed on System status.
+ */
+function UpdatePricesButton() {
+  const update = useUpdatePrices();
+  async function run() {
+    try {
+      const runs = await update.mutateAsync();
+      if (runs.every((r) => r.status === 'success')) {
+        toast.success('Prices updated', { description: runs.map((r) => r.message).join(' ') });
+        return;
+      }
+      for (const r of runs) {
+        const label = JOB_LABEL[r.job] ?? r.job;
+        if (r.status === 'success') toast.success(`${label} updated`, { description: r.message });
+        else toast.error(`${label} failed: ${r.message ?? 'unknown error'}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update prices');
+    }
+  }
+  return (
+    <Button variant="outline" onClick={run} disabled={update.isPending}>
+      <RefreshCwIcon className={cn(update.isPending && 'animate-spin')} />
+      {update.isPending ? 'Updating…' : 'Update prices'}
+    </Button>
   );
 }
 

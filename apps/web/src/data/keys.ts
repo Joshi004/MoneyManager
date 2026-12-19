@@ -1,4 +1,4 @@
-import type { ReportQuery, TransactionQuery } from '@mm/core';
+import type { KiteHolding, ReportQuery, TransactionQuery } from '@mm/core';
 
 /** TanStack Query keys. Invalidate by prefix, e.g. ['transactions']. */
 export const keys = {
@@ -17,4 +17,5 @@ export const keys = {
   months: ['months', 'list'] as const,
   month: (month: string) => ['months', 'one', month] as const,
   report: (query: ReportQuery) => ['reports', query] as const,
+  kiteCompare: (holdings: readonly KiteHolding[]) => ['kite', 'compare', holdings] as const,
 };

@@ -1,6 +1,9 @@
 /**
- * Scheduled jobs (PLAN 3.3): which job runs on which Cron Trigger, and the run log (`job_runs`)
+ * Jobs (PLAN 3.3, 8.1–8.2): which job runs on which Cron Trigger, and the run log (`job_runs`)
  * shown on More → System status. Cron expressions must match wrangler.jsonc `triggers.crons`.
+ * Each scheduled job has its own trigger: the jobs of one trigger run in one invocation and share
+ * its ~10 ms of CPU (R19). The free plan allows 5 Cron Triggers per account, so the price jobs
+ * have none: they run on demand, from Update prices on the Portfolio page (SPEC v0.16).
  */
 import { newId, nowIso, type JobName, type JobRun } from '@mm/core';
 import { eq, lt } from 'drizzle-orm';
@@ -8,6 +11,8 @@ import { jobRuns } from '../db/schema';
 import type { Bindings } from '../env';
 import { getDb } from '../lib/db';
 import { fxRatesJob } from './fx-rates';
+import { mfNavsJob } from './mf-navs';
+import { stockPricesJob } from './stock-prices';
 
 export const JOBS: Record<
   JobName,
@@ -17,6 +22,16 @@ export const JOBS: Record<
     label: 'Exchange rates',
     schedule: 'Daily at 01:00 UTC (06:30 IST)',
     run: fxRatesJob,
+  },
+  'stock-prices': {
+    label: 'Stock prices',
+    schedule: 'On demand: Portfolio › Update prices',
+    run: stockPricesJob,
+  },
+  'mf-navs': {
+    label: 'Fund NAVs',
+    schedule: 'On demand: Portfolio › Update prices',
+    run: mfNavsJob,
   },
 };
 

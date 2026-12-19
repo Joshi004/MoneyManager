@@ -217,7 +217,7 @@ describe('SQL and checks', () => {
     const lines = sql.trim().split('\n');
     expect(lines.filter((l) => l.startsWith('INSERT INTO trades')).length).toBe(14);
     expect(lines.filter((l) => l.startsWith('INSERT INTO prices'))[0]).toContain(
-      'ON CONFLICT(instrument_id, date) DO UPDATE',
+      'ON CONFLICT(instrument_id) WHERE deleted_at IS NULL DO UPDATE',
     );
     expect(lines.filter((l) => l.startsWith('UPDATE ')).map((l) => l.split(' ')[1])).toEqual([
       'prices',

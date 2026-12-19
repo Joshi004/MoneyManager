@@ -1,6 +1,6 @@
 /**
  * An instrument's page (SPEC §6.6 "Portfolio screen", v0.13): its holding combined and per
- * folio, trades (with their source), pending fund units, dividends and prices, and the actions:
+ * folio, trades (with their source), pending fund units, dividends and the current price, and the actions:
  * Invest, Redeem, Record dividend, Add trade, Edit price, Add or edit a folio, Edit, Archive.
  */
 import { DIVIDEND_ID, parseQuantity, type InstrumentDetail, type TradeView } from '@mm/core';
@@ -328,21 +328,6 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
                 </span>
                 <span className="text-income tabular-nums">{money(d.amount, d.currency)}</span>
               </Link>
-            ))}
-          </Card>
-        </>
-      ) : null}
-
-      {detail.prices.length > 1 ? (
-        <>
-          <SectionTitle>Recent prices</SectionTitle>
-          <Card className="divide-y text-sm">
-            {detail.prices.map((p) => (
-              <div key={p.date} className="flex items-center gap-3 px-4 py-2">
-                <span className="flex-1">{shortDate(p.date)}</span>
-                <span className="text-xs text-muted-foreground">{p.source}</span>
-                <span className="tabular-nums">{units.price(p.price, i.currency)}</span>
-              </div>
             ))}
           </Card>
         </>

@@ -37,7 +37,7 @@ export interface LoadedPortfolio {
   folioNumbers: Map<string, string | null>;
 }
 
-/** The latest live price of each instrument (one query; prices are unique per instrument and day). */
+/** Each instrument's current price (one live row per instrument, SPEC v0.17). */
 async function latestPrices(db: Db, ids?: readonly string[]): Promise<Map<string, PriceView>> {
   const rows = await db
     .select({
@@ -47,17 +47,7 @@ async function latestPrices(db: Db, ids?: readonly string[]): Promise<Map<string
       source: prices.source,
     })
     .from(prices)
-    .where(
-      and(
-        isNull(prices.deletedAt),
-        ids ? inArray(prices.instrumentId, [...ids]) : undefined,
-        // Table-qualified: Drizzle omits the table name in single-table selects.
-        sql`${sql.raw('"prices"."date"')} = (
-          SELECT max(q.date) FROM prices q
-          WHERE q.instrument_id = ${sql.raw('"prices"."instrument_id"')} AND q.deleted_at IS NULL
-        )`,
-      ),
-    );
+    .where(and(isNull(prices.deletedAt), ids ? inArray(prices.instrumentId, [...ids]) : undefined));
   return new Map(
     rows.map((r) => [
       r.instrumentId,

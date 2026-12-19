@@ -14,6 +14,16 @@ export interface Bindings {
    * (E2E tests). Honoured only when ENVIRONMENT is `development`.
    */
   FX_SOURCE?: string;
+  /**
+   * `fixture` makes the price fetchers return fixed prices instead of calling the internet (E2E
+   * tests): every stock ₹200, every fund NAV ₹20, dated today. Honoured only in development.
+   */
+  PRICE_SOURCE?: string;
+  /** Kite Connect app key and secret (Phase 8). Local: `.dev.vars`; production: secrets. */
+  KITE_API_KEY?: string;
+  KITE_API_SECRET?: string;
+  /** `fixture`: the Kite check skips Kite and reads synthetic holdings (E2E). Development only. */
+  KITE_SOURCE?: string;
 }
 
 /** Hono environment: Worker bindings available on `c.env`. */

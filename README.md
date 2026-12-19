@@ -9,7 +9,7 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 | [DESIGN.md](DESIGN.md) | How it's built: tables, endpoints, screens, calculations |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents working on the code |
 
-**Current state:** Phases 1–7 are in production; Phase 8 (automatic prices, Kite check, net worth) is next. Besides what's described below, the app holds the cash-sheet history since 2020 (Phase 5), reports and CSV export (Phase 6), and the portfolio with its trades, imported from the portfolio sheet (Phase 7). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
+**Current state:** Phases 1–7 are in production. Phase 8 is in progress: **Update prices**, **Set to** and the **Kite check** are in production; price warnings and net worth come next. Besides what's described below, the app holds the cash-sheet history since 2020 (Phase 5), reports and CSV export (Phase 6), and the portfolio with its trades, imported from the portfolio sheet (Phase 7). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
 ## Prerequisites
 
@@ -71,7 +71,13 @@ It reads the Summary tab's equity block (to its total row) and its mutual-fund b
 
 Each run writes `portfolio-report.md` (results, corrections to confirm, totals, every holding against its Summary row, instruments and folios, sector allocation), `portfolio-import.sql` and, if the database doesn't match after applying, `portfolio-read-back.txt`, all into `data/import/out/`. The terminal shows counts only. A holding that doesn't match its row (quantity exactly, amounts within ±₹1) or a sheet row the config doesn't describe stops the run before anything is applied. Re-running is safe, as with the history import. `--remote` imports into production after a typed confirmation and a backup; ask first (AGENTS.md).
 
-After the import, the **Portfolio** screen (sidebar, or More on the phone) shows the holdings, totals and allocation; an instrument's page records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). Until go-live, a re-run of the import replaces the imported instruments, folios, trades and sheet prices; anything added in the app stays.
+After the import, the **Portfolio** screen (sidebar, or More on the phone) shows the holdings, totals and allocation; an instrument's page records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). The portfolio sheet is retired (SPEC v0.18, 2026-12-19): the import isn't run again, and holdings are fixed in the app.
+
+### Kite check and corporate actions (Phase 8)
+
+Portfolio → **Check with Kite** logs in to Kite (Zerodha), reads the holdings, and compares each stock with the app; Kite's figures are the truth (DESIGN.md §20). It needs `KITE_API_KEY` and `KITE_API_SECRET`: in `apps/api/.dev.vars` locally, `pnpm wrangler secret put …` in production. Kite's redirect URL is `<app>/api/kite/callback`; one Kite app holds one, so it points at production or at `http://localhost:5173`.
+
+**Match Kite** fixes a plain difference. Splits, bonuses, demergers, mergers and stocks on one side only are listed under **Needs an agent session**: tap **Copy for the agent**, run `/kite-fix` in Claude Code in this repository and paste. The skill (`.claude/skills/kite-fix/SKILL.md`) looks the action up, shows the rows it will add, backs up production and writes them; then check with Kite again.
 
 ### Production
 

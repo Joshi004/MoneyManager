@@ -59,7 +59,6 @@ async function seed() {
   await run(
     `INSERT INTO prices (id, instrument_id, date, price, source, created_at, updated_at) VALUES
       ('01900000-0000-7000-8000-0000000000d1', ?2, '2026-01-31', 1500000, 'sheet', ?1, ?1),
-      ('01900000-0000-7000-8000-0000000000d2', ?2, '2026-01-10', 1100000, 'sheet', ?1, ?1),
       ('01900000-0000-7000-8000-0000000000d3', ?3, '2026-01-31', 120000, 'sheet', ?1, ?1)`,
     T,
     I_ALPHA,
@@ -225,15 +224,27 @@ describe('instruments and folios', () => {
     expect(back.body.instrument.archivedAt).toBeNull();
   });
 
-  it('a manual price replaces that day’s price and becomes the latest', async () => {
-    const res = await api<InstrumentDetail>('PUT', `/instruments/${I_ALPHA}/price`, {
+  it('a manual price becomes the current price, whatever its date (SPEC v0.17)', async () => {
+    let res = await api<InstrumentDetail>('PUT', `/instruments/${I_ALPHA}/price`, {
       date: '2026-01-31',
       price: 2_000_000,
     });
     expect(res.status).toBe(200);
     expect(res.body.price).toEqual({ date: '2026-01-31', price: 2_000_000, source: 'manual' });
-    expect(res.body.prices).toHaveLength(2);
     expect((await alpha()).valuation.currentValue).toBe(2_000_00);
+
+    // An earlier date still replaces it: the owner's entry is the last known price.
+    res = await api<InstrumentDetail>('PUT', `/instruments/${I_ALPHA}/price`, {
+      date: '2026-01-20',
+      price: 1_800_000,
+    });
+    expect(res.body.price).toEqual({ date: '2026-01-20', price: 1_800_000, source: 'manual' });
+    const { results } = await env.DB.prepare(
+      'SELECT date, source, deleted_at FROM prices WHERE instrument_id = ?1',
+    )
+      .bind(I_ALPHA)
+      .all();
+    expect(results).toEqual([{ date: '2026-01-20', source: 'manual', deleted_at: null }]);
   });
 });
 

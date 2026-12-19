@@ -40,7 +40,8 @@
     },
   ],
   // Cron Triggers (UTC). Each expression maps to jobs in src/jobs/registry.ts (CRON_JOBS).
-  // 01:00 UTC = 06:30 IST: the daily exchange-rate job.
+  // 01:00 UTC = 06:30 IST: the daily exchange-rate job. Prices have no trigger: they are
+  // fetched on demand (SPEC v0.16), as the free plan allows only 5 Cron Triggers per account.
   "triggers": { "crons": ["0 1 * * *"] },
   "observability": { "enabled": true },
 }

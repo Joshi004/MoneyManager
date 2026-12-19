@@ -1,9 +1,10 @@
 /**
  * A portfolio batch → the SQL that applies it (`wrangler d1 execute --file`, no Worker CPU, R19).
  * Same re-run rules as the history import (SPEC v0.9): rows are upserted on their stable ids
- * (prices on `(instrument_id, date)`) with the new `import_batch_id` and `deleted_at = NULL`; then
- * rows of earlier portfolio batches that didn't come back are soft-deleted (R15). Rows added in
- * the app (no `import_batch_id`) are never touched.
+ * (prices on the instrument's one live price, SPEC v0.17, so the sheet's price becomes the current
+ * price, replacing one fetched or entered in the app) with the new `import_batch_id` and
+ * `deleted_at = NULL`; then rows of earlier portfolio batches that didn't come back are
+ * soft-deleted (R15). Other rows added in the app (no `import_batch_id`) are never touched.
  */
 import type { PortfolioBatch } from '@mm/core';
 import { lit, upsert } from '../sql';
@@ -106,7 +107,8 @@ export function portfolioSql(batch: PortfolioBatch, meta: PortfolioBatchMeta): s
           source: 'sheet',
           ...std,
         },
-        ['instrument_id', 'date'],
+        ['instrument_id'],
+        'deleted_at IS NULL',
       ),
     );
   }

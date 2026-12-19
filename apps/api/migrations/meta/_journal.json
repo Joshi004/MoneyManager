@@ -43,6 +43,13 @@
       "when": 1797598324150,
       "tag": "0005_phase7_investments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797664882613,
+      "tag": "0006_phase8_current_price",
+      "breakpoints": true
     }
   ]
 }

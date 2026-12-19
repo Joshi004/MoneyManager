@@ -1,0 +1,28 @@
+/**
+ * Phase 8.1–8.2 (SPEC §6.6, v0.16): Update prices on the Portfolio page runs the stock price and
+ * fund NAV jobs on demand. The E2E server's fixture source (PRICE_SOURCE=fixture) prices every
+ * stock at ₹200 and every fund at ₹20, dated today, so nothing reaches the internet. Uses the
+ * synthetic portfolio imported by 11 and 12 (Gamma Foods: sheet price ₹150 on 2020-12-31).
+ */
+import { expect, test } from '@playwright/test';
+import { expectToast } from './helpers';
+
+test('Update prices fetches the latest prices, and System status lists the runs', async ({
+  page,
+}) => {
+  await page.goto('/portfolio');
+  await page.getByRole('button', { name: 'Update prices' }).click();
+  await expectToast(page, 'Prices updated');
+
+  await page.getByTestId('holdings-table').getByRole('link', { name: 'Gamma Foods' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Gamma Foods' })).toBeVisible();
+  await expect(page.getByTestId('instrument-price')).toHaveText('₹200.00');
+
+  await page.goto('/more');
+  await page.getByRole('link', { name: /System status/ }).click();
+  for (const name of ['Stock prices job', 'Fund NAVs job']) {
+    const job = page.getByRole('region', { name });
+    await expect(job).toContainText('On demand: Portfolio › Update prices');
+    await expect(job.getByTestId('last-run')).toContainText('Succeeded');
+  }
+});

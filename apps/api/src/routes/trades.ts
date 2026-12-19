@@ -1,6 +1,7 @@
 /**
  * Trades entered without a transaction (SPEC §6.6 "Portfolio screen", v0.13): an opening
- * position, a split or bonus, or a correction. Buys and sells are investments and redemptions
+ * position, a split or bonus, a correction (a demerger one, v0.18), or a holding set to a
+ * quantity and cost (stored as the correction that gets there, v0.14, Phase 8.6). Buys and sells are investments and redemptions
  * instead; imported trades are read-only. Every change keeps later sells covered and leaves the
  * booked profit of months locked in the app unchanged.
  */
@@ -52,7 +53,7 @@ async function findManualTrade(db: Db, id: string): Promise<TradeRow> {
   }
   if (row.importBatchId) {
     throw conflict(
-      'This trade came from the portfolio import: change the sheet and re-import, or add a correction',
+      'This trade came from the portfolio import: add a correction or set the holding instead',
     );
   }
   return row;

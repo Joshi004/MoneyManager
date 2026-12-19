@@ -491,7 +491,11 @@ export const trades = sqliteTable(
   ],
 );
 
-/** An instrument's price on a date (one row per instrument and date, updated in place). */
+/**
+ * An instrument's current price: the last known one, with the date it is for (SPEC v0.17). One
+ * live row per instrument, updated in place by Update prices, a manual entry or the import.
+ * Month-end prices are kept with the month close instead (Phase 8.7).
+ */
 export const prices = sqliteTable(
   'prices',
   {
@@ -506,7 +510,9 @@ export const prices = sqliteTable(
     ...timestamps,
   },
   (t) => [
-    uniqueIndex('prices_instrument_date_idx').on(t.instrumentId, t.date),
+    uniqueIndex('prices_instrument_idx')
+      .on(t.instrumentId)
+      .where(sql`${t.deletedAt} IS NULL`),
     check('prices_price_check', sql`${t.price} > 0`),
     check('prices_source_check', sql`${t.source} IN ('manual','sheet','api')`),
   ],

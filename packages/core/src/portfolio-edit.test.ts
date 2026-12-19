@@ -4,6 +4,7 @@ import { positionFromTrades, type TradeInput } from './investments';
 import {
   bookedProfitAffected,
   formatPrice,
+  holdingChange,
   manualTradeRow,
   parsePrice,
   parseRatioNote,
@@ -153,6 +154,70 @@ describe('manualTradeRow', () => {
       quantity: -1_000,
       amount: -150_00,
     });
+  });
+});
+
+describe('set a holding (Phase 8.6)', () => {
+  const lots = [
+    trade({ kind: 'buy', date: '2024-01-10', quantity: 10_000, amount: 1_000_00 }),
+    trade({ kind: 'buy', date: '2024-03-10', quantity: 5_000, amount: 600_00 }),
+  ];
+
+  it('records the change from the trades up to the date, with the target in the note', () => {
+    const input = ManualTradeSchema.parse({
+      kind: 'set',
+      folioId: FOLIO,
+      date: '2024-02-01',
+      quantity: 12_000,
+      cost: 1_250_00,
+      notes: 'From Kite',
+    });
+    // On 2024-02-01 only the first lot counts: 10 shares, ₹1,000.
+    expect(manualTradeRow(input, lots, EQUITY)).toEqual({
+      kind: 'adjustment',
+      adjustmentKind: 'correction',
+      quantity: 2_000,
+      amount: 250_00,
+      price: null,
+      notes: 'Set to 12, cost 1250.00 · From Kite',
+    });
+  });
+
+  it('includes trades on the date itself, and can lower both figures', () => {
+    expect(holdingChange(lots, '2024-03-10', 14_000, 1_500_00)).toEqual({
+      quantity: -1_000,
+      amount: -100_00,
+    });
+  });
+
+  it('refuses no change, and a cost with nothing held', () => {
+    expect(() => holdingChange(lots, '2024-03-10', 15_000, 1_600_00)).toThrow(
+      'already has this quantity and cost',
+    );
+    expect(() => holdingChange(lots, '2024-03-10', 0, 1_00)).toThrow('the cost must be 0');
+    expect(holdingChange(lots, '2024-03-10', 0, 0)).toEqual({
+      quantity: -15_000,
+      amount: -1_600_00,
+    });
+  });
+
+  it('rejects a negative target in the schema', () => {
+    const base = { kind: 'set', folioId: FOLIO, date: '2024-01-01' };
+    expect(ManualTradeSchema.safeParse({ ...base, quantity: -1, cost: 0 }).success).toBe(false);
+    expect(ManualTradeSchema.safeParse({ ...base, quantity: 1, cost: -1 }).success).toBe(false);
+  });
+
+  it('a correction marked as a demerger is stored as one', () => {
+    const input = ManualTradeSchema.parse({
+      kind: 'correction',
+      folioId: FOLIO,
+      date: '2025-12-05',
+      quantity: 0,
+      amount: -1_889_56,
+      demerger: true,
+      notes: 'Demerger',
+    });
+    expect(manualTradeRow(input, lots, EQUITY).adjustmentKind).toBe('demerger');
   });
 });
 

@@ -19,7 +19,8 @@ import {
   type TradeInput,
   type TradeKind,
 } from './investments';
-import { realizedBetween } from './investment-transactions';
+import { formatQuantity, realizedBetween } from './investment-transactions';
+import { toDecimalString } from './money';
 import type { ManualTradeInput, TxnStatus } from './schemas';
 
 const PRICE_DECIMALS = String(PRICE_SCALE).length - 1;
@@ -116,7 +117,7 @@ export function parseRatioNote(
 /** A trade without a transaction, as stored. */
 export interface ManualTradeRow {
   kind: 'opening' | 'adjustment';
-  adjustmentKind: 'split' | 'bonus' | 'correction' | null;
+  adjustmentKind: 'split' | 'bonus' | 'correction' | 'demerger' | null;
   quantity: number;
   price: number | null;
   amount: number;
@@ -168,13 +169,46 @@ export function manualTradeRow(
       }
       return {
         kind: 'adjustment',
-        adjustmentKind: 'correction',
+        adjustmentKind: input.demerger ? 'demerger' : 'correction',
         quantity: input.quantity,
         price: null,
         amount: input.amount,
         notes,
       };
+    case 'set': {
+      const change = holdingChange(others, input.date, input.quantity, input.cost);
+      const target = `Set to ${formatQuantity(input.quantity)}, cost ${toDecimalString(input.cost, instrument.currency)}`;
+      return {
+        kind: 'adjustment',
+        adjustmentKind: 'correction',
+        ...change,
+        price: null,
+        notes: notes ? `${target} · ${notes}` : target,
+      };
+    }
   }
+}
+
+/**
+ * The change of quantity and cost that brings a folio to `quantity` and `cost` on `date`, from
+ * its trades up to that date (SPEC v0.14, Phase 8.6). Throws when nothing would change, or when
+ * nothing held would keep a cost.
+ */
+export function holdingChange(
+  trades: readonly TradeInput[],
+  date: string,
+  quantity: number,
+  cost: number,
+): { quantity: number; amount: number } {
+  if (quantity === 0 && cost !== 0) {
+    throw validationError('With nothing held, the cost must be 0', 'cost');
+  }
+  const held = positionFromTrades(trades.filter((t) => t.date <= date));
+  const change = { quantity: quantity - held.quantity, amount: cost - held.cost };
+  if (change.quantity === 0 && change.amount === 0) {
+    throw validationError(`The holding already has this quantity and cost on ${date}`, 'quantity');
+  }
+  return change;
 }
 
 /**
@@ -215,7 +249,7 @@ export function validateInstrument(draft: {
 
 // ── API responses (Phase 7.7) ───────────────────────────────────────────────────────────────────
 
-/** The latest price of an instrument. */
+/** An instrument's current price: the last known one (SPEC v0.17). */
 export interface PriceView {
   date: string;
   /** × 10⁴ */
@@ -288,7 +322,6 @@ export interface InstrumentDetail {
   holding: Holding;
   folioNumbers: Record<string, string | null>;
   price: PriceView | null;
-  prices: PriceView[];
   trades: TradeView[];
   dividends: DividendView[];
   /** Confirmed dividends, in the instrument's currency. */

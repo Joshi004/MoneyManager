@@ -18,7 +18,6 @@ import {
   type DividendView,
   type InstrumentDetail,
   type InstrumentWithFolios,
-  type PriceSource,
   type TradeInput,
   type TradeSource,
 } from '@mm/core';
@@ -140,7 +139,7 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
   if (!row || !input) throw notFound('Instrument not found');
   const [holding] = buildPortfolio([input], row.currency).holdings;
 
-  const [tradeRows, priceRows, dividendRows] = await Promise.all([
+  const [tradeRows, dividendRows] = await Promise.all([
     db
       .select({
         id: trades.id,
@@ -163,12 +162,6 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
       .leftJoin(transactions, eq(transactions.id, trades.transactionId))
       .where(and(eq(folios.instrumentId, id), isNull(trades.deletedAt)))
       .orderBy(desc(trades.date), desc(trades.id)),
-    db
-      .select({ date: prices.date, price: prices.price, source: prices.source })
-      .from(prices)
-      .where(and(eq(prices.instrumentId, id), isNull(prices.deletedAt)))
-      .orderBy(desc(prices.date))
-      .limit(10),
     db
       .select({
         id: transactions.id,
@@ -212,7 +205,6 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
     holding: holding!,
     folioNumbers: Object.fromEntries(loaded.folioNumbers),
     price: loaded.prices.get(id) ?? null,
-    prices: priceRows.map((p) => ({ ...p, source: p.source as PriceSource })),
     trades: tradeRows
       // A trade whose transaction was deleted is deleted with it; skip any left behind.
       .filter((t) => !t.transactionId || (t.transactionStatus && !t.transactionDeleted))
@@ -356,7 +348,7 @@ instrumentsRoute.post('/:id/unarchive', async (c) => {
   return c.json(await instrumentDetail(db, existing.id));
 });
 
-/** A price entered by the owner: one per instrument and day, replacing that day's price. */
+/** A price entered by the owner: it becomes the current price, whatever its date (SPEC v0.17). */
 instrumentsRoute.put('/:id/price', validate('json', PriceSetSchema), async (c) => {
   const { date, price } = c.req.valid('json');
   const db = getDb(c.env.DB);
@@ -376,8 +368,9 @@ instrumentsRoute.put('/:id/price', validate('json', PriceSetSchema), async (c) =
       deletedAt: null,
     })
     .onConflictDoUpdate({
-      target: [prices.instrumentId, prices.date],
-      set: { price, source: 'manual', importBatchId: null, updatedAt: now, deletedAt: null },
+      target: prices.instrumentId,
+      targetWhere: sql`${prices.deletedAt} IS NULL`,
+      set: { date, price, source: 'manual', importBatchId: null, updatedAt: now },
     });
   return c.json(await instrumentDetail(db, existing.id));
 });

@@ -31,6 +31,12 @@ const child = spawn(
     // Fixed exchange rates instead of the internet (apps/api/src/lib/fx-sources.ts).
     '--var',
     'FX_SOURCE:fixture',
+    // Fixed prices for Update prices (apps/api/src/lib/price-sources.ts).
+    '--var',
+    'PRICE_SOURCE:fixture',
+    // Synthetic Kite holdings for the Kite check; nothing reaches Kite (apps/api/src/lib/kite.ts).
+    '--var',
+    'KITE_SOURCE:fixture',
   ],
   { cwd: apiDir, stdio: 'inherit' },
 );

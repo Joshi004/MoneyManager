@@ -35,6 +35,10 @@ export const router = createBrowserRouter([
         lazy: () => import('@/routes/portfolio').then((m) => ({ Component: m.PortfolioPage })),
       },
       {
+        path: 'portfolio/kite',
+        lazy: () => import('@/routes/kite-check').then((m) => ({ Component: m.KiteCheckPage })),
+      },
+      {
         path: 'portfolio/:id',
         lazy: () => import('@/routes/instrument').then((m) => ({ Component: m.InstrumentPage })),
       },

@@ -11,7 +11,7 @@ export function useJobs() {
   });
 }
 
-/** "Run now": the job runs within the request and updates the current rates. */
+/** "Run now": the job runs within the request and updates the current rates or prices. */
 export function useRunJob() {
   const qc = useQueryClient();
   return useMutation({
@@ -24,6 +24,9 @@ export function useRunJob() {
         qc.invalidateQueries({ queryKey: ['summary'] }),
         qc.invalidateQueries({ queryKey: ['reports'] }),
         qc.invalidateQueries({ queryKey: keys.accounts }),
+        // The price jobs change the portfolio's and each instrument's current value.
+        qc.invalidateQueries({ queryKey: keys.portfolio }),
+        qc.invalidateQueries({ queryKey: keys.instruments }),
       ]),
   });
 }

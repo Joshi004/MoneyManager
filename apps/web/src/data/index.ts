@@ -5,6 +5,7 @@ export * from './export';
 export * from './fx';
 export * from './instruments';
 export * from './jobs';
+export * from './kite';
 export * from './labels';
 export * from './local-prefs';
 export * from './months';

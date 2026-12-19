@@ -11,6 +11,7 @@ import {
   parsePrice,
   parseQuantity,
   parseRatioNote,
+  quantityValue,
   todayLocal,
   toDecimalString,
   type InstrumentDetail,
@@ -469,13 +470,14 @@ export function PriceDialog({
 
 // ── Trade without a transaction ───────────────────────────────────────────────────────────────
 
-type TradeKindChoice = 'opening' | 'split' | 'bonus' | 'correction';
+type TradeKindChoice = 'opening' | 'split' | 'bonus' | 'correction' | 'set';
 
 const KIND_LABEL: Record<TradeKindChoice, string> = {
   opening: 'Opening',
   split: 'Split',
   bonus: 'Bonus',
   correction: 'Correction',
+  set: 'Set to',
 };
 
 const KIND_HINT: Record<TradeKindChoice, string> = {
@@ -483,6 +485,7 @@ const KIND_HINT: Record<TradeKindChoice, string> = {
   split: 'Every “from” units become “to” units (1 → 5). The cost stays the same.',
   bonus: '“Get” new units for every “held” units (1 for 1 doubles the holding).',
   correction: 'Change the units or the cost by an amount (negative to reduce), with a reason.',
+  set: 'The folio’s quantity and average price on the date (e.g. from Kite). The app records the change.',
 };
 
 /** Parse a signed decimal quantity, e.g. "-0.5". */
@@ -514,10 +517,13 @@ export function TradeDialog({
   const { instrument, holding } = detail;
   const folios = holding.folios;
   const unitWord = instrument.type === 'equity' ? 'shares' : 'units';
+  // A demerger entered here is a correction marked as one (SPEC v0.18).
   const editKind: TradeKindChoice | undefined = trade
     ? trade.kind === 'opening'
       ? 'opening'
-      : ((trade.adjustmentKind ?? 'correction') as TradeKindChoice)
+      : trade.adjustmentKind === 'demerger'
+        ? 'correction'
+        : ((trade.adjustmentKind ?? 'correction') as TradeKindChoice)
     : undefined;
   const [errors, setErrors] = useState<Errors>({});
   const ratioNote =
@@ -536,8 +542,9 @@ export function TradeDialog({
     ratioFrom: String(ratioNote?.ratioFrom ?? 1),
     ratioTo: String(ratioNote?.ratioTo ?? (editKind === 'bonus' ? 1 : 2)),
     notes: ratioNote ? ratioNote.note : (trade?.notes ?? ''),
+    demerger: trade?.adjustmentKind === 'demerger',
   }));
-  const set = (key: keyof typeof form, value: string) => {
+  const set = (key: Exclude<keyof typeof form, 'demerger'>, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
@@ -550,12 +557,21 @@ export function TradeDialog({
     if (!form.date) next.date = 'Choose a date';
     let body: ManualTradeCreate | undefined;
     const base = { folioId: form.folioId, date: form.date, notes: form.notes };
-    if (form.kind === 'opening') {
+    if (form.kind === 'opening' || form.kind === 'set') {
       const q = parseQuantity(form.quantity);
       const p = parsePrice(form.price);
       if (!q.ok) next.quantity = q.error;
       if (!p.ok) next.price = p.error;
-      if (q.ok && p.ok) body = { ...base, kind: 'opening', quantity: q.quantity, price: p.price };
+      if (q.ok && p.ok)
+        body =
+          form.kind === 'opening'
+            ? { ...base, kind: 'opening', quantity: q.quantity, price: p.price }
+            : {
+                ...base,
+                kind: 'set',
+                quantity: q.quantity,
+                cost: quantityValue(q.quantity, p.price, instrument.currency),
+              };
     } else if (ratio) {
       const from = Number(form.ratioFrom);
       const to = Number(form.ratioTo);
@@ -578,6 +594,7 @@ export function TradeDialog({
           kind: 'correction',
           quantity: q.quantity,
           amount: a.minor,
+          demerger: form.demerger,
           notes: form.notes,
         };
     }
@@ -586,7 +603,13 @@ export function TradeDialog({
     try {
       if (trade) await update.mutateAsync({ id: trade.id, ...body });
       else await create.mutateAsync(body);
-      toast.success(trade ? 'Trade saved' : `${KIND_LABEL[form.kind]} added`);
+      toast.success(
+        trade
+          ? 'Trade saved'
+          : form.kind === 'set'
+            ? 'Holding set'
+            : `${KIND_LABEL[form.kind]} added`,
+      );
       onOpenChange(false);
     } catch (err) {
       showError(
@@ -608,7 +631,11 @@ export function TradeDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           {trade ? null : (
-            <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Kind">
+            <div
+              className="grid grid-cols-3 gap-1 sm:grid-cols-5"
+              role="radiogroup"
+              aria-label="Kind"
+            >
               {(Object.keys(KIND_LABEL) as TradeKindChoice[]).map((k) => (
                 <Button
                   key={k}
@@ -652,9 +679,15 @@ export function TradeDialog({
               />
             </Field>
           </div>
-          {form.kind === 'opening' ? (
+          {form.kind === 'opening' || form.kind === 'set' ? (
             <div className="grid grid-cols-2 gap-3">
-              <Field id="trade-qty" label={`Quantity (${unitWord})`} error={errors.quantity}>
+              <Field
+                id="trade-qty"
+                label={
+                  form.kind === 'set' ? `New quantity (${unitWord})` : `Quantity (${unitWord})`
+                }
+                error={errors.quantity}
+              >
                 <Input
                   id="trade-qty"
                   inputMode="decimal"
@@ -663,7 +696,11 @@ export function TradeDialog({
                   onChange={(e) => set('quantity', e.target.value)}
                 />
               </Field>
-              <Field id="trade-price" label="Average price" error={errors.price}>
+              <Field
+                id="trade-price"
+                label={form.kind === 'set' ? 'New average price' : 'Average price'}
+                error={errors.price}
+              >
                 <Input
                   id="trade-price"
                   inputMode="decimal"
@@ -728,6 +765,15 @@ export function TradeDialog({
                   onChange={(e) => set('amount', e.target.value)}
                 />
               </Field>
+              <label className="col-span-2 flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-5"
+                  checked={form.demerger}
+                  onChange={(e) => setForm((f) => ({ ...f, demerger: e.target.checked }))}
+                />
+                Part of a demerger (the Kite check keeps this cost split)
+              </label>
             </div>
           ) : null}
           <Field
@@ -744,7 +790,11 @@ export function TradeDialog({
             />
           </Field>
           <Button type="submit" className="w-full" disabled={create.isPending || update.isPending}>
-            {trade ? 'Save trade' : `Add ${KIND_LABEL[form.kind].toLowerCase()}`}
+            {trade
+              ? 'Save trade'
+              : form.kind === 'set'
+                ? 'Set holding'
+                : `Add ${KIND_LABEL[form.kind].toLowerCase()}`}
           </Button>
         </form>
       </DialogContent>

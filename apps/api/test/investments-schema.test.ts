@@ -174,17 +174,24 @@ describe('trades', () => {
 });
 
 describe('prices', () => {
-  it('keeps one positive price per instrument and date', async () => {
+  it('keeps one live, positive price per instrument (SPEC v0.17)', async () => {
     await run(
       `INSERT INTO prices (id, instrument_id, date, price, source, created_at, updated_at)
       VALUES ('p1', 'i-mf', '2026-12-17', 964_442, 'sheet', ?, ?)`,
       T,
       T,
     );
+    // A second live price is refused, on another date too…
     expect(
       await failure(`INSERT INTO prices (id, instrument_id, date, price, source, created_at, updated_at)
-      VALUES ('p2', 'i-mf', '2026-12-17', 964_000, 'api', '${T}', '${T}')`),
+      VALUES ('p2', 'i-mf', '2026-12-18', 964_000, 'api', '${T}', '${T}')`),
     ).toMatch(/UNIQUE/);
+    // …but soft-deleted ones don't count.
+    await run(
+      `INSERT INTO prices (id, instrument_id, date, price, source, created_at, updated_at, deleted_at)
+      VALUES ('p5', 'i-mf', '2026-12-10', 960_000, 'api', ?1, ?1, ?1)`,
+      T,
+    );
     expect(
       await failure(`INSERT INTO prices (id, instrument_id, date, price, source, created_at, updated_at)
       VALUES ('p3', 'i-mf', '2026-12-18', 0, 'api', '${T}', '${T}')`),

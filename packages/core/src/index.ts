@@ -10,6 +10,8 @@ export * from './investment-transactions';
 export * from './investments';
 export * from './money';
 export * from './portfolio-edit';
+export * from './prices';
+export * from './kite';
 export * from './reports';
 export * from './schemas';
 export * from './summary';

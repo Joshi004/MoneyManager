@@ -430,7 +430,8 @@ export interface FxRateResponse {
   rate: string;
 }
 
-export const JOB_NAMES = ['fx-rates'] as const;
+/** Scheduled jobs: exchange rates (Phase 3), stock prices and fund NAVs (Phase 8). */
+export const JOB_NAMES = ['fx-rates', 'stock-prices', 'mf-navs'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const JobNameSchema = z.enum(JOB_NAMES);
 
@@ -556,11 +557,23 @@ export const ManualTradeSchema = z.discriminatedUnion('kind', [
     /** Signed changes of the quantity and the cost. */
     quantity: quantitySchema,
     amount: MinorSchema,
+    /** Part of a demerger the import didn't cover (SPEC v0.18): stored as a `demerger` adjustment. */
+    demerger: z.boolean().optional(),
     notes: z
       .string()
       .trim()
       .min(1, { message: 'Say what the correction is for' })
       .max(200, { message: 'At most 200 characters' }),
+  }),
+  /**
+   * Set a holding (SPEC v0.14, Phase 8.6): the folio's quantity and cost on `date`. Stored as the
+   * correction that gets there from the trades up to that date.
+   */
+  z.object({
+    ...manualTradeBase,
+    kind: z.literal('set'),
+    quantity: quantitySchema.nonnegative({ message: "The quantity can't be negative" }),
+    cost: MinorSchema.nonnegative({ message: "The cost can't be negative" }),
   }),
 ]);
 export type ManualTradeInput = z.infer<typeof ManualTradeSchema>;

@@ -25,11 +25,15 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-/** INSERT … ON CONFLICT(<target>) DO UPDATE every column except created_at. */
+/**
+ * INSERT … ON CONFLICT(<target>) DO UPDATE every column except created_at. `targetWhere` names a
+ * partial unique index's condition, e.g. `deleted_at IS NULL`.
+ */
 export function upsert(
   table: string,
   row: Record<string, Value>,
   target: readonly string[],
+  targetWhere?: string,
 ): string {
   const cols = Object.keys(row);
   const updates = cols
@@ -37,7 +41,8 @@ export function upsert(
     .map((c) => `${c} = excluded.${c}`);
   return (
     `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((c) => lit(row[c]!)).join(', ')})` +
-    ` ON CONFLICT(${target.join(', ')}) DO UPDATE SET ${updates.join(', ')};`
+    ` ON CONFLICT(${target.join(', ')})${targetWhere ? ` WHERE ${targetWhere}` : ''}` +
+    ` DO UPDATE SET ${updates.join(', ')};`
   );
 }
 
