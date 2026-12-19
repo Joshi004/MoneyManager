@@ -9,7 +9,7 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 | [DESIGN.md](DESIGN.md) | How it's built: tables, endpoints, screens, calculations |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents working on the code |
 
-**Current state:** Phases 1–7 are in production. Phase 8 is in progress: **Update prices**, **Set to** and the **Kite check** are in production; price warnings and net worth come next. Besides what's described below, the app holds the cash-sheet history since 2020 (Phase 5), reports and CSV export (Phase 6), and the portfolio with its trades, imported from the portfolio sheet (Phase 7). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
+**Current state:** Phases 1–7 are in production. Phase 8 is in production and waiting for the owner's verification: **Update prices**, **Set to**, the **Kite check**, price warnings, **Update value**, net worth on Home and month-end prices. Besides what's described below, the app holds the cash-sheet history since 2020 (Phase 5), reports and CSV export (Phase 6), and the portfolio with its trades, imported from the portfolio sheet (Phase 7). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
 ## Prerequisites
 
@@ -72,6 +72,13 @@ It reads the Summary tab's equity block (to its total row) and its mutual-fund b
 Each run writes `portfolio-report.md` (results, corrections to confirm, totals, every holding against its Summary row, instruments and folios, sector allocation), `portfolio-import.sql` and, if the database doesn't match after applying, `portfolio-read-back.txt`, all into `data/import/out/`. The terminal shows counts only. A holding that doesn't match its row (quantity exactly, amounts within ±₹1) or a sheet row the config doesn't describe stops the run before anything is applied. Re-running is safe, as with the history import. `--remote` imports into production after a typed confirmation and a backup; ask first (AGENTS.md).
 
 After the import, the **Portfolio** screen (sidebar, or More on the phone) shows the holdings, totals and allocation; an instrument's page records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). The portfolio sheet is retired (SPEC v0.18, 2026-12-19): the import isn't run again, and holdings are fixed in the app.
+
+### Net worth, Update value and month-end prices (Phase 8)
+
+- **Home → Net worth**: cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR.
+- **Accounts → an account → Update value**: when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
+- **Portfolio**: "Prices as of …" beside Update prices, and a warning for prices more than 3 working days old.
+- **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Reports shows Total Cash and net worth by month.
 
 ### Kite check and corporate actions (Phase 8)
 
@@ -159,6 +166,7 @@ data/           Your private files: never committed (see data/README.md)
 - **The form asks for a rate** ("1 AED in INR"): the stored rate is over 7 days old and no rate source answered. Enter the rate from your bank or app; or open More → System status → Run now and check the job's message.
 - **"N transactions in another currency were saved before exchange rates existed"** on Home: open each one and save it; it's valued at the current rate.
 - **"November 2026 is locked"** when saving a transaction: that month is closed. Open More → Month close → the month → **Unlock month** (give a reason), make the change, then close it again.
+- **Month close asks for a month-end price**: no source had a price for the month's last 10 days and there is no current price. Enter the closing price for that day from your broker or the AMFI site.
 - **Month close asks for a month-end rate**: no rate source answered for the month's last day and no current rate is stored. Enter the rate (1 AED in INR) from your bank or a rate site for that date.
 - **Investments in the tally**: until Phase 7, record a SIP or share purchase as a transfer to an account of type **Other** (e.g. "Investments"); the tally counts it as invested, not spent. Wallets belong in type **Wallet**, so they stay in Total Cash.
 - **Errors about `month_closes` locally after pulling**: run `pnpm db:migrate:local`.

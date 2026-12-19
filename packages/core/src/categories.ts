@@ -17,6 +17,11 @@ const seedId = (n: number) => `0194f000-0000-7000-8000-${n.toString(16).padStart
 
 export const UNCATEGORIZED_ID = seedId(1);
 export const UNACCOUNTED_ID = seedId(2);
+/**
+ * The change of an `other` account's value, set with Update value or recorded at a month close
+ * (SPEC v0.21): neither income nor spending.
+ */
+export const VALUE_CHANGE_ID = seedId(3);
 
 /** Income categories the legacy metrics read (SPEC §6.4): fixed income and passive income. */
 export const SALARY_ID = seedId(0x200);
@@ -79,6 +84,14 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: true,
       sortOrder: 901,
+    },
+    {
+      id: VALUE_CHANGE_ID,
+      name: 'Value change',
+      kind: 'both',
+      parentId: null,
+      isSystem: true,
+      sortOrder: 902,
     },
   ];
   let n = 0x100;

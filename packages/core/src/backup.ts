@@ -24,6 +24,7 @@ export const EXPORT_TABLES = [
   'account_snapshots',
   'month_closes',
   'month_rates',
+  'month_prices',
   'fx_rates',
   'report_rates',
 ] as const;

@@ -38,7 +38,10 @@ export interface LoadedPortfolio {
 }
 
 /** Each instrument's current price (one live row per instrument, SPEC v0.17). */
-async function latestPrices(db: Db, ids?: readonly string[]): Promise<Map<string, PriceView>> {
+export async function latestPrices(
+  db: Db,
+  ids?: readonly string[],
+): Promise<Map<string, PriceView>> {
   const rows = await db
     .select({
       instrumentId: prices.instrumentId,

@@ -49,6 +49,7 @@ import {
   withLabels,
 } from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
+import { notValueChange } from '../lib/queries';
 import { readSettings } from '../lib/settings';
 import { liveTradeOf, tradeStatements } from '../lib/trades';
 import { validate } from '../lib/validator';
@@ -154,6 +155,8 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
   if (query.type) filters.push(eq(transactions.type, query.type));
   if (query.kind === 'spending') filters.push(inArray(transactions.type, ['expense', 'refund']));
   if (query.kind === 'income') filters.push(eq(transactions.type, 'income'));
+  // Drill-downs match the reports: a value change is neither (SPEC v0.21).
+  if (query.kind) filters.push(notValueChange);
   if (query.merchant) {
     filters.push(sql`lower(trim(${transactions.merchant})) = ${query.merchant.toLowerCase()}`);
   }

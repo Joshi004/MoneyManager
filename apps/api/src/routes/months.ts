@@ -6,10 +6,12 @@ import {
   MonthAdjustmentSchema,
   MonthLockSchema,
   MonthParamSchema,
+  MonthPriceFetchQuerySchema,
+  MonthPricesSchema,
   MonthRatesSchema,
   MonthSnapshotsSchema,
   MonthUnlockSchema,
-  UNACCOUNTED_ID,
+  adjustmentCategoryId,
   addMonths,
   applyRate,
   conflict,
@@ -32,10 +34,12 @@ import {
   ensureClose,
   ensureMonthRates,
   findClose,
+  hasEnded,
   liveTally,
   monthDetail,
   parseLog,
 } from '../lib/months';
+import { fetchMonthPrices, heldAtMonthEnd, saveMonthPrices } from '../lib/month-prices';
 import { readSettings } from '../lib/settings';
 import { validate } from '../lib/validator';
 
@@ -214,6 +218,68 @@ monthsRoute.put(
 );
 
 /**
+ * Month-end prices (SPEC §6.4, v0.21) are for an ended, open, live month: a month that hasn't
+ * ended is valued at current prices, a locked one keeps what it stored, an imported one the
+ * sheet's figures.
+ */
+async function assertMonthPricesEditable(db: ReturnType<typeof getDb>, month: string) {
+  await assertMonthsOpen(db, [`${month}-01`], 'its prices');
+  if (!hasEnded(month)) {
+    throw validationError(`${monthLabel(month)} hasn't ended: it uses the current prices`, 'month');
+  }
+  if ((await findClose(db, month))?.kind === 'snapshot_only') {
+    throw validationError(
+      `${monthLabel(month)} keeps the figures imported from the sheet`,
+      'month',
+    );
+  }
+}
+
+/**
+ * Fetch the missing month-end prices of one type (stocks from Yahoo, funds from mfapi.in), up to
+ * 20 per call: the page calls again while `remaining` > 0, skipping those that failed. Never
+ * replaces a stored price.
+ */
+monthsRoute.post(
+  '/:month/prices/fetch',
+  validate('param', MonthParamSchema),
+  validate('query', MonthPriceFetchQuerySchema),
+  async (c) => {
+    const { month } = c.req.valid('param');
+    const { type, skip } = c.req.valid('query');
+    const db = getDb(c.env.DB);
+    await assertMonthPricesEditable(db, month);
+    const { baseCurrency } = await readSettings(db);
+    return c.json(await fetchMonthPrices(db, c.env, month, baseCurrency, type, skip));
+  },
+);
+
+/** The owner's month-end prices: they replace what was fetched. */
+monthsRoute.put(
+  '/:month/prices',
+  validate('param', MonthParamSchema),
+  validate('json', MonthPricesSchema),
+  async (c) => {
+    const { month } = c.req.valid('param');
+    const { prices } = c.req.valid('json');
+    const db = getDb(c.env.DB);
+    await assertMonthPricesEditable(db, month);
+    const { baseCurrency } = await readSettings(db);
+    const held = new Set(
+      (await heldAtMonthEnd(db, month, baseCurrency)).map((h) => h.instrumentId),
+    );
+    if (prices.some((p) => !held.has(p.instrumentId))) {
+      throw validationError(
+        `That instrument isn't held at the end of ${monthLabel(month)}`,
+        'instrumentId',
+      );
+    }
+    await saveMonthPrices(db, month, prices);
+    return c.json(await monthDetail(db, c.env, month, baseCurrency));
+  },
+);
+
+/**
  * Record an account's remaining gap as "Unaccounted" (SPEC §6.2, §6.4): an expense when money is
  * missing, an income when there's more than expected, dated the month's last day and valued at
  * the month-end rate. The server computes the gap from the live tally.
@@ -257,8 +323,11 @@ monthsRoute.post(
         accountId,
         currency: row.currency,
         amount: adjustment.amount,
-        categoryId: UNACCOUNTED_ID,
-        note: `Month-end gap, ${monthLabel(month)}`,
+        // An `other` account's gap is the change of its value (SPEC v0.21).
+        categoryId: adjustmentCategoryId(row.type),
+        note: row.inTotalCash
+          ? `Month-end gap, ${monthLabel(month)}`
+          : `Month-end value, ${monthLabel(month)}`,
         baseRate,
         baseAmount: foreign
           ? applyRate(adjustment.amount, row.currency, baseCurrency, baseRate!)

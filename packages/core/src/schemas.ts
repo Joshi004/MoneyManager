@@ -373,6 +373,18 @@ export const MonthUnlockSchema = z.object({
 });
 export type MonthUnlockInput = z.input<typeof MonthUnlockSchema>;
 
+/** Update value (SPEC §6.1, v0.21): the account's right balance on a date, and why. */
+export const UpdateValueSchema = z.object({
+  date: DateSchema,
+  balance: MinorSchema,
+  note: z
+    .string()
+    .trim()
+    .min(1, { message: 'Give a reason' })
+    .max(500, { message: 'At most 500 characters' }),
+});
+export type UpdateValueInput = z.input<typeof UpdateValueSchema>;
+
 // ---------- Summary response ----------
 
 export interface CategoryTotal {

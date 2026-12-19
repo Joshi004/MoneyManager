@@ -518,6 +518,33 @@ export const prices = sqliteTable(
   ],
 );
 
+/**
+ * Month-end prices stored with a month's close (SPEC §6.4, v0.17/v0.21; PLAN 8.7c), like
+ * `month_rates`: one per instrument held at the month's end, prefilled from the price sources for
+ * the month's last day (`fetched`), else the current price (`latest`), or entered by the owner
+ * (`owner`); editable until the month is locked. `price_date` is the date the price is for.
+ */
+export const monthPrices = sqliteTable(
+  'month_prices',
+  {
+    id: text('id').primaryKey(),
+    month: text('month').notNull(),
+    instrumentId: text('instrument_id')
+      .notNull()
+      .references(() => instruments.id),
+    /** × 10⁴, like `prices.price`. */
+    price: integer('price').notNull(),
+    priceDate: text('price_date'),
+    source: text('source', { enum: ['fetched', 'latest', 'owner'] }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('month_prices_month_instrument_idx').on(t.month, t.instrumentId),
+    check('month_prices_price_check', sql`${t.price} > 0`),
+    check('month_prices_source_check', sql`${t.source} IN ('fetched','latest','owner')`),
+  ],
+);
+
 /** Key/value settings; `value` holds JSON. */
 export const settings = sqliteTable('settings', {
   id: text('id').primaryKey(),

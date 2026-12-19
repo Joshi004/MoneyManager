@@ -2,21 +2,26 @@ import {
   AccountCloseSchema,
   AccountCreateSchema,
   AccountUpdateSchema,
+  UpdateValueSchema,
+  accountBalance,
   balancesFor,
   newId,
   notFound,
   nowIso,
   todayLocal,
   validateAccountUpdate,
+  validationError,
+  valueUpdate,
 } from '@mm/core';
-import { and, eq, isNull, min, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, min, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { accounts, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
-import { baseBalance, loadRates } from '../lib/fx';
+import { baseBalance, loadRates, resolveBase } from '../lib/fx';
+import { loadTransaction } from '../lib/labels';
 import { readSettings } from '../lib/settings';
-import { assertNoLockedFrom } from '../lib/months';
+import { assertMonthsOpen, assertNoLockedFrom } from '../lib/months';
 import { loadBalanceTransactions } from '../lib/queries';
 import { validate } from '../lib/validator';
 
@@ -120,6 +125,75 @@ accountsRoute.post('/:id/close', async (c) => {
     .where(eq(accounts.id, account.id))
     .returning();
   return c.json(row!);
+});
+
+/**
+ * Update value (SPEC §6.1, v0.21): the account's right balance on a date, with the reason. The
+ * difference to the app's balance that day is recorded as one adjustment: "Unaccounted" on a
+ * Total Cash account, "Value change" on an `other` one. Valued at the current rate, as any
+ * transaction saved today.
+ */
+accountsRoute.post('/:id/value', validate('json', UpdateValueSchema), async (c) => {
+  const { date, balance, note } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  const account = await findAccount(db, c.req.param('id'));
+  if (account.status !== 'active') throw validationError(`Reopen ${account.name} first`);
+  if (account.hideBalance) throw validationError(`${account.name} has no balance to update`);
+  if (date < account.openingDate) {
+    throw validationError(
+      `${account.name} opened on ${account.openingDate}: pick a later date`,
+      'date',
+    );
+  }
+  await assertMonthsOpen(db, [date]);
+  const txns = await db
+    .select({
+      type: transactions.type,
+      status: transactions.status,
+      date: transactions.date,
+      accountId: transactions.accountId,
+      counterAccountId: transactions.counterAccountId,
+      amount: transactions.amount,
+      counterAmount: transactions.counterAmount,
+      deletedAt: transactions.deletedAt,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.status, 'confirmed'),
+        isNull(transactions.deletedAt),
+        lte(transactions.date, date),
+        or(eq(transactions.accountId, account.id), eq(transactions.counterAccountId, account.id)),
+      ),
+    );
+  const update = valueUpdate(account.type, accountBalance(account, txns, date), balance);
+  const { baseCurrency } = await readSettings(db);
+  const base = await resolveBase(
+    db,
+    c.env,
+    baseCurrency,
+    { currency: account.currency, amount: update.amount, counterAmount: null },
+    {},
+  );
+  const now = nowIso();
+  const id = newId();
+  await db.insert(transactions).values({
+    id,
+    date,
+    type: update.type,
+    status: 'confirmed',
+    source: 'manual',
+    accountId: account.id,
+    currency: account.currency,
+    amount: update.amount,
+    categoryId: update.categoryId,
+    note,
+    ...base,
+    isAdjustment: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return c.json(await loadTransaction(db, id), 201);
 });
 
 accountsRoute.post('/:id/reopen', async (c) => {

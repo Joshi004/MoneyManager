@@ -11,6 +11,7 @@ import type { BalanceTransaction } from './balance';
 import { DIVIDEND_ID, INTEREST_ID, SALARY_ID } from './categories';
 import { addMonths, lastDayOfMonth } from './dates';
 import { applyRate } from './fx';
+import type { MonthHolding } from './month-prices';
 import type {
   Account,
   AccountType,
@@ -50,8 +51,23 @@ export interface TallyInput {
   closingRates: Readonly<Record<string, number>>;
   /** The previous month-end rate per foreign currency. */
   openingRates: Readonly<Record<string, number>>;
-  /** Legacy figures stored with the previous month's close, if it is locked. */
-  previous: { legacyTotalCash: number | null; assetValue: number | null } | null;
+  /**
+   * Legacy figures stored with the previous month's close, if it is locked. `otherIncluded`: its
+   * Asset Value already counts the `other` accounts (a live close from Phase 8.7 on); otherwise
+   * (an imported month: the sheet's portfolio only) their opening values are added to it, so
+   * market gain doesn't count what they held before.
+   */
+  previous: {
+    legacyTotalCash: number | null;
+    assetValue: number | null;
+    otherIncluded?: boolean;
+  } | null;
+  /**
+   * Phase 8.7 (SPEC v0.21): the holdings at the month's end at its month-end prices (current
+   * prices for a month that hasn't ended), pending units at cost, in the base currency, and the
+   * held instruments without a price. Omitted: Asset Value = previous + Net invested.
+   */
+  portfolio?: { value: number; missingPrices: string[] };
   /**
    * Realized P&L of the month's sells, in the base currency (SPEC §6.6 "Booked profit"); counted
    * in realized passive income. 0 when omitted.
@@ -122,6 +138,9 @@ export interface LegacyMetrics {
   realizedPassiveIncome: number;
   /** Asset Value − previous Asset Value − Invested (0 until Phases 7–8 value holdings). */
   marketGain: number;
+  /** Phase 8.7: Asset Value's parts, the holdings and the `other` accounts' closing balances. */
+  portfolioValue?: number;
+  otherValue?: number;
 }
 
 export interface MonthTally {
@@ -139,6 +158,8 @@ export interface MonthTally {
   missingSnapshots: string[];
   /** Foreign currencies without a month-end (or opening) rate; their accounts count as 0. */
   missingRates: string[];
+  /** Held instruments without a month-end price (Phase 8.7); they count as 0. */
+  missingPrices: string[];
 }
 
 /**
@@ -301,8 +322,18 @@ export function computeTally(input: TallyInput): MonthTally {
   const previousTotalCash = input.previous?.legacyTotalCash ?? openingTotalCash;
   const fixedIncome = incomeIn([SALARY_ID]);
   const totalReduction = previousTotalCash + income - legacyTotalCash;
-  const previousAssetValue = input.previous?.assetValue ?? 0;
-  const assetValue = previousAssetValue + netInvested;
+  let previousAssetValue = input.previous?.assetValue ?? 0;
+  let assetValue = previousAssetValue + netInvested;
+  let parts: Pick<LegacyMetrics, 'portfolioValue' | 'otherValue'> = {};
+  if (input.portfolio) {
+    // SPEC v0.21: the holdings at month-end prices + the `other` accounts' closing balances.
+    const otherRows = rows.filter((r) => !r.inTotalCash);
+    const otherValue = sum(otherRows.map(closingOf));
+    if (!input.previous?.otherIncluded)
+      previousAssetValue += sum(otherRows.map((r) => r.openingBase));
+    assetValue = input.portfolio.value + otherValue;
+    parts = { portfolioValue: input.portfolio.value, otherValue };
+  }
 
   return {
     month,
@@ -335,6 +366,7 @@ export function computeTally(input: TallyInput): MonthTally {
       cashAssetEq: legacyTotalCash + assetValue,
       realizedPassiveIncome: incomeIn([INTEREST_ID, DIVIDEND_ID]) + (input.bookedProfit ?? 0),
       marketGain: assetValue - previousAssetValue - netInvested,
+      ...parts,
     },
     spendingByCategory: byCategory.spendingByCategory,
     incomeByCategory: byCategory.incomeByCategory,
@@ -343,6 +375,7 @@ export function computeTally(input: TallyInput): MonthTally {
       .filter((r) => r.openAtMonthEnd && r.actual === null)
       .map((r) => r.accountId),
     missingRates: [...missingRates].sort(),
+    missingPrices: input.portfolio?.missingPrices ?? [],
   };
 }
 
@@ -351,11 +384,13 @@ export function computeTally(input: TallyInput): MonthTally {
  * Read it as the realized part, with no market gain, so old stored figures still display.
  */
 export function normalizeStoredTally(stored: MonthTally): MonthTally {
+  // Stored before Phase 8.7: no month-end prices.
+  const withPrices = stored.missingPrices ? stored : { ...stored, missingPrices: [] };
   const legacy = stored.legacy as LegacyMetrics & { passiveIncome?: number };
-  if (legacy.realizedPassiveIncome !== undefined) return stored;
+  if (legacy.realizedPassiveIncome !== undefined) return withPrices;
   const { passiveIncome, ...rest } = legacy;
   return {
-    ...stored,
+    ...withPrices,
     legacy: { ...rest, realizedPassiveIncome: passiveIncome ?? 0, marketGain: 0 },
   };
 }
@@ -389,6 +424,9 @@ export function lockBlockers(
   }
   if (tally.missingRates.length > 0) {
     out.push(`Enter the month-end rate for ${tally.missingRates.join(', ')}.`);
+  }
+  if (tally.missingPrices.length > 0) {
+    out.push(`Enter the month-end price for ${tally.missingPrices.join(', ')}.`);
   }
   if (tally.unconvertedCount > 0) {
     out.push(
@@ -435,6 +473,8 @@ export interface MonthDetail {
   /** An imported month (kind `snapshot_only`); null otherwise. */
   imported: ImportedMonthView | null;
   rates: MonthRate[];
+  /** An open live month's holdings at its end with their month-end prices (Phase 8.7c); else empty. */
+  holdings: MonthHolding[];
   canLock: boolean;
   lockBlockers: string[];
 }

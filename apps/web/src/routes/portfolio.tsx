@@ -3,7 +3,13 @@
  * the holdings with the sheet's columns, and allocation by asset type and sector. Figures come
  * from the API (packages/core buildPortfolio); this only lays them out.
  */
-import type { AllocationSlice, PortfolioTotals, PortfolioView } from '@mm/core';
+import {
+  indiaToday,
+  priceFreshness,
+  type AllocationSlice,
+  type PortfolioTotals,
+  type PortfolioView,
+} from '@mm/core';
 import {
   AlertTriangleIcon,
   ChevronRightIcon,
@@ -85,25 +91,62 @@ export function PortfolioPage() {
   const pendingBuys = p.holdings.reduce((n, h) => n + h.position.pendingBuys, 0);
   const issues = p.holdings.filter((h) => h.position.issues.length > 0);
   const names = new Map(p.holdings.map((h) => [h.instrumentId, h.name]));
+  // PLAN 8.5: how current the held instruments' prices are (India date, Mon–Fri).
+  const freshness = priceFreshness(
+    p.holdings
+      .filter((h) => !h.archived)
+      .map((h) => ({
+        instrumentId: h.instrumentId,
+        held: h.position.quantity > 0,
+        priceDate: h.priceDate,
+      })),
+    indiaToday(new Date()),
+  );
 
   return (
     <div>
       {header}
       <Totals p={p} />
-      <div className="mt-3 flex flex-wrap justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        {freshness.asOf ? (
+          <span className="mr-auto text-sm text-muted-foreground" data-testid="prices-as-of">
+            Prices as of {shortDate(freshness.asOf)}
+          </span>
+        ) : null}
         <Button variant="outline" onClick={startKiteCheck}>
           <ScaleIcon /> Check with Kite
         </Button>
         <UpdatePricesButton />
       </div>
 
-      {p.missingPrices.length > 0 || issues.length > 0 || pendingBuys > 0 ? (
+      {p.missingPrices.length > 0 ||
+      freshness.stale.length > 0 ||
+      issues.length > 0 ||
+      pendingBuys > 0 ? (
         <Card className="mt-3 space-y-1 p-4 text-sm" role="status" data-testid="portfolio-notes">
           {p.missingPrices.length > 0 ? (
             <p className="flex gap-2">
               <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
               No price for {p.missingPrices.map((id) => names.get(id)).join(', ')}: left out of the
               current value. Open it to enter a price.
+            </p>
+          ) : null}
+          {freshness.stale.length > 0 ? (
+            <p className="flex gap-2" data-testid="stale-prices">
+              <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
+              <span>
+                Prices more than 3 working days old:{' '}
+                {freshness.stale.map((s, i) => (
+                  <span key={s.instrumentId}>
+                    {i > 0 ? ', ' : null}
+                    <Link to={`/portfolio/${s.instrumentId}`} className="underline">
+                      {names.get(s.instrumentId)}
+                    </Link>{' '}
+                    ({shortDate(s.date)})
+                  </span>
+                ))}
+                . Press Update prices, or open one to enter its price.
+              </span>
             </p>
           ) : null}
           {issues.length > 0 ? (

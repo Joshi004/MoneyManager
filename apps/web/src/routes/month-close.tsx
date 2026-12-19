@@ -2,16 +2,20 @@ import {
   addMonths,
   currentMonth,
   decimalToScaled,
+  formatPrice,
   lastDayOfMonth,
+  monthHoldingValue,
   parseAmount,
+  parsePrice,
   scaledToDecimal,
   toDecimalString,
   type LiveMonthDetail,
+  type MonthHolding,
   type MonthRate,
   type TallyAccountRow,
 } from '@mm/core';
-import { CheckIcon, LockIcon } from 'lucide-react';
-import { useState } from 'react';
+import { CheckIcon, LockIcon, RefreshCwIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { PageHeader, SectionTitle } from '@/components/page-header';
@@ -21,9 +25,17 @@ import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
-import { useLockMonth, useMonth, useRecordGap, useSaveMonthRates, useSaveSnapshots } from '@/data';
+import {
+  useFetchMonthPrices,
+  useLockMonth,
+  useMonth,
+  useRecordGap,
+  useSaveMonthPrices,
+  useSaveMonthRates,
+  useSaveSnapshots,
+} from '@/data';
 import { monthLabel, shortDate } from '@/lib/dates';
-import { useMoney } from '@/lib/format';
+import { useMoney, useUnits } from '@/lib/format';
 import { useGapLabel } from '@/lib/gap-label';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
@@ -143,6 +155,7 @@ function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () 
   const money = useMoney();
   const saveSnapshots = useSaveSnapshots(detail.month);
   const saveRates = useSaveMonthRates(detail.month);
+  const savePrices = useSaveMonthPrices(detail.month);
   const rows = balanceRows(detail);
   const base = detail.tally.baseCurrency;
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -154,6 +167,7 @@ function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () 
     ),
   );
   const [rates, setRates] = useState<Record<string, { closing?: string; opening?: string }>>({});
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (id: string, value: string) => {
     setValues((v) => ({ ...v, [id]: value }));
@@ -192,10 +206,25 @@ function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () 
         next[`closing:${r.currency}`] = `Enter how much 1 ${r.currency} was in ${base}`;
       }
     }
+    const priceInput: { instrumentId: string; price: number }[] = [];
+    for (const h of detail.holdings) {
+      const text = prices[h.instrumentId];
+      if (text === undefined) {
+        if (h.price === null && h.quantity > 0) {
+          next[`price:${h.instrumentId}`] = `Enter ${h.name}'s price`;
+        }
+        continue;
+      }
+      if (h.price !== null && text.trim() === formatPrice(h.price)) continue;
+      const parsed = parsePrice(text);
+      if (!parsed.ok) next[`price:${h.instrumentId}`] = parsed.error;
+      else priceInput.push({ instrumentId: h.instrumentId, price: parsed.price });
+    }
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     try {
       if (rateInput.length > 0) await saveRates.mutateAsync({ rates: rateInput });
+      if (priceInput.length > 0) await savePrices.mutateAsync({ prices: priceInput });
       if (balances.length > 0) await saveSnapshots.mutateAsync({ balances });
       onDone();
     } catch (err) {
@@ -203,7 +232,7 @@ function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () 
     }
   }
 
-  const saving = saveSnapshots.isPending || saveRates.isPending;
+  const saving = saveSnapshots.isPending || saveRates.isPending || savePrices.isPending;
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <p className="text-sm text-muted-foreground">
@@ -264,6 +293,18 @@ function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () 
         </>
       ) : null}
 
+      {detail.holdings.length > 0 ? (
+        <MonthPrices
+          detail={detail}
+          edits={prices}
+          errors={errors}
+          onChange={(id, value) => {
+            setPrices((all) => ({ ...all, [id]: value }));
+            setErrors((e) => ({ ...e, [`price:${id}`]: '' }));
+          }}
+        />
+      ) : null}
+
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 -mx-4 bg-background/95 px-4 py-2 backdrop-blur md:bottom-0 md:mx-0 md:px-0">
         <Button type="submit" size="lg" className="w-full" disabled={saving}>
           {saving ? 'Saving…' : 'Save and review'}
@@ -278,6 +319,177 @@ const SOURCE_LABEL = {
   latest: 'latest rate',
   owner: 'entered by you',
 } as const;
+
+const PRICE_SOURCE_LABEL = {
+  fetched: 'fetched',
+  latest: 'latest price: none found for the month end',
+  owner: 'entered by you',
+  current: 'current price',
+} as const;
+
+/**
+ * Month-end prices (SPEC §6.4, v0.21): what was held at the month's end, each at its price on the
+ * last trading day. Missing ones are fetched when the step opens; the owner can change any.
+ */
+function MonthPrices({
+  detail,
+  edits,
+  errors,
+  onChange,
+}: {
+  detail: LiveMonthDetail;
+  edits: Record<string, string>;
+  errors: Record<string, string>;
+  onChange: (instrumentId: string, value: string) => void;
+}) {
+  const money = useMoney();
+  const units = useUnits();
+  const base = detail.tally.baseCurrency;
+  const fetchPrices = useFetchMonthPrices(detail.month);
+  const missing = detail.holdings.some((h) => h.price === null && h.quantity > 0);
+  const tried = useRef(false);
+
+  async function run() {
+    try {
+      const result = await fetchPrices.mutateAsync();
+      if (result.failed.length > 0) {
+        toast.warning(`No price found for ${result.failed.join(', ')}: enter it below.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not fetch prices');
+    }
+  }
+
+  // Fetch what's missing once, when the step opens.
+  useEffect(() => {
+    if (missing && !tried.current) {
+      tried.current = true;
+      void run();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing]);
+
+  const total = detail.tally.legacy.portfolioValue;
+  return (
+    <>
+      <SectionTitle
+        action={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={fetchPrices.isPending || !missing}
+            onClick={() => void run()}
+          >
+            <RefreshCwIcon className={cn('size-4', fetchPrices.isPending && 'animate-spin')} />
+            {fetchPrices.isPending ? 'Fetching…' : 'Fetch again'}
+          </Button>
+        }
+      >
+        Month-end prices
+      </SectionTitle>
+      <p className="text-sm text-muted-foreground">
+        Prices on the last trading day up to {shortDate(lastDayOfMonth(detail.month))}, for Asset
+        Value.
+        {total !== undefined ? (
+          <>
+            {' '}
+            Holdings: <span className="tabular-nums">{money(total, base)}</span>.
+          </>
+        ) : null}
+      </p>
+      {detail.holdings.map((h) => (
+        <PriceEditor
+          key={h.instrumentId}
+          holding={h}
+          base={base}
+          edit={edits[h.instrumentId]}
+          error={errors[`price:${h.instrumentId}`]}
+          fetching={fetchPrices.isPending}
+          onChange={(value) => onChange(h.instrumentId, value)}
+          money={money}
+          units={units}
+        />
+      ))}
+    </>
+  );
+}
+
+function PriceEditor({
+  holding: h,
+  base,
+  edit,
+  error,
+  fetching,
+  onChange,
+  money,
+  units,
+}: {
+  holding: MonthHolding;
+  base: string;
+  edit: string | undefined;
+  error: string | undefined;
+  fetching: boolean;
+  onChange: (value: string) => void;
+  money: ReturnType<typeof useMoney>;
+  units: ReturnType<typeof useUnits>;
+}) {
+  const id = `month-price-${h.instrumentId}`;
+  const editing = edit !== undefined || (h.price === null && h.quantity > 0 && !fetching);
+  const parsed = edit !== undefined ? parsePrice(edit) : null;
+  // The value at the price being typed, else the stored one.
+  const value = parsed?.ok ? monthHoldingValue({ ...h, price: parsed.price }, base) : h.value;
+  return (
+    <Card className="space-y-1 p-4" data-testid="month-price-row">
+      <div className="flex items-baseline justify-between gap-2">
+        <Label htmlFor={id} className="text-base">
+          {h.name}
+        </Label>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {h.quantity > 0 ? `${units.quantity(h.quantity)} units` : 'pending units'}
+        </span>
+      </div>
+      {h.quantity === 0 ? (
+        <p className="text-sm text-muted-foreground">Pending units, valued at cost.</p>
+      ) : editing ? (
+        <Input
+          id={id}
+          inputMode="decimal"
+          placeholder="Price per unit, e.g. 1234.50"
+          value={edit ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+        />
+      ) : h.price === null ? (
+        <p className="text-sm text-muted-foreground">Fetching…</p>
+      ) : (
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span>
+            <span className="tabular-nums">{units.price(h.price, base)}</span>{' '}
+            <span className="text-muted-foreground">
+              ({h.priceDate ? `${shortDate(h.priceDate)}, ` : ''}
+              {h.source ? PRICE_SOURCE_LABEL[h.source] : ''})
+            </span>
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onChange(formatPrice(h.price!))}
+          >
+            Change
+          </Button>
+        </div>
+      )}
+      {value !== null ? (
+        <p className="text-sm text-muted-foreground">
+          Value <span className="tabular-nums">{money(value, base)}</span>
+        </p>
+      ) : null}
+      <FieldError>{error}</FieldError>
+    </Card>
+  );
+}
 
 function RateEditor({
   rate: r,
@@ -364,6 +576,7 @@ function ReviewStep({
   onNext: () => void;
 }) {
   const gapLabel = useGapLabel();
+  const money = useMoney();
   const recordGap = useRecordGap(detail.month);
   const [confirming, setConfirming] = useState<TallyAccountRow | null>(null);
   const gaps = detail.tally.accounts.filter((r) => r.unaccounted !== null && r.unaccounted !== 0);
@@ -373,7 +586,11 @@ function ReviewStep({
   async function record(row: TallyAccountRow) {
     try {
       await recordGap.mutateAsync(row.accountId);
-      toast.success(`Recorded as Unaccounted on ${row.name}`);
+      toast.success(
+        row.inTotalCash
+          ? `Recorded as Unaccounted on ${row.name}`
+          : `Recorded as a value change on ${row.name}`,
+      );
       setConfirming(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not record the gap');
@@ -392,7 +609,15 @@ function ReviewStep({
           <Card key={r.accountId} className="space-y-3 p-4" data-testid="gap-row">
             <p>
               <span className="font-medium">{r.name}:</span>{' '}
-              <span className="text-destructive">{gapLabel(r)}</span>
+              {r.inTotalCash ? (
+                <span className="text-destructive">{gapLabel(r)}</span>
+              ) : (
+                // An `other` account's gap is the change of its value (SPEC v0.21).
+                <span>
+                  value {r.unaccounted! < 0 ? 'up' : 'down'} by{' '}
+                  {money(Math.abs(r.unaccounted!), r.currency)}
+                </span>
+              )}
             </p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Button asChild variant="outline">
@@ -401,7 +626,7 @@ function ReviewStep({
                 </Link>
               </Button>
               <Button variant="secondary" onClick={() => setConfirming(r)}>
-                Record gap as Unaccounted
+                {r.inTotalCash ? 'Record gap as Unaccounted' : 'Record as value change'}
               </Button>
             </div>
           </Card>
@@ -410,11 +635,17 @@ function ReviewStep({
       <Confirm
         open={confirming !== null}
         onOpenChange={(open) => !open && setConfirming(null)}
-        title="Record the gap as Unaccounted?"
+        title={
+          confirming && !confirming.inTotalCash
+            ? 'Record the value change?'
+            : 'Record the gap as Unaccounted?'
+        }
         description={
-          confirming
-            ? `Adds ${gapLabel(confirming).replace(' unaccounted', '')} to ${confirming.name} in the “Unaccounted” category on ${shortDate(date)}, so it shows in your reports.`
-            : undefined
+          !confirming
+            ? undefined
+            : confirming.inTotalCash
+              ? `Adds ${gapLabel(confirming).replace(' unaccounted', '')} to ${confirming.name} in the “Unaccounted” category on ${shortDate(date)}, so it shows in your reports.`
+              : `Records the change of ${confirming.name}'s value on ${shortDate(date)}, as “Value change”: not income or spending.`
         }
         confirmLabel="Record gap"
         pending={recordGap.isPending}

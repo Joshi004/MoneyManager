@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_CATEGORIES, UNACCOUNTED_ID, UNCATEGORIZED_ID } from './categories';
+import {
+  STARTER_CATEGORIES,
+  UNACCOUNTED_ID,
+  VALUE_CHANGE_ID,
+  UNCATEGORIZED_ID,
+} from './categories';
 import { newId } from './ids';
 import {
   AccountCreateSchema,
@@ -87,6 +92,7 @@ describe('starter categories', () => {
     expect(system).toEqual([
       [UNCATEGORIZED_ID, 'Uncategorized', 'both'],
       [UNACCOUNTED_ID, 'Unaccounted', 'both'],
+      [VALUE_CHANGE_ID, 'Value change', 'both'],
     ]);
   });
 

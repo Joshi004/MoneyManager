@@ -15,7 +15,7 @@
  *   Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date`, dates like `18-Dec-2026`,
  *   NAVs with up to 8 decimals, group headings and blank lines in between.
  */
-import { isValidDate } from './dates';
+import { isValidDate, lastDayOfMonth } from './dates';
 import { PRICE_SCALE } from './investments';
 import type { PriceView } from './portfolio-edit';
 
@@ -111,23 +111,7 @@ export function parseYahooSpark(json: unknown, nowSeconds: number): Map<string, 
     const sessionOpen = sessionEnd !== null && nowSeconds < sessionEnd;
     const openSessionDate = sessionOpen ? sessionDate : null;
 
-    const timestamps =
-      isRecord(response) && Array.isArray(response.timestamp) ? response.timestamp : [];
-    const indicators = isRecord(response) ? response.indicators : undefined;
-    const quote =
-      isRecord(indicators) && Array.isArray(indicators.quote) ? indicators.quote[0] : undefined;
-    const closes = isRecord(quote) && Array.isArray(quote.close) ? quote.close : [];
-
-    const byDate = new Map<string, number>();
-    timestamps.forEach((ts, i) => {
-      const seconds = finite(ts);
-      const close = finite(closes[i]);
-      if (seconds === null || close === null || close <= 0) return;
-      const date = localDate(seconds, offset);
-      if (date === openSessionDate) return;
-      const price = decimalToPrice(close.toFixed(hint));
-      if (price !== null) byDate.set(date, price);
-    });
+    const byDate = barCloses(response, offset, hint, openSessionDate);
 
     const lastPrice = finite(meta.regularMarketPrice);
     const lastTime = finite(meta.regularMarketTime);
@@ -150,6 +134,36 @@ export function parseYahooSpark(json: unknown, nowSeconds: number): Map<string, 
     );
   }
   return bySymbol;
+}
+
+/**
+ * A Yahoo chart or spark response's daily closes by exchange date (`timestamp` +
+ * `indicators.quote[0].close`), rounded to `hint` decimals. Missing closes are skipped; two bars
+ * on one date keep the later; `skipDate` (a session still open) is left out.
+ */
+function barCloses(
+  response: unknown,
+  offset: number,
+  hint: number,
+  skipDate: string | null,
+): Map<string, number> {
+  const timestamps =
+    isRecord(response) && Array.isArray(response.timestamp) ? response.timestamp : [];
+  const indicators = isRecord(response) ? response.indicators : undefined;
+  const quote =
+    isRecord(indicators) && Array.isArray(indicators.quote) ? indicators.quote[0] : undefined;
+  const closes = isRecord(quote) && Array.isArray(quote.close) ? quote.close : [];
+  const byDate = new Map<string, number>();
+  timestamps.forEach((ts, i) => {
+    const seconds = finite(ts);
+    const close = finite(closes[i]);
+    if (seconds === null || close === null || close <= 0) return;
+    const date = localDate(seconds, offset);
+    if (date === skipDate) return;
+    const price = decimalToPrice(close.toFixed(hint));
+    if (price !== null) byDate.set(date, price);
+  });
+  return byDate;
 }
 
 /** "18-12-2026" → "2026-12-18"; null if it isn't a real date. */
@@ -215,4 +229,124 @@ export function parseAmfiNavAll(text: string, codes: readonly string[]): Map<str
     if (price !== null && date !== null) found.set(code, { date, price });
   }
   return found;
+}
+
+// ── Price freshness (PLAN 8.5) ──────────────────────────────────────────────────────────────────
+
+/** Weekdays (Mon–Fri) after `from` up to and including `to`; 0 when `to` isn't after `from`. */
+export function workingDaysAfter(from: string, to: string): number {
+  const day = 86_400_000;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  let n = 0;
+  for (let t = start + day; t <= end; t += day) {
+    const weekday = new Date(t).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) n += 1;
+  }
+  return n;
+}
+
+/** A price older than this many working days is stale (PLAN 8.5; market holidays aren't known). */
+export const STALE_AFTER_WORKING_DAYS = 3;
+
+export interface FreshnessInput {
+  instrumentId: string;
+  /** Units or pending buys are held. */
+  held: boolean;
+  priceDate: string | null;
+}
+
+export interface PriceFreshness {
+  /** The latest price date among held instruments; null when none has a price. */
+  asOf: string | null;
+  /** Held instruments whose price is more than 3 working days older than `today`, oldest first. */
+  stale: { instrumentId: string; date: string }[];
+  /** Held instruments without a price. */
+  missing: string[];
+}
+
+/** How current the held instruments' prices are on `today` (the India date). */
+export function priceFreshness(holdings: readonly FreshnessInput[], today: string): PriceFreshness {
+  const held = holdings.filter((h) => h.held);
+  const dated = held.filter((h): h is FreshnessInput & { priceDate: string } => !!h.priceDate);
+  return {
+    asOf: dated.reduce<string | null>(
+      (m, h) => (m === null || h.priceDate > m ? h.priceDate : m),
+      null,
+    ),
+    stale: dated
+      .filter((h) => workingDaysAfter(h.priceDate, today) > STALE_AFTER_WORKING_DAYS)
+      .map((h) => ({ instrumentId: h.instrumentId, date: h.priceDate }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.instrumentId.localeCompare(b.instrumentId)),
+    missing: held.filter((h) => !h.priceDate).map((h) => h.instrumentId),
+  };
+}
+
+// ── Month-end prices (PLAN 8.7c, SPEC v0.17/v0.21) ──────────────────────────────────────────────
+
+/** Days before a month's end in which its month-end price is looked for. */
+export const MONTH_END_WINDOW_DAYS = 10;
+
+/** The dates a month-end price is looked for in: the month's last 10 days. */
+export function monthEndWindow(month: string): { from: string; to: string } {
+  const to = lastDayOfMonth(month);
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - (MONTH_END_WINDOW_DAYS - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  return { from, to };
+}
+
+/** The latest price on or before `to` (and not before `from`); null when there is none. */
+export function pickMonthEnd(
+  prices: readonly DatedPrice[],
+  window: { from: string; to: string },
+): DatedPrice | null {
+  let best: DatedPrice | null = null;
+  for (const p of prices) {
+    if (p.date < window.from || p.date > window.to) continue;
+    if (!best || p.date > best.date) best = p;
+  }
+  return best;
+}
+
+/**
+ * Yahoo `v8/finance/chart/<symbol>?period1&period2&interval=1d` → its daily closes, oldest first
+ * (checked 2026-12-19: `{ chart: { result: [{ meta, timestamp, indicators: { quote: [{ close
+ * }] } }], error } }`; an unknown symbol answers 404 with `result: null` and an error). Only for
+ * past months, so no session is still open. Throws when the answer isn't a chart.
+ */
+export function parseYahooChart(json: unknown): DatedPrice[] {
+  const chart = isRecord(json) ? json.chart : undefined;
+  if (!isRecord(chart)) throw new Error('Unexpected response from Yahoo Finance');
+  if (isRecord(chart.error)) {
+    const description = chart.error.description ?? chart.error.code ?? 'error';
+    throw new Error(`Yahoo Finance answered: ${String(description)}`);
+  }
+  const result = Array.isArray(chart.result) ? chart.result[0] : undefined;
+  if (!isRecord(result)) throw new Error('Unexpected response from Yahoo Finance');
+  const meta = isRecord(result.meta) ? result.meta : {};
+  const offset = finite(meta.gmtoffset) ?? 0;
+  const hint = Math.min(Math.max(Math.trunc(finite(meta.priceHint) ?? 2), 0), PRICE_DECIMALS);
+  return [...barCloses(result, offset, hint, null)]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, price]) => ({ date, price }));
+}
+
+/**
+ * mfapi.in `/mf/<code>?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` → the NAVs in the range, oldest
+ * first (checked 2026-12-19: newest first, `{ date: "30-11-2026", nav: "97.78580" }`; an unknown
+ * code answers `data: []`). Rows without a valid date or NAV are skipped.
+ */
+export function parseMfapiHistory(json: unknown): DatedPrice[] {
+  if (!isRecord(json) || !Array.isArray(json.data)) {
+    throw new Error('Unexpected response from mfapi.in');
+  }
+  const out: DatedPrice[] = [];
+  for (const row of json.data) {
+    if (!isRecord(row) || typeof row.date !== 'string' || typeof row.nav !== 'string') continue;
+    const date = fromDayMonthYear(row.date);
+    const price = decimalToPrice(row.nav);
+    if (date !== null && price !== null) out.push({ date, price });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }

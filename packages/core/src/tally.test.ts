@@ -560,3 +560,74 @@ describe('lockBlockers and gapAdjustment', () => {
     expect(gapAdjustment(0)).toBeNull();
   });
 });
+
+describe('computeTally: Asset Value from month-end prices (Phase 8.7, SPEC v0.21)', () => {
+  // HDFC sends ₹10,000 to the PF account and buys stocks for ₹20,000. The holdings are worth
+  // ₹2,25,000 at month-end prices (₹2,00,000 before + ₹20,000 bought + ₹5,000 gain), and the PF
+  // account's actual balance shows a ₹5,000 value change: market gain = ₹10,000.
+  const accounts = [account('hdfc', 'bank', 1_00_000_00), account('pf', 'other', 5_00_000_00)];
+  const transactions = [
+    t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'pf', amount: 10_000_00 }),
+    t({ type: 'investment', accountId: 'hdfc', amount: 20_000_00, categoryId: null }),
+  ];
+  const snapshots = new Map([
+    ['hdfc', 70_000_00],
+    ['pf', 5_15_000_00],
+  ]);
+  const portfolio = { value: 2_25_000_00, missingPrices: [] };
+
+  it('values the holdings and the other accounts; an imported previous month gets their opening', () => {
+    const r = tally({
+      accounts,
+      transactions,
+      snapshots,
+      portfolio,
+      previous: { legacyTotalCash: 1_00_000_00, assetValue: 2_00_000_00, otherIncluded: false },
+    });
+    expect(r.totals.netInvested).toBe(30_000_00);
+    expect(r.legacy).toMatchObject({
+      assetValue: 7_40_000_00,
+      portfolioValue: 2_25_000_00,
+      otherValue: 5_15_000_00,
+      cashAssetEq: 8_10_000_00,
+      marketGain: 10_000_00,
+    });
+  });
+
+  it('takes a live previous Asset Value as it is', () => {
+    const r = tally({
+      accounts,
+      transactions,
+      snapshots,
+      portfolio,
+      previous: { legacyTotalCash: 1_00_000_00, assetValue: 7_00_000_00, otherIncluded: true },
+    });
+    expect(r.legacy.marketGain).toBe(10_000_00);
+  });
+
+  it('blocks the lock while a held instrument has no month-end price', () => {
+    const r = tally({
+      accounts,
+      transactions,
+      snapshots,
+      portfolio: { value: 0, missingPrices: ['Alpha Ltd', 'Beta Fund'] },
+      previous: null,
+    });
+    expect(r.missingPrices).toEqual(['Alpha Ltd', 'Beta Fund']);
+    expect(lockBlockers(r, { ended: true })).toEqual([
+      'Enter the month-end price for Alpha Ltd, Beta Fund.',
+    ]);
+  });
+
+  it('keeps previous + Net invested when no portfolio is given', () => {
+    const r = tally({
+      accounts,
+      transactions,
+      snapshots,
+      previous: { legacyTotalCash: 1_00_000_00, assetValue: 2_00_000_00 },
+    });
+    expect(r.legacy.assetValue).toBe(2_30_000_00);
+    expect(r.legacy.marketGain).toBe(0);
+    expect(r.missingPrices).toEqual([]);
+  });
+});

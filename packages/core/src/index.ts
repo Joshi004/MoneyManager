@@ -1,3 +1,4 @@
+export * from './account-value';
 export * from './backup';
 export * from './balance';
 export * from './categories';
@@ -9,6 +10,8 @@ export * from './imported-month';
 export * from './investment-transactions';
 export * from './investments';
 export * from './money';
+export * from './month-prices';
+export * from './net-worth';
 export * from './portfolio-edit';
 export * from './prices';
 export * from './kite';

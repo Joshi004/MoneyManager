@@ -1,4 +1,4 @@
-import { addMonths, currentMonth, type CurrencyTotals } from '@mm/core';
+import { addMonths, currentMonth, netWorth, type CurrencyTotals } from '@mm/core';
 import {
   CalendarCheckIcon,
   ChevronDownIcon,
@@ -182,6 +182,7 @@ export function HomePage() {
         </Card>
       )}
 
+      <NetWorthCard base={base} />
       <PortfolioCard />
 
       <SectionTitle
@@ -293,6 +294,45 @@ function CategoryBreakdown({ totals, month }: { totals: CurrencyTotals; month: s
 }
 
 /** The portfolio at a glance (SPEC v0.13): shown once there are investments; opens Portfolio. */
+/** Net worth (SPEC §6.6, v0.21): cash + the portfolio + other assets, at current rates and prices. */
+function NetWorthCard({ base }: { base: string }) {
+  const accounts = useAccounts();
+  const portfolio = usePortfolio();
+  const money = useMoney();
+  if (!accounts.data || !portfolio.data) return null;
+  const p = portfolio.data;
+  const w = netWorth(accounts.data, base, p.totals.all.currentValue);
+  const line = (label: string, value: number) => (
+    <div className="flex justify-between gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums">{money(value, base)}</span>
+    </div>
+  );
+  return (
+    <>
+      <SectionTitle>Net worth</SectionTitle>
+      <Card className="space-y-2 p-4" data-testid="net-worth">
+        <div className="text-2xl font-semibold tabular-nums" data-testid="net-worth-total">
+          {money(w.total, base)}
+        </div>
+        <div className="space-y-1 text-sm">
+          {line('Cash', w.cash)}
+          {line('Investments', w.investments)}
+          {w.other !== 0 ? line('Other assets', w.other) : null}
+        </div>
+        {!p.totals.all.complete || w.unconverted.length > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {!p.totals.all.complete ? 'Holdings without a price are left out. ' : ''}
+            {w.unconverted.length > 0
+              ? `${w.unconverted.length} ${w.unconverted.length === 1 ? 'account has' : 'accounts have'} no exchange rate yet.`
+              : ''}
+          </p>
+        ) : null}
+      </Card>
+    </>
+  );
+}
+
 function PortfolioCard() {
   const portfolio = usePortfolio();
   const money = useMoney();

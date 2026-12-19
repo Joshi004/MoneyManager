@@ -12,7 +12,7 @@ import type { AppEnv } from '../env';
 import { getDb } from '../lib/db';
 import { baseBalance, loadRates } from '../lib/fx';
 import { readSettings } from '../lib/settings';
-import { loadBalanceTransactions } from '../lib/queries';
+import { loadBalanceTransactions, notValueChange } from '../lib/queries';
 import { validate } from '../lib/validator';
 
 export const summaryRoute = new Hono<AppEnv>();
@@ -43,6 +43,7 @@ summaryRoute.get('/', validate('query', SummaryQuerySchema), async (c) => {
           like(transactions.date, `${month}-%`),
           eq(transactions.status, 'confirmed'),
           isNull(transactions.deletedAt),
+          notValueChange,
         ),
       ),
     db

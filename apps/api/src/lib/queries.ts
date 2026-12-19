@@ -1,7 +1,13 @@
-import type { BalanceTransaction } from '@mm/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { VALUE_CHANGE_ID, type BalanceTransaction } from '@mm/core';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { transactions } from '../db/schema';
 import type { Db } from './db';
+
+/**
+ * Leaves out "Value change" rows: an `other` account's change of value is neither income nor
+ * spending (SPEC §6.9, v0.21). For every query that sums income or spending.
+ */
+export const notValueChange = sql`(${transactions.categoryId} IS NULL OR ${transactions.categoryId} <> ${VALUE_CHANGE_ID})`;
 
 /**
  * The minimal columns of every confirmed, non-deleted transaction, for balance calculation

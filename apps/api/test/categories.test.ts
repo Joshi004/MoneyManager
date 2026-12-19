@@ -23,7 +23,7 @@ describe('categories', () => {
         .filter((c) => c.isSystem)
         .map((c) => c.name)
         .sort(),
-    ).toEqual(['Unaccounted', 'Uncategorized']);
+    ).toEqual(['Unaccounted', 'Uncategorized', 'Value change']);
   });
 
   it('adds top-level and sub-categories', async () => {

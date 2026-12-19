@@ -5,6 +5,7 @@
  */
 import {
   UNACCOUNTED_ID,
+  VALUE_CHANGE_ID,
   addMonths,
   balancesFor,
   buildReport,
@@ -34,7 +35,7 @@ import { fetchRateSeries, type FxSourceEnv } from './fx-sources';
 
 /**
  * The transactions a report reads: confirmed, not deleted, spending or income (not transfers,
- * investments or redemptions), in the date range,
+ * investments or redemptions, and not an `other` account's value change, v0.21), in the date range,
  * with their base amount (a base-currency row saved before Phase 3 counts at its own amount).
  * ?1 base currency, ?2 first date, ?3 last date.
  */
@@ -44,6 +45,7 @@ const TXNS = `t AS (
   FROM transactions t
   WHERE t.status = 'confirmed' AND t.deleted_at IS NULL
     AND t.type IN ('expense', 'refund', 'income')
+    AND (t.category_id IS NULL OR t.category_id <> '${VALUE_CHANGE_ID}')
     AND t.date >= ?2 AND t.date <= ?3
 )`;
 

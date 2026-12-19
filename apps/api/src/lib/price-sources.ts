@@ -9,12 +9,18 @@
  * - AMFI `portal.amfiindia.com/spages/NAVAll.txt`: every scheme's latest NAV, about 1.5 MB; took
  *   4–5 s from a Mac, so it gets its own long timeout.
  *
+ * - Month-end prices (PLAN 8.7c): Yahoo `v8/finance/chart/<symbol>?period1&period2` (one
+ *   symbol, a date window; spark ignores the window) and mfapi.in `/mf/<code>?startDate&endDate`
+ *   (checked 2026-12-19).
+ *
  * With `PRICE_SOURCE=fixture` in development (the E2E server), nothing is fetched: every stock
- * closes at ₹200 and every fund's NAV is ₹20, dated today (UTC).
+ * closes at ₹200 and every fund's NAV is ₹20, dated today (UTC), or a month's last day.
  */
 import {
   parseAmfiNavAll,
+  parseMfapiHistory,
   parseMfapiLatest,
+  parseYahooChart,
   parseYahooSpark,
   PRICE_SCALE,
   YAHOO_BATCH_SIZE,
@@ -112,4 +118,42 @@ export async function fetchAmfiNavs(
   if (useFixture(env)) return new Map(codes.map((code) => [code, fixturePrice(20)]));
   const res = await get('https://portal.amfiindia.com/spages/NAVAll.txt', AMFI_TIMEOUT_MS);
   return parseAmfiNavAll(await res.text(), codes);
+}
+
+const DAY_S = 86_400;
+const seconds = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
+
+/**
+ * A stock's daily closes in a date window (PLAN 8.7c), or null when Yahoo doesn't know the symbol
+ * (404). Throws on any other failure. The request reaches a day past each end of the window.
+ */
+export async function fetchYahooChart(
+  symbol: string,
+  window: { from: string; to: string },
+  env: PriceSourceEnv,
+): Promise<DatedPrice[] | null> {
+  if (useFixture(env)) return [{ date: window.to, price: 200 * PRICE_SCALE }];
+  const url =
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
+    `?period1=${seconds(window.from) - DAY_S}&period2=${seconds(window.to) + 2 * DAY_S}&interval=1d`;
+  const res = await fetch(url, {
+    headers: { 'user-agent': USER_AGENT },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+  return parseYahooChart(await res.json());
+}
+
+/** A scheme's NAVs in a date window from mfapi.in (empty when it doesn't know the code). */
+export async function fetchMfapiRange(
+  code: string,
+  window: { from: string; to: string },
+  env: PriceSourceEnv,
+): Promise<DatedPrice[]> {
+  if (useFixture(env)) return [{ date: window.to, price: 20 * PRICE_SCALE }];
+  const res = await get(
+    `https://api.mfapi.in/mf/${encodeURIComponent(code)}?startDate=${window.from}&endDate=${window.to}`,
+  );
+  return parseMfapiHistory(await res.json());
 }

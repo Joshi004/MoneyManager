@@ -852,10 +852,11 @@ function TotalCashChart({
     totalCash: m.totalCash,
     cashAssetEq: m.cashAssetEq,
   }));
-  const names = { totalCash: 'Total Cash', cashAssetEq: 'CashAsset Eq' } as const;
+  // CashAsset Eq = Total Cash + Asset Value: the month-end net worth (SPEC v0.21, PLAN 8.7d).
+  const names = { totalCash: 'Total Cash', cashAssetEq: 'Net worth' } as const;
   return (
     <ChartCard
-      title="Total Cash and CashAsset Eq"
+      title="Total Cash and net worth"
       subtitle="Month-end, from the sheet or stored at the month's lock"
       legend={[
         { name: names.totalCash, color: 'var(--chart-1)' },

@@ -101,6 +101,7 @@ export function TallyCard({ tally }: { tally: MonthTally }) {
 
 /** The old sheet's figures, so history stays comparable (SPEC §6.4 legacy metrics). */
 export function LegacyCard({ tally }: { tally: MonthTally }) {
+  const money = useMoney();
   const l = tally.legacy;
   const c = tally.baseCurrency;
   return (
@@ -126,7 +127,17 @@ export function LegacyCard({ tally }: { tally: MonthTally }) {
         hint="Invested + counted expense − Total Reduction"
         testId="deficit"
       />
-      <Line label="Asset Value" value={l.assetValue} currency={c} />
+      <Line
+        label="Asset Value"
+        value={l.assetValue}
+        currency={c}
+        hint={
+          l.portfolioValue !== undefined && l.otherValue !== undefined
+            ? `Holdings ${money(l.portfolioValue, c)} + other assets ${money(l.otherValue, c)}`
+            : undefined
+        }
+        testId="asset-value"
+      />
       <Line label="CashAsset Eq" value={l.cashAssetEq} currency={c} />
       <Line label="Fixed income" value={l.fixedIncome} currency={c} />
       <Line label="Other income" value={l.otherIncome} currency={c} />

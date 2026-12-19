@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   decimalToPrice,
+  monthEndWindow,
+  parseMfapiHistory,
+  parseYahooChart,
+  pickMonthEnd,
   fetchedPriceReplaces,
   parseAmfiNavAll,
   parseMfapiLatest,
   parseYahooSpark,
+  priceFreshness,
+  workingDaysAfter,
   yahooSymbol,
 } from './prices';
 
@@ -338,5 +344,104 @@ describe('fetchedPriceReplaces', () => {
     expect(fetchedPriceReplaces(at('2026-12-18', 100_000, 'sheet'), fetched)).toBe(true);
     expect(fetchedPriceReplaces(at('2026-12-18', 90_000, 'api'), fetched)).toBe(true);
     expect(fetchedPriceReplaces(at('2026-12-18', 100_000, 'api'), fetched)).toBe(false);
+  });
+});
+
+describe('price freshness (PLAN 8.5)', () => {
+  it('counts weekdays after a date', () => {
+    // 2026-12-18 is a Friday.
+    expect(workingDaysAfter('2026-12-18', '2026-12-18')).toBe(0);
+    expect(workingDaysAfter('2026-12-18', '2026-12-20')).toBe(0); // the weekend
+    expect(workingDaysAfter('2026-12-18', '2026-12-23')).toBe(3); // Mon–Wed
+    expect(workingDaysAfter('2026-12-18', '2026-12-24')).toBe(4);
+    expect(workingDaysAfter('2026-12-24', '2026-12-18')).toBe(0);
+  });
+
+  it('dates the prices, and lists stale and missing ones among held instruments', () => {
+    const f = priceFreshness(
+      [
+        { instrumentId: 'a', held: true, priceDate: '2026-12-18' }, // Friday: 3 working days old
+        { instrumentId: 'b', held: true, priceDate: '2026-12-17' }, // 4: stale
+        { instrumentId: 'c', held: true, priceDate: null },
+        { instrumentId: 'd', held: false, priceDate: '2026-11-02' }, // sold out: ignored
+        { instrumentId: 'e', held: true, priceDate: '2026-12-10' },
+      ],
+      '2026-12-23',
+    );
+    expect(f).toEqual({
+      asOf: '2026-12-18',
+      stale: [
+        { instrumentId: 'e', date: '2026-12-10' },
+        { instrumentId: 'b', date: '2026-12-17' },
+      ],
+      missing: ['c'],
+    });
+    expect(priceFreshness([], '2026-12-23')).toEqual({ asOf: null, stale: [], missing: [] });
+  });
+});
+
+describe('month-end prices (PLAN 8.7c)', () => {
+  it("looks in the month's last 10 days and picks the latest on or before its end", () => {
+    expect(monthEndWindow('2026-11')).toEqual({ from: '2026-11-21', to: '2026-11-30' });
+    expect(monthEndWindow('2027-02')).toEqual({ from: '2027-02-19', to: '2027-02-28' });
+    const w = monthEndWindow('2026-11');
+    expect(
+      pickMonthEnd(
+        [
+          { date: '2026-11-20', price: 1 },
+          { date: '2026-11-27', price: 2 },
+          { date: '2026-11-30', price: 3 },
+          { date: '2026-12-01', price: 4 },
+        ],
+        w,
+      ),
+    ).toEqual({ date: '2026-11-30', price: 3 });
+    expect(pickMonthEnd([{ date: '2026-11-20', price: 1 }], w)).toBeNull();
+  });
+
+  it("parses Yahoo's chart for a date window", () => {
+    // Two NSE sessions (09:15 IST = 03:45 UTC), one close missing.
+    const json = {
+      chart: {
+        result: [
+          {
+            meta: { symbol: 'ALPHA.NS', gmtoffset: IST, priceHint: 2 },
+            timestamp: [
+              utc('2026-11-26T03:45:00'),
+              utc('2026-11-27T03:45:00'),
+              utc('2026-11-30T03:45:00'),
+            ],
+            indicators: { quote: [{ close: [101.250000001, null, 99.5] }] },
+          },
+        ],
+        error: null,
+      },
+    };
+    expect(parseYahooChart(json)).toEqual([
+      { date: '2026-11-26', price: 1_012_500 },
+      { date: '2026-11-30', price: 995_000 },
+    ]);
+    expect(() =>
+      parseYahooChart({ chart: { result: null, error: { code: 'Not Found' } } }),
+    ).toThrow('Yahoo Finance answered: Not Found');
+    expect(() => parseYahooChart({ nope: 1 })).toThrow('Unexpected response');
+  });
+
+  it("parses mfapi.in's NAVs for a date range, oldest first", () => {
+    expect(
+      parseMfapiHistory({
+        status: 'SUCCESS',
+        data: [
+          { date: '30-11-2026', nav: '50.12345' },
+          { date: '27-11-2026', nav: '49.9' },
+          { date: 'bad', nav: '1' },
+        ],
+      }),
+    ).toEqual([
+      { date: '2026-11-27', price: 499_000 },
+      { date: '2026-11-30', price: 501_235 },
+    ]);
+    expect(parseMfapiHistory({ status: 'SUCCESS', data: [] })).toEqual([]);
+    expect(() => parseMfapiHistory({})).toThrow('Unexpected response from mfapi.in');
   });
 });

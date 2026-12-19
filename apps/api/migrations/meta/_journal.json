@@ -50,6 +50,13 @@
       "when": 1797664882613,
       "tag": "0006_phase8_current_price",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797677483552,
+      "tag": "0007_phase8_month_prices",
+      "breakpoints": true
     }
   ]
 }

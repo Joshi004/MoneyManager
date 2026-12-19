@@ -1,4 +1,10 @@
-import { UNACCOUNTED_ID, categoryKindsFor, type Category, type TxnType } from '@mm/core';
+import {
+  UNACCOUNTED_ID,
+  VALUE_CHANGE_ID,
+  categoryKindsFor,
+  type Category,
+  type TxnType,
+} from '@mm/core';
 
 export interface CategoryGroup {
   parent: Category;
@@ -46,7 +52,8 @@ export function categoriesForPicker(
       kinds.includes(c.kind) &&
       c.archivedAt === null &&
       c.deletedAt === null &&
-      c.id !== UNACCOUNTED_ID,
+      c.id !== UNACCOUNTED_ID &&
+      c.id !== VALUE_CHANGE_ID,
   );
   const usableIds = new Set(usable.map((c) => c.id));
   // A sub-category is only offered if its parent is offered too.

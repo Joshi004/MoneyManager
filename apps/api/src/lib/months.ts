@@ -17,8 +17,10 @@ import {
   monthOf,
   newId,
   nowIso,
+  valueMonthHoldings,
   type ImportedMonthView,
   type MonthDetail,
+  type MonthHolding,
   type MonthRate,
   type MonthTally,
   type UnlockEntry,
@@ -37,6 +39,8 @@ import {
 import type { Db } from './db';
 import { currentCross, loadRates } from './fx';
 import { fetchRatesOn, type FxSourceEnv } from './fx-sources';
+import { monthHoldings } from './month-prices';
+import { notValueChange } from './queries';
 import { bookedProfit } from './trades';
 
 /** A month is over once the current month is later (server clock). */
@@ -317,7 +321,14 @@ async function loadTallyRows(db: Db, month: string) {
     snapshots: snapshots(month),
     previous:
       previousClose?.status === 'locked'
-        ? { legacyTotalCash: previousClose.legacyTotalCash, assetValue: previousClose.assetValue }
+        ? {
+            legacyTotalCash: previousClose.legacyTotalCash,
+            assetValue: previousClose.assetValue,
+            // A live close from Phase 8.7 on stores Asset Value's parts (SPEC v0.21).
+            otherIncluded:
+              previousClose.kind === 'full' &&
+              (previousClose.figuresJson?.includes('"otherValue"') ?? false),
+          }
         : null,
   };
 }
@@ -328,16 +339,24 @@ export async function liveTally(
   env: FxSourceEnv,
   month: string,
   base: string,
-): Promise<{ tally: MonthTally; rates: MonthRate[]; accountName: (id: string) => string }> {
-  const [rows, booked] = await Promise.all([
+): Promise<{
+  tally: MonthTally;
+  rates: MonthRate[];
+  holdings: MonthHolding[];
+  accountName: (id: string) => string;
+}> {
+  const [rows, booked, holdings] = await Promise.all([
     loadTallyRows(db, month),
     bookedProfit(db, month, lastDayOfMonth(month), base),
+    monthHoldings(db, month, base, hasEnded(month)),
   ]);
   const input = {
     month,
     baseCurrency: base,
     ...rows,
     bookedProfit: booked,
+    // Asset Value from the holdings at month-end prices (SPEC v0.21, Phase 8.7).
+    portfolio: valueMonthHoldings(holdings),
     closingRates: {},
     openingRates: {},
   };
@@ -350,7 +369,7 @@ export async function liveTally(
     openingRates: resolved.opening,
   });
   const names = new Map(rows.accounts.map((a) => [a.id, a.name]));
-  return { tally, rates: resolved.rates, accountName: (id) => names.get(id) ?? id };
+  return { tally, rates: resolved.rates, holdings, accountName: (id) => names.get(id) ?? id };
 }
 
 /**
@@ -398,6 +417,7 @@ async function importedDetail(
           isNull(transactions.deletedAt),
           gte(transactions.date, `${first}-01`),
           lte(transactions.date, lastDayOfMonth(month)),
+          notValueChange,
         ),
       ),
     db
@@ -447,6 +467,7 @@ export async function monthDetail(
       tally: null,
       imported: view,
       rates,
+      holdings: [],
       canLock: !locked && blockers.length === 0,
       lockBlockers: blockers,
     };
@@ -459,11 +480,12 @@ export async function monthDetail(
       tally,
       imported: null,
       rates: await storedRates(db, month, foreignCurrencies(tally)),
+      holdings: [],
       canLock: false,
       lockBlockers: [],
     };
   }
-  const { tally, rates, accountName } = await liveTally(db, env, month, base);
+  const { tally, rates, holdings, accountName } = await liveTally(db, env, month, base);
   const blockers = lockBlockers(tally, { ended, accountName });
   return {
     ...common,
@@ -471,6 +493,7 @@ export async function monthDetail(
     tally,
     imported: null,
     rates,
+    holdings,
     canLock: blockers.length === 0,
     lockBlockers: blockers,
   };

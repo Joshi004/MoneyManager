@@ -2,6 +2,8 @@ import type {
   MonthDetail,
   MonthListItem,
   MonthLockInput,
+  MonthPriceFetch,
+  MonthPricesInput,
   MonthRatesInput,
   MonthSnapshotsInput,
   Transaction,
@@ -73,6 +75,41 @@ export function useSaveMonthRates(month: string) {
   return useMonthMutation(month, (input: MonthRatesInput) =>
     request<MonthDetail>('PUT', `/months/${month}/rates`, { body: input }),
   );
+}
+
+/** The owner's month-end prices (Phase 8.7c): they replace fetched ones. */
+export function useSaveMonthPrices(month: string) {
+  return useMonthMutation(month, (input: MonthPricesInput) =>
+    request<MonthDetail>('PUT', `/months/${month}/prices`, { body: input }),
+  );
+}
+
+/**
+ * Fetch the missing month-end prices (Phase 8.7c): stocks, then funds, 20 per request, until
+ * each type has none left untried. Returns what was found and the names still without a price.
+ */
+export function useFetchMonthPrices(month: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const total: Omit<MonthPriceFetch, 'remaining'> = { fetched: 0, latest: 0, failed: [] };
+      for (const type of ['equity', 'mf'] as const) {
+        let skip = 0;
+        let result: MonthPriceFetch;
+        do {
+          result = await request<MonthPriceFetch>('POST', `/months/${month}/prices/fetch`, {
+            query: { type, skip },
+          });
+          total.fetched += result.fetched;
+          total.latest += result.latest;
+          total.failed.push(...result.failed);
+          skip += result.failed.length;
+        } while (result.remaining > 0);
+      }
+      return total;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.month(month) }),
+  });
 }
 
 export function useLockMonth(month: string) {
