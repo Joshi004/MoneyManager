@@ -64,7 +64,7 @@ test.describe('on a phone', () => {
         .getByRole('navigation', { name: 'Main' })
         .getByRole('link', { name: 'Accounts' })
         .click();
-      await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
       await expect(page.getByTestId('sync-status')).toHaveText(/^Offline/);
 
       await page

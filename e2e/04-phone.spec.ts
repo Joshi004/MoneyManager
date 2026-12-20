@@ -13,7 +13,7 @@ test('bottom tab bar navigates; sidebar is hidden', async ({ page }) => {
   await nav.getByRole('link', { name: 'Transactions' }).click();
   await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
   await nav.getByRole('link', { name: 'Accounts' }).click();
-  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'More' }).click();
   await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
   await nav.getByRole('link', { name: 'Home' }).click();

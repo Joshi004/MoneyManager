@@ -57,6 +57,13 @@
       "when": 1797677483552,
       "tag": "0007_phase8_month_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797771574109,
+      "tag": "0008_phase9a_account_cards",
+      "breakpoints": true
     }
   ]
 }

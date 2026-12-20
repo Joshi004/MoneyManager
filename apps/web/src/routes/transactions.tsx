@@ -2,6 +2,7 @@ import { TXN_TYPES, type Transaction, type TxnType } from '@mm/core';
 import { DownloadIcon, ListIcon, SearchIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { AccountOptions } from '@/components/account-options';
 import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
@@ -164,12 +165,10 @@ export function TransactionsPage() {
             onChange={(e) => setParam('accountId', e.target.value)}
           >
             <option value="">All accounts</option>
-            {(accounts.data ?? []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-                {a.status === 'closed' ? ' (closed)' : ''}
-              </option>
-            ))}
+            <AccountOptions
+              accounts={accounts.data ?? []}
+              label={(a) => `${a.name}${a.status === 'closed' ? ' (closed)' : ''}`}
+            />
           </NativeSelect>
           <NativeSelect
             aria-label="Category"

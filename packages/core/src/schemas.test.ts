@@ -71,6 +71,36 @@ describe('schemas', () => {
     expect(AccountCreateSchema.safeParse({ ...parsed, currency: 'RUPEE' }).success).toBe(false);
   });
 
+  it('reads cards and the names on an account (SPEC v0.24)', () => {
+    const base = { name: 'Mashreq', type: 'bank', currency: 'AED', openingDate: '2026-12-01' };
+    expect(AccountCreateSchema.parse(base)).toMatchObject({ cards: [], holderNames: [] });
+    expect(
+      AccountCreateSchema.parse({
+        ...base,
+        cards: [
+          { last4: ' 3164 ', name: ' NEO BIZ ' },
+          { last4: '2136', name: '' },
+        ],
+        holderNames: [' A Owner '],
+      }),
+    ).toMatchObject({
+      cards: [
+        { last4: '3164', name: 'NEO BIZ' },
+        { last4: '2136', name: null },
+      ],
+      holderNames: ['A Owner'],
+    });
+    const bad = (over: object) => AccountCreateSchema.safeParse({ ...base, ...over }).success;
+    expect(bad({ cards: [{ last4: '316' }] })).toBe(false);
+    expect(bad({ cards: [{ last4: '3164', name: 'x'.repeat(41) }] })).toBe(false);
+    expect(bad({ cards: Array.from({ length: 11 }, () => ({ last4: '1111' })) })).toBe(false);
+    expect(bad({ holderNames: [' '] })).toBe(false);
+    expect(bad({ holderNames: ['a', 'b', 'c', 'd', 'e', 'f'] })).toBe(false);
+    // A partial update leaves both lists out unless they're given.
+    expect(AccountUpdateSchema.parse({ name: 'X' })).toEqual({ name: 'X' });
+    expect(AccountUpdateSchema.parse({ cards: [] })).toEqual({ cards: [] });
+  });
+
   it('coerces the query limit', () => {
     expect(TransactionQuerySchema.parse({ month: '2026-12', limit: '10' }).limit).toBe(10);
     expect(TransactionQuerySchema.safeParse({ month: '2026-13' }).success).toBe(false);

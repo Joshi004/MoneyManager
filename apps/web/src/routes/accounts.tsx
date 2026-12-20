@@ -1,5 +1,6 @@
 import {
   ACCOUNT_TYPES,
+  CARD_ACCOUNT_TYPES,
   currentMonth,
   isTotalCashType,
   parseAmount,
@@ -7,11 +8,11 @@ import {
   todayLocal,
   type AccountType,
 } from '@mm/core';
-import { ChevronDownIcon, PlusIcon, WalletIcon } from 'lucide-react';
+import { ChevronDownIcon, PlusIcon, WalletIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { SyncIndicator } from '@/components/app-status';
-import { PageHeader } from '@/components/page-header';
+import { PageHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -34,13 +35,17 @@ import {
   useUpdateValue,
   type AccountWithBalance,
 } from '@/data';
+import { cardCount, groupAccounts } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
-import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES } from '@/lib/labels';
+import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES } from '@/lib/labels';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
 
-/** Accounts with balances; closed ones in a collapsed section (PLAN 1.22). */
+/**
+ * Accounts with balances, grouped by type with each group's total (SPEC §6.1, v0.24); closed ones
+ * in a collapsed section (PLAN 1.22).
+ */
 export function AccountsPage() {
   const accounts = useAccounts();
   const money = useMoney();
@@ -53,7 +58,7 @@ export function AccountsPage() {
 
   const all = accounts.data ?? [];
   const active = all.filter((a) => a.status === 'active');
-  const closed = all.filter((a) => a.status === 'closed');
+  const closed = groupAccounts(all.filter((a) => a.status === 'closed')).flatMap((g) => g.accounts);
 
   const row = (a: AccountWithBalance) => (
     <button
@@ -65,7 +70,12 @@ export function AccountsPage() {
       <span className="min-w-0">
         <span className="block truncate font-medium">{a.name}</span>
         <span className="block truncate text-sm text-muted-foreground">
-          {[ACCOUNT_TYPE_LABEL[a.type], a.institution, a.last4 ? `·· ${a.last4}` : null]
+          {[
+            ACCOUNT_TYPE_LABEL[a.type],
+            a.institution,
+            a.last4 ? `·· ${a.last4}` : null,
+            cardCount(a),
+          ]
             .filter(Boolean)
             .join(' · ')}
           {a.status === 'closed' && a.closedOn ? ` · closed ${shortDate(a.closedOn)}` : ''}
@@ -120,7 +130,23 @@ export function AccountsPage() {
       ) : (
         <>
           {active.length > 0 ? (
-            <Card className="divide-y">{active.map(row)}</Card>
+            groupAccounts(active).map((g) => (
+              <section key={g.type} data-testid={`account-group-${g.type}`}>
+                <SectionTitle
+                  action={
+                    g.totalBase === null ? null : (
+                      <span className="text-sm text-muted-foreground tabular-nums">
+                        {g.accounts.some((a) => a.currency !== base) ? '≈ ' : ''}
+                        {money(g.totalBase, base)}
+                      </span>
+                    )
+                  }
+                >
+                  {ACCOUNT_GROUP_LABEL[g.type]} ({g.accounts.length})
+                </SectionTitle>
+                <Card className="divide-y">{g.accounts.map(row)}</Card>
+              </section>
+            ))
           ) : (
             <EmptyState title="No active accounts" />
           )}
@@ -157,12 +183,19 @@ export function AccountsPage() {
   );
 }
 
+interface CardRow {
+  last4: string;
+  name: string;
+}
+
 interface AccountFormState {
   name: string;
   type: AccountType;
   institution: string;
   currency: string;
   last4: string;
+  cards: CardRow[];
+  holderNames: string[];
   openingBalance: string;
   openingDate: string;
   notes: string;
@@ -192,6 +225,8 @@ function AccountDialog({
           institution: account.institution ?? '',
           currency: account.currency,
           last4: account.last4 ?? '',
+          cards: account.cards.map((c) => ({ last4: c.last4, name: c.name ?? '' })),
+          holderNames: account.holderNames,
           openingBalance: toDecimalString(account.openingBalance, account.currency),
           openingDate: account.openingDate,
           notes: account.notes ?? '',
@@ -202,6 +237,8 @@ function AccountDialog({
           institution: '',
           currency: 'INR',
           last4: '',
+          cards: [],
+          holderNames: [],
           openingBalance: '',
           // The 1st of the month lines up with month-end closes (Phase 4).
           openingDate: `${currentMonth()}-01`,
@@ -220,6 +257,8 @@ function AccountDialog({
         name: '',
         institution: '',
         last4: '',
+        cards: [],
+        holderNames: [],
         openingBalance: '',
         notes: '',
       }));
@@ -234,6 +273,13 @@ function AccountDialog({
     if (!form.name.trim()) next.name = 'Name is required';
     if (!/^[A-Z]{3}$/.test(currency)) next.currency = 'Use a 3-letter currency code, e.g. INR';
     if (form.last4 && !/^\d{4}$/.test(form.last4)) next.last4 = 'Enter exactly 4 digits';
+    // Blank card lines and names are dropped; a card needs its 4 digits.
+    const cards = form.cards
+      .filter((c) => c.last4.trim() || c.name.trim())
+      .map((c) => ({ last4: c.last4.trim(), name: c.name }));
+    if (cards.some((c) => !/^\d{4}$/.test(c.last4)))
+      next.cards = 'Enter exactly 4 digits for each card';
+    const holderNames = form.holderNames.map((n) => n.trim()).filter(Boolean);
     const balance = form.openingBalance.trim()
       ? parseAmount(form.openingBalance, currency, { allowNegative: true, allowZero: true })
       : ({ ok: true, minor: 0 } as const);
@@ -248,6 +294,8 @@ function AccountDialog({
       institution: form.institution,
       currency,
       last4: form.last4,
+      cards,
+      holderNames,
       openingBalance: balance.minor,
       openingDate: form.openingDate,
       notes: form.notes,
@@ -259,8 +307,9 @@ function AccountDialog({
       reset();
       onOpenChange(false);
     } catch (err) {
-      if (err instanceof ApiError && err.field && err.field in form)
-        setErrors({ [err.field]: err.message });
+      // A list's error ("cards.0.last4") shows under the list.
+      const field = err instanceof ApiError ? err.field?.split('.')[0] : undefined;
+      if (err instanceof ApiError && field && field in form) setErrors({ [field]: err.message });
       else toast.error(err instanceof Error ? err.message : 'Could not save');
     }
   }
@@ -278,6 +327,18 @@ function AccountDialog({
   }
 
   const saving = create.isPending || update.isPending;
+  // Cards on a bank or credit card account; shown on another type only to remove them.
+  const showCards = CARD_ACCOUNT_TYPES.includes(form.type) || form.cards.length > 0;
+  const setCard = (i: number, patch: Partial<CardRow>) =>
+    set(
+      'cards',
+      form.cards.map((c, j) => (j === i ? { ...c, ...patch } : c)),
+    );
+  const setName = (i: number, value: string) =>
+    set(
+      'holderNames',
+      form.holderNames.map((n, j) => (j === i ? value : n)),
+    );
 
   return (
     <Dialog
@@ -376,6 +437,116 @@ function AccountDialog({
               <FieldError>{errors.last4}</FieldError>
             </div>
           </div>
+
+          {showCards ? (
+            <fieldset className="space-y-2" data-testid="account-cards">
+              <legend className="text-sm font-medium">
+                {form.type === 'credit_card' ? 'Other card numbers' : 'Debit cards'}{' '}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </legend>
+              <p className="text-xs text-muted-foreground">
+                {form.type === 'credit_card'
+                  ? 'Add-on or replaced cards on this account. Keep old ones so older messages still match.'
+                  : form.type === 'bank'
+                    ? 'The last 4 digits of each debit card on this account, so card messages find it. Keep old ones so older messages still match.'
+                    : 'Only bank and credit card accounts have cards: remove these to save.'}
+              </p>
+              {form.cards.map((c, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input
+                    aria-label={`Card ${i + 1}: last 4 digits`}
+                    inputMode="numeric"
+                    placeholder="1234"
+                    className="w-24 shrink-0"
+                    value={c.last4}
+                    maxLength={4}
+                    aria-invalid={Boolean(errors.cards)}
+                    onChange={(e) => setCard(i, { last4: e.target.value.replace(/\D/g, '') })}
+                  />
+                  <Input
+                    aria-label={`Card ${i + 1}: name`}
+                    placeholder="Name (optional)"
+                    value={c.name}
+                    maxLength={40}
+                    onChange={(e) => setCard(i, { name: e.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label={`Remove card ${i + 1}`}
+                    onClick={() =>
+                      set(
+                        'cards',
+                        form.cards.filter((_, j) => j !== i),
+                      )
+                    }
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              ))}
+              <FieldError>{errors.cards}</FieldError>
+              {CARD_ACCOUNT_TYPES.includes(form.type) && form.cards.length < 10 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => set('cards', [...form.cards, { last4: '', name: '' }])}
+                >
+                  <PlusIcon /> Add card
+                </Button>
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          <fieldset className="space-y-2" data-testid="account-names">
+            <legend className="text-sm font-medium">
+              Names on the account{' '}
+              <span className="font-normal text-muted-foreground">(optional)</span>
+            </legend>
+            <p className="text-xs text-muted-foreground">
+              As the bank prints them, so payments between your own accounts are spotted.
+            </p>
+            {form.holderNames.map((n, i) => (
+              <div key={i} className="flex gap-2">
+                <Input
+                  aria-label={`Name ${i + 1}`}
+                  value={n}
+                  maxLength={60}
+                  aria-invalid={Boolean(errors.holderNames)}
+                  onChange={(e) => setName(i, e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0"
+                  aria-label={`Remove name ${i + 1}`}
+                  onClick={() =>
+                    set(
+                      'holderNames',
+                      form.holderNames.filter((_, j) => j !== i),
+                    )
+                  }
+                >
+                  <XIcon />
+                </Button>
+              </div>
+            ))}
+            <FieldError>{errors.holderNames}</FieldError>
+            {form.holderNames.length < 5 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => set('holderNames', [...form.holderNames, ''])}
+              >
+                <PlusIcon /> Add name
+              </Button>
+            ) : null}
+          </fieldset>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">

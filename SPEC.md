@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.23 (Phase 7 built; Phase 8 in progress) |
+| **Status** | Draft v0.24 (Phase 7 built; Phase 8 in progress) |
 | **Last updated** | 2026-12-20 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -86,7 +86,10 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 ### 6.1 F1: Accounts
 
 - **Types:** `bank`, `credit_card`, `wallet` (Paytm, Amazon Pay, …), `cash`, `lent` (money owed to the owner), `other`.
-- **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), the **names on the account** as banks print them (v0.23: a payment to or from one of them is suggested as a transfer between own accounts, §6.7), opening balance and date, status (`active` / `closed`), closed date, notes.
+- **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), **cards** (v0.24, below), the **names on the account** as banks print them (v0.23: a payment to or from one of them is suggested as a transfer between own accounts, §6.7), opening balance and date, status (`active` / `closed`), closed date, notes.
+- **Cards** (v0.24): a `bank` account lists the last 4 digits of each of its **debit cards**, each with an optional name (e.g. "NEO BIZ"). A debit card is not an account: it has no balance of its own, and a payment with it is money leaving its bank account. Some banks name only the card in an SMS (Mashreq: "Debit Card ending 3164"), so the card's digits are how the message finds its account. A `credit_card` account uses the same list for add-on or replaced cards. Digits stay after a card is replaced, so older messages still match. Other account types have no cards.
+- **No shared digits** (v0.24): within one institution, no two active accounts may share digits (an account's last 4 or a card), so a message always matches one account. Accounts without an institution aren't compared.
+- **Grouping** (v0.24): accounts are listed in groups by type, in the order Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets, each group with its total in the base currency. The account pickers use the same groups.
 - **Credit cards are liabilities.** Their balance is negative (amount owed).
 - **Opening balance and date:** an account's balance is its opening balance plus the effect of every confirmed transaction dated **on or after** the opening date. A transaction dated **before** the opening date is rejected with a clear error.
 - **Update value** (v0.21, Phase 8.7): when the app's balance is wrong, the owner sets the right balance on a date (today by default) with a **reason**, which is required. The app records the difference as one adjustment dated that day, with the reason as its note, so the balance is right from then on:
@@ -352,7 +355,7 @@ It checks no sender, bank name, amount or currency, so new cards, formats and cu
 
 **Parsing (server side, deterministic):**
 1. **Per-bank regex templates**, stored as data. Each covers one message format, with:
-   - named fields: amount, currency, account or card digits, the other own account's digits, merchant, payee, the bank's note, date and time, reference, balance, fund, units and NAV;
+   - named fields: amount, currency, account or card digits (matched against each account's last 4 and its cards, §6.1), the other own account's digits, merchant, payee, the bank's note, date and time, reference, balance, fund, units and NAV;
    - the time zone the bank prints in.
 
    Amounts become minor units with the currency's own decimals (JPY 0, INR and AED 2).
@@ -594,7 +597,7 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 
 | Entity | Purpose | Key fields |
 |---|---|---|
-| `account` | Bank, card, wallet, cash, lent | type, currency, last4, names on the account (v0.23), status, opened/closed dates |
+| `account` | Bank, card, wallet, cash, lent | type, currency, last4, cards (debit, add-on or replaced; v0.24), names on the account (v0.23), status, opened/closed dates |
 | `category` | Two-level expense and income categories | parent, name, kind, archived, system flag |
 | `transaction` | Every money movement | type, date, time (v0.23), account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, latitude/longitude (v0.23), source, status, is_adjustment |
 | `raw_message` | Every captured SMS, as received | channel, sender, body, received_at (with the phone's UTC offset), latitude/longitude, hash, parse_result, transaction_id |
@@ -638,7 +641,7 @@ The step-by-step plan, with checklists, owner actions and a verification test fo
 | **A. Use it every day** | 1 Local MVP (accounts, categories, expenses on the Mac) · 2 Go live (Cloudflare, Google login, iPhone app, backups) | Real expenses recorded daily on Mac and iPhone |
 | **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
 | **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired |
-| **D. Automatic capture** | 9 Inbox & SMS parsing · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
+| **D. Automatic capture** | 9 Inbox & SMS parsing (9a accounts ready for SMS: cards, grouping; 9b the Inbox) · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
 | **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
 
 The MVP is built and tested locally first (Phase 1) and deployed second (Phase 2). Each phase is small enough for an AI agent to complete, and is verified by the owner before the next one starts.
@@ -763,6 +766,8 @@ Placed in `data/` (never committed):
 | 2026-12-20 | **Transactions from an SMS keep the time printed in the message (read in the bank's time zone) and the phone's latitude and longitude; how a location is shown is decided later (Q13)** (v0.23) | Owner: the time and place help remember an expense. Banks print their home zone's time; arrival times on the history confirm it (median gap 0.1–2 minutes) |
 | 2026-12-20 | **FASTag is not an account: money paid to it is an expense in Parking & tolls, and tolls deducted from its balance are ignored** (v0.23) | Owner's choice: one fewer account to keep in step; ignoring the tolls avoids counting the money twice |
 | 2026-12-20 | **Transfers between own accounts are found by pairing a debit with an equal credit in another own account within 3 days, and by the names recorded on the owner's accounts** (v0.23) | Owner: a debit from one own account plus the matching credit to another is a transfer, not an expense. The names cover a transfer whose other side sends no SMS; the owner records them when setting up the accounts |
+| 2026-12-20 | **Debit cards are not accounts: a bank account lists its debit cards' last 4 digits, and a credit card account its add-on or replaced cards; within one institution no two active accounts share digits** (v0.24) | A debit card has no balance of its own; it only identifies the bank account that paid. Mashreq's debit-card SMS carry only the card's digits, so without the link the parser can't tell which of two Mashreq accounts paid. Old digits are kept so older messages still match |
+| 2026-12-20 | **Accounts are grouped by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets) on the Accounts screen, Home and every account picker** (v0.24) | Owner: find accounts easily once each card is its own account. Grouping by type needs no new field |
 | 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
@@ -811,6 +816,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-20 | v0.24 | §6.1: cards on an account (a bank account's debit cards, a credit card's add-on or replaced cards), no shared digits within an institution, accounts grouped by type. §6.7 digits matched against cards; §8 `account`. The names on the account are built with the cards in Phase 9a. |
 | 2026-12-20 | v0.23 | SMS capture from the owner's message history (§6.7 rewritten): no model reads messages (Workers AI and Use Model removed, also from §7.1, §7.2, §7.7 and the glossary); the Shortcut's space trigger and phone filter (one-time codes, future debits, mandates); templates as data with the bank's time zone; Other messages for unparsed ones; time and latitude/longitude on SMS transactions; grouping (twins, re-sent alerts, own-account transfers, investments, FASTag as an expense, refunds); category suggestions; Merge only on confirmation. §6.1 names on the account; §6.2 fields; §8, §9, §11 input 5, §12 filter risk; Q13 (how locations are shown). |
 | 2026-12-19 | v0.22 | No email channel (Q6 resolved): the Gmail → Apps Script channel removed from §6.7 (channel table, deduplication); §1, §2 G2, §4, §5 F7, §7.1, §7.3, §7.5, §7.7, §8 `raw_message`, §12 and §13 updated to match. |
 | 2026-12-19 | v0.21 | Phase 8.7: Update value on every account with a required reason (§6.1; "Unaccounted" on Total Cash accounts, "Value change" on `other` accounts, neither income nor spending §6.9); an `other` account's month-end gap recorded as a value change; live Asset Value from month-end prices and the `other` accounts' closing balances, and a month-end price needed to lock (§6.4); net worth between closes (§6.6). |

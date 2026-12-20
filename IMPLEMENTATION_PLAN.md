@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
-| **Last updated** | 2026-12-19 |
+| **Last updated** | 2026-12-20 |
 | **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production |
 
 ## How to read this document
@@ -38,7 +38,7 @@ It has two readers:
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
-| 9 | Inbox and SMS parsing | D | M | ⬜ | |
+| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox) | D | M | 🟨 9a built | |
 | 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
@@ -153,7 +153,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 6 | ✅ Decided the savings rate, the Unaccounted chart and the extra scope (2026-12-18, SPEC v0.8). Review the charts and say which ones are useful. Approve the production migration and deploy. Try Download backup and a CSV export on the iPhone. |
 | 7 | Export the portfolio sheet as .xlsx into `data/import/`. Confirm the mutual-fund code mapping. |
 | 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. ✅ `other` accounts count in net worth at a value you provide (2026-12-19). Approve the deploys. |
-| 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Give your credit card list. Set each account's last 4 digits and the names on it. |
+| 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Approve the 9a deploy. Then add your credit cards as accounts (SPEC Q1), your debit cards on their bank accounts, and each account's last 4 digits and the names on it. |
 | 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac and grant Full Disk Access. |
 | 11–12 | Put recent statements for each bank and card into `data/samples/statements/`. Type PDF passwords when asked (they're never stored). |
 | 13–14 | Pick which extras you want. |
@@ -1033,7 +1033,61 @@ Prices are fetched for you, with no sheet to maintain: press **Update prices** o
 
 ## Phase 9: Inbox and SMS parsing
 
-**Status:** ⬜ · **Milestone:** D · **Size:** M · **Depends on:** Phase 8 (it only needs Phase 4, so it can move earlier if you want automation sooner)
+**Status:** ⬜ · **Milestone:** D · **Size:** M (two sub-phases, each verified separately) · **Depends on:** Phase 8 (it only needs Phase 4, so it can move earlier if you want automation sooner)
+
+## Phase 9a: Accounts ready for SMS (cards, names, grouping)
+
+**Status:** 🟨 built and tested locally 2026-12-20; production migration and deploy wait for your approval · **Size:** S · **Planned in:** SPEC v0.24
+
+### In plain words
+Before the app reads your SMS, each account needs the digits and names the banks print.
+- A bank account lists its **debit cards** (last 4 digits and an optional name). A debit card isn't an account: it has no balance, and paying with it is money leaving the bank account. Mashreq's card SMS name only the card, so this is how they find their account.
+- A credit card is its own account, as now. Its add-on or replaced cards go in the same list.
+- Each account keeps the **names on it**, as the bank prints them, for spotting transfers between your own accounts (SPEC §6.7).
+- Accounts are **grouped by type** (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets) on Accounts, Home and every account picker, each group with its total.
+
+### 🙋 Your actions
+- **Before:** nothing.
+- **After:** approve the production migration and deploy. Then add your credit cards as accounts (SPEC Q1), your debit cards on their bank accounts (Mashreq 3164 and 2136 on the right Mashreq account, PNB 7018 on PNB), each account's last 4 digits and the names on it. Run 🧪.
+
+### Scope
+**In:** `accounts.cards` and `accounts.holder_names`; their rules; the account dialog; grouping on Accounts, Home and the pickers.
+**Out:** matching SMS against them (9.4); searching accounts by text.
+
+### 🤖 Agent checklist
+- [x] 9a.1 Migration `0008_phase9a_account_cards.sql` (additive): `accounts.cards` (JSON `[{ last4, name }]`) and `accounts.holder_names` (JSON `[name]`), both `NOT NULL DEFAULT '[]'`.
+- [x] 9a.2 Core: `AccountCardSchema`; `cards` (≤ 10) and `holderNames` (≤ 5) on account create, update and response.
+- [x] 9a.3 Rules (`validate.ts`): cards only on bank and credit card accounts; no repeated digits within an account; within one institution, no two active accounts share digits ("·· 3164 is already on …").
+- [x] 9a.4 API: accounts POST and PATCH accept and check them; GET returns them.
+- [x] 9a.5 Account dialog: **Debit cards** (bank) or **Other card numbers** (credit card) with Add card and remove; **Names on the account** with Add name.
+- [x] 9a.6 Grouping by type (`lib/accounts.ts`): Accounts page sections with count and total; Home's balances; `<optgroup>`s in the pickers on Add, Transactions and Reports. Rows show "2 cards".
+- [x] 9a.7 Tests: core (schema, rules, grouping), API, E2E `17-account-groups-cards.spec.ts`.
+- [ ] 9a.8 DESIGN.md, completion record, status 🔍. 🙋 Backup, production migration and deploy with approval. *(Docs and completion record done; deploy waits for your approval.)*
+
+### 🧪 How you verify
+1. Accounts shows Bank accounts, Credit cards, Wallets, Lent and Other assets, each with a total.
+2. Open a Mashreq account, add debit cards 3164 "NEO BIZ" and 2136, save → its row reads "2 cards".
+3. Add 3164 to the other Mashreq account → the error names the first one.
+4. The account picker on Add is grouped by type.
+5. Add your names to an account → they're there when you reopen it.
+
+### Completion record
+- Completed on: 2026-12-20 (built and tested locally; not yet deployed)
+- What was built (key files):
+  - `apps/api/migrations/0008_phase9a_account_cards.sql`; `accounts.cards` and `accounts.holderNames` in `apps/api/src/db/schema.ts` (JSON columns `cards_json`, `holder_names_json`).
+  - `packages/core/src/schemas.ts` (`AccountCardSchema`, `CARD_ACCOUNT_TYPES`, the fields on account create, update and response); `packages/core/src/validate.ts` (`validateAccountDigits`).
+  - `apps/api/src/routes/accounts.ts`: the digit rules on create, update and reopen.
+  - `apps/web/src/lib/accounts.ts` (`groupAccounts`, `cardCount`), `apps/web/src/components/account-options.tsx`, `ACCOUNT_GROUP_LABEL`; the Accounts page and dialog, Home, and the pickers in Add, Transactions and Reports.
+  - Tests: core schema and rule tests, `apps/web/src/lib/accounts.test.ts`, API tests in `apps/api/test/accounts.test.ts`, `e2e/17-account-groups-cards.spec.ts`. Two older E2E locators (`e2e/04-phone.spec.ts`, `e2e/05-cache-offline-session.spec.ts`) now match the "Accounts" heading exactly, since "Bank accounts (n)" also contains the word.
+- New dependencies: none.
+- Deviations from this plan (and SPEC updates): SPEC v0.24. The names on the account moved here from 9.2. Reopening an account also runs the digit rules.
+- Known issues / follow-ups: institutions are compared as typed (trimmed, any case), so "HDFC" and "HDFC Bank" aren't compared; use one spelling per bank.
+- Notes for the next phase: 9.4 matches a message's digits against `last4` and `cards[].last4` of accounts of its institution; `holderNames` feed own-account transfer suggestions (9.5).
+- Owner verified on:
+
+## Phase 9b: Inbox and SMS parsing
+
+**Status:** ⬜ · **Depends on:** Phase 9a
 
 ### In plain words
 The app learns to read your bank SMS. In this phase you paste messages in, one or many at a time.
@@ -1047,14 +1101,14 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 ### 🙋 Your actions
 - **Before:**
   - ✅ Message history exported from the Mac into `data/sms/` and reviewed; Mashreq samples pasted into `data/samples/sms/` (2026-12-20).
-  - Give your list of credit cards (SPEC Q1). Make sure each account in the app has its last 4 digits and the names on it, as the bank prints them.
+  - Phase 9a done: your credit cards are accounts (SPEC Q1), and each account has its last 4 digits, its cards and the names on it, as the bank prints them.
 - **After:** run 🧪 with real messages.
 
 ### Scope
 **In:**
 - `packages/parsers`: templates, grouping, suggestions.
 - Raw-message storage; account matching; dedup.
-- Data: a transaction's time and latitude/longitude; the names on an account.
+- Data: a transaction's time and latitude/longitude (the names on an account and its cards come from 9a).
 - `POST /api/inbox`; the Inbox UI with Other messages; paste-in; "Make template".
 
 **Out:** automatic channels (10) · statements (11) · showing locations (SPEC Q13).
@@ -1064,11 +1118,11 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 - [ ] 9.2 Schema:
   - `raw_messages`: channel, sender, body, received_at with the phone's UTC offset, latitude, longitude, hash, parse status, result, transaction link.
   - `sms_templates`: institution, pattern, field mapping, the bank's time zone, twin templates, priority, active, example messages. Seed it from the prototype.
-  - Transactions gain the time (UTC, with the UTC offset where it happened) and latitude/longitude; accounts gain the names on the account.
+  - Transactions gain the time (UTC, with the UTC offset where it happened) and latitude/longitude.
 - [ ] 9.3 Template engine: regex templates stored as **data**.
   - Named groups for amount, currency, account or card digits, the other own account's digits, merchant, payee, bank note, date and time, reference number, balance and fund units.
   - Times read in the bank's time zone; amounts in minor units with the currency's own decimals.
-- [ ] 9.4 Account matching by institution plus last digits; the trailing digits must match, since some banks print only 3. Unmatched messages become pending items with the account left blank.
+- [ ] 9.4 Account matching by institution plus last digits, against each account's last 4 **and its cards** (9a); the trailing digits must match, since some banks print only 3. Unmatched messages become pending items with the account left blank.
 - [ ] 9.5 Grouping and dedup (SPEC §6.7):
   - raw hash; re-sent alerts; twins;
   - transfers between own accounts (pairs, and the names on accounts); investment and redemption pairs;

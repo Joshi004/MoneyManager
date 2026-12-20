@@ -7,7 +7,7 @@ import {
   ReceiptIcon,
   WalletIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
@@ -28,7 +28,8 @@ import {
 } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
-import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
+import { groupAccounts } from '@/lib/accounts';
+import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 import { pnlClass, signedPercent } from '@/lib/portfolio';
 import { cn } from '@/lib/utils';
 
@@ -153,31 +154,44 @@ export function HomePage() {
           Add your bank accounts, cards and wallets with their current balances.
         </EmptyState>
       ) : (
-        <Card className="divide-y">
-          {activeAccounts.map((a) => (
-            <Link
-              key={a.id}
-              to={`/transactions?accountId=${a.id}${month ? `&month=${month}` : ''}`}
-              className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 hover:bg-accent/60"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{a.name}</span>
-                <span className="block text-sm text-muted-foreground">
-                  {ACCOUNT_TYPE_LABEL[a.type]}
-                  {a.last4 ? ` ·· ${a.last4}` : ''}
-                </span>
-              </span>
-              <span className="text-right tabular-nums">
-                <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
-                  {money(a.balance, a.currency)}
-                </span>
-                {a.currency !== base && a.baseBalance != null ? (
-                  <span className="block text-xs text-muted-foreground">
-                    ≈ {money(a.baseBalance, base)}
+        <Card className="divide-y overflow-hidden">
+          {groupAccounts(activeAccounts).map((g) => (
+            <Fragment key={g.type}>
+              <div
+                className="flex items-center justify-between gap-3 bg-muted/50 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground"
+                data-testid={`home-group-${g.type}`}
+              >
+                <span className="uppercase">{ACCOUNT_GROUP_LABEL[g.type]}</span>
+                {g.totalBase === null ? null : (
+                  <span className="tabular-nums">{money(g.totalBase, base)}</span>
+                )}
+              </div>
+              {g.accounts.map((a) => (
+                <Link
+                  key={a.id}
+                  to={`/transactions?accountId=${a.id}${month ? `&month=${month}` : ''}`}
+                  className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 hover:bg-accent/60"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{a.name}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {ACCOUNT_TYPE_LABEL[a.type]}
+                      {a.last4 ? ` ·· ${a.last4}` : ''}
+                    </span>
                   </span>
-                ) : null}
-              </span>
-            </Link>
+                  <span className="text-right tabular-nums">
+                    <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
+                      {money(a.balance, a.currency)}
+                    </span>
+                    {a.currency !== base && a.baseBalance != null ? (
+                      <span className="block text-xs text-muted-foreground">
+                        ≈ {money(a.baseBalance, base)}
+                      </span>
+                    ) : null}
+                  </span>
+                </Link>
+              ))}
+            </Fragment>
           ))}
         </Card>
       )}

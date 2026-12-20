@@ -4,6 +4,7 @@
  * R15: every user-data table has id (UUIDv7), created_at, updated_at, deleted_at; soft delete only.
  * Never edit an applied migration (R17): change this file, then `pnpm db:generate` a new one.
  */
+import type { AccountCard } from '@mm/core';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -32,6 +33,16 @@ export const accounts = sqliteTable(
     institution: text('institution'),
     currency: text('currency').notNull(),
     last4: text('last4'),
+    /** JSON `[{ last4, name }]`: a bank account's debit cards, a credit card's add-on or replaced cards (SPEC v0.24). */
+    cards: text('cards_json', { mode: 'json' })
+      .$type<AccountCard[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** JSON `[name]`: the names on the account, as banks print them (SPEC v0.23). */
+    holderNames: text('holder_names_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     openingBalance: integer('opening_balance').notNull().default(0),
     openingDate: text('opening_date').notNull(),
     status: text('status', { enum: ['active', 'closed'] })

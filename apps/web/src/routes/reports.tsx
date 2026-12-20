@@ -25,6 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { AccountOptions } from '@/components/account-options';
 import { SyncIndicator } from '@/components/app-status';
 import { ChartCard, TooltipBox, type TableView, type TooltipRow } from '@/components/charts';
 import { axisProps, compactTick } from '@/lib/chart-format';
@@ -166,12 +167,10 @@ export function ReportsPage() {
             onChange={(e) => set('accountId', e.target.value)}
           >
             <option value="">All accounts</option>
-            {(accounts.data ?? []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-                {a.status === 'closed' ? ' (closed)' : ''}
-              </option>
-            ))}
+            <AccountOptions
+              accounts={accounts.data ?? []}
+              label={(a) => `${a.name}${a.status === 'closed' ? ' (closed)' : ''}`}
+            />
           </NativeSelect>
           <NativeSelect
             aria-label="Category"

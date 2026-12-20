@@ -3,10 +3,12 @@ import { DomainError } from './errors';
 import {
   counterAmountFor,
   normalizeTxnDraft,
+  validateAccountDigits,
   validateAccountUpdate,
   validateCategoryCreate,
   validateCategoryUpdate,
   validateTransaction,
+  type DigitAccount,
   type RuleAccount,
   type RuleCategory,
   type TxnDraft,
@@ -374,5 +376,88 @@ describe('validateAccountUpdate', () => {
         { transactionCount: 1, earliestTransactionDate: '2026-02-01' },
       ),
     ).not.toThrow();
+  });
+});
+
+describe('validateAccountDigits (SPEC v0.24)', () => {
+  const acc = (over: Partial<DigitAccount> = {}): DigitAccount => ({
+    id: 'a',
+    name: 'Mashreq Current',
+    type: 'bank',
+    institution: 'Mashreq',
+    last4: '0301',
+    cards: [{ last4: '3164', name: 'NEO BIZ' }],
+    status: 'active',
+    ...over,
+  });
+  const fails = (fn: () => void, field: string, message: string) => {
+    try {
+      fn();
+    } catch (e) {
+      expect(e).toBeInstanceOf(DomainError);
+      expect(e).toMatchObject({ field, message });
+      return;
+    }
+    throw new Error('expected a DomainError');
+  };
+
+  it('allows cards on bank and credit card accounts only', () => {
+    expect(() => validateAccountDigits(acc(), [])).not.toThrow();
+    expect(() => validateAccountDigits(acc({ type: 'credit_card' }), [])).not.toThrow();
+    expect(() => validateAccountDigits(acc({ type: 'wallet', cards: [] }), [])).not.toThrow();
+    fails(
+      () => validateAccountDigits(acc({ type: 'cash' }), []),
+      'cards',
+      "A cash account can't have cards: remove them first",
+    );
+  });
+
+  it('refuses the same digits twice on one account', () => {
+    fails(
+      () => validateAccountDigits(acc({ last4: '3164' }), []),
+      'cards',
+      '·· 3164 is listed twice',
+    );
+    fails(
+      () =>
+        validateAccountDigits(
+          acc({
+            cards: [
+              { last4: '2136', name: null },
+              { last4: '2136', name: 'new' },
+            ],
+          }),
+          [],
+        ),
+      'cards',
+      '·· 2136 is listed twice',
+    );
+  });
+
+  it('refuses digits on another active account of the same institution', () => {
+    const other = acc({ id: 'b', name: 'Mashreq Business', last4: '3190', cards: [] });
+    expect(() => validateAccountDigits(acc(), [other])).not.toThrow();
+    fails(
+      () => validateAccountDigits(acc(), [{ ...other, cards: [{ last4: '3164', name: null }] }]),
+      'cards',
+      '·· 3164 is already on Mashreq Business',
+    );
+    fails(
+      () =>
+        validateAccountDigits(acc({ institution: ' MASHREQ  ' }), [{ ...other, last4: '0301' }]),
+      'last4',
+      '·· 0301 is already on Mashreq Business',
+    );
+  });
+
+  it('skips itself, closed accounts, other institutions and accounts without one', () => {
+    const same = acc({ id: 'b', name: 'Twin' });
+    expect(() => validateAccountDigits(acc(), [acc()])).not.toThrow();
+    expect(() => validateAccountDigits(acc(), [{ ...same, status: 'closed' }])).not.toThrow();
+    expect(() => validateAccountDigits(acc(), [{ ...same, institution: 'HDFC' }])).not.toThrow();
+    expect(() =>
+      validateAccountDigits(acc({ institution: null }), [{ ...same, institution: null }]),
+    ).not.toThrow();
+    expect(() => validateAccountDigits(acc({ status: 'closed' }), [same])).not.toThrow();
   });
 });

@@ -9,8 +9,10 @@ import {
   notFound,
   nowIso,
   todayLocal,
+  validateAccountDigits,
   validateAccountUpdate,
   validationError,
+  type DigitAccount,
   valueUpdate,
 } from '@mm/core';
 import { and, eq, isNull, lte, min, or, sql } from 'drizzle-orm';
@@ -33,6 +35,22 @@ async function findAccount(db: Db, id: string) {
   });
   if (!row) throw notFound('Account not found');
   return row;
+}
+
+/** Every account's digit fields, for the digit rules (SPEC §6.1, v0.24). */
+function loadDigitAccounts(db: Db): Promise<DigitAccount[]> {
+  return db
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      type: accounts.type,
+      institution: accounts.institution,
+      last4: accounts.last4,
+      cards: accounts.cards,
+      status: accounts.status,
+    })
+    .from(accounts)
+    .where(isNull(accounts.deletedAt));
 }
 
 /**
@@ -63,12 +81,14 @@ accountsRoute.get('/', async (c) => {
 accountsRoute.post('/', validate('json', AccountCreateSchema), async (c) => {
   const input = c.req.valid('json');
   const db = getDb(c.env.DB);
+  const id = input.id ?? newId();
+  validateAccountDigits({ ...input, id, status: 'active' }, await loadDigitAccounts(db));
   const now = nowIso();
   const [row] = await db
     .insert(accounts)
     .values({
       ...input,
-      id: input.id ?? newId(),
+      id,
       status: 'active',
       closedOn: null,
       createdAt: now,
@@ -96,6 +116,8 @@ accountsRoute.patch('/:id', validate('json', AccountUpdateSchema), async (c) => 
     transactionCount: usage?.count ?? 0,
     earliestTransactionDate: usage?.earliest ?? null,
   });
+  const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+  validateAccountDigits({ ...account, ...given }, await loadDigitAccounts(db));
   // A change to the opening balance or date would alter every month after it (SPEC §6.4).
   const openingChanged =
     (input.openingBalance !== undefined && input.openingBalance !== account.openingBalance) ||
@@ -200,6 +222,7 @@ accountsRoute.post('/:id/reopen', async (c) => {
   const db = getDb(c.env.DB);
   const account = await findAccount(db, c.req.param('id'));
   if (account.status === 'active') return c.json(account);
+  validateAccountDigits({ ...account, status: 'active' }, await loadDigitAccounts(db));
   const [row] = await db
     .update(accounts)
     .set({ status: 'active', closedOn: null, updatedAt: nowIso() })

@@ -24,6 +24,7 @@ import { HandCoinsIcon, CreditCardIcon, Trash2Icon, UndoIcon, WalletIcon } from 
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
+import { AccountOptions } from '@/components/account-options';
 import { LabelPicker } from '@/components/label-picker';
 import { LockedMonthBanner } from '@/components/month-lock';
 import { PageHeader } from '@/components/page-header';
@@ -713,11 +714,7 @@ function TransactionForm({
                 <option value="" disabled>
                   Choose an account
                 </option>
-                {fromOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {accountOptionLabel(a)}
-                  </option>
-                ))}
+                <AccountOptions accounts={fromOptions} label={accountOptionLabel} />
               </NativeSelect>
               <FieldError>{errors.accountId}</FieldError>
             </div>
@@ -733,11 +730,7 @@ function TransactionForm({
                   <option value="" disabled>
                     {toOptions.length ? 'Choose an account' : 'No other account'}
                   </option>
-                  {toOptions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {accountOptionLabel(a)}
-                    </option>
-                  ))}
+                  <AccountOptions accounts={toOptions} label={accountOptionLabel} />
                 </NativeSelect>
                 <FieldError>{errors.counterAccountId}</FieldError>
                 <p className="text-xs text-muted-foreground">

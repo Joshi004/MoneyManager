@@ -55,6 +55,12 @@ export type AccountType = z.infer<typeof AccountTypeSchema>;
 export const AccountStatusSchema = z.enum(['active', 'closed']);
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 
+/**
+ * Account types that list cards (SPEC §6.1, v0.24): a bank account its debit cards, a credit
+ * card account its add-on or replaced cards.
+ */
+export const CARD_ACCOUNT_TYPES: readonly AccountType[] = ['bank', 'credit_card'];
+
 /** `investment` and `redemption` move money into and out of a holding (SPEC §6.6, Phase 7). */
 export const TXN_TYPES = [
   'expense',
@@ -81,6 +87,20 @@ export const DigitGroupingSchema = z.enum(['international', 'indian']);
 
 // ---------- Entities (API responses) ----------
 
+/** A card on an account (SPEC §6.1, v0.24): its last 4 digits and an optional name. */
+export const AccountCardSchema = z.object({
+  last4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, { message: 'Enter exactly 4 digits' }),
+  name: optionalText(40),
+});
+export type AccountCard = z.infer<typeof AccountCardSchema>;
+
+const AccountCardsSchema = z.array(AccountCardSchema).max(10, { message: 'At most 10 cards' });
+/** The names on an account, as banks print them (SPEC §6.1, v0.23). */
+const HolderNamesSchema = z.array(name(60)).max(5, { message: 'At most 5 names' });
+
 const timestamps = {
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -94,6 +114,8 @@ export const AccountSchema = z.object({
   institution: z.string().nullable(),
   currency: z.string(),
   last4: z.string().nullable(),
+  cards: z.array(AccountCardSchema),
+  holderNames: z.array(z.string()),
   openingBalance: MinorSchema,
   openingDate: DateSchema,
   status: AccountStatusSchema,
@@ -203,15 +225,22 @@ export const AccountCreateSchema = z.object({
         .regex(/^\d{4}$/, { message: 'Enter exactly 4 digits' })
         .nullable(),
     ),
+  cards: AccountCardsSchema.default([]),
+  holderNames: HolderNamesSchema.default([]),
   openingBalance: MinorSchema.default(0),
   openingDate: DateSchema,
   notes: optionalText(500),
 });
 export type AccountCreate = z.input<typeof AccountCreateSchema>;
 
-// No default for the opening balance here: a partial update without it must leave it unchanged.
+// No defaults here: a partial update without the opening balance, the cards or the names must
+// leave them unchanged. A list that is given replaces the stored one.
 export const AccountUpdateSchema = AccountCreateSchema.omit({ id: true })
-  .extend({ openingBalance: MinorSchema })
+  .extend({
+    openingBalance: MinorSchema,
+    cards: AccountCardsSchema,
+    holderNames: HolderNamesSchema,
+  })
   .partial();
 export type AccountUpdate = z.input<typeof AccountUpdateSchema>;
 

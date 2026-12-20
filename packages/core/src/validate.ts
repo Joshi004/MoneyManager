@@ -4,6 +4,7 @@
  */
 import { conflict, validationError } from './errors';
 import type { InstrumentType } from './investments';
+import { CARD_ACCOUNT_TYPES } from './schemas';
 import type { Account, Category, CategoryKind, TxnType } from './schemas';
 
 export type RuleAccount = Pick<
@@ -317,5 +318,71 @@ export function validateAccountUpdate(
       `${account.name} has transactions from ${usage.earliestTransactionDate}; the opening date can't be later than that`,
       'openingDate',
     );
+  }
+}
+
+/** The fields of an account the digit rules look at, after merging an update into the stored row. */
+export type DigitAccount = Pick<
+  Account,
+  'id' | 'name' | 'type' | 'institution' | 'last4' | 'cards' | 'status'
+>;
+
+const TYPE_NAME: Record<Account['type'], string> = {
+  bank: 'A bank account',
+  credit_card: 'A credit card',
+  wallet: 'A wallet',
+  cash: 'A cash account',
+  lent: 'A lent account',
+  other: 'An other account',
+};
+
+/** An institution compared loosely: trimmed, lower case, single spaces. Null when blank. */
+function institutionKey(institution: string | null): string | null {
+  const key = (institution ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return key || null;
+}
+
+/** An account's digits: its last 4, then each card's. */
+function digitsOf(account: Pick<Account, 'last4' | 'cards'>): string[] {
+  return [...(account.last4 ? [account.last4] : []), ...account.cards.map((c) => c.last4)];
+}
+
+/**
+ * The digit rules (SPEC §6.1, v0.24), so an SMS's digits always lead to one account:
+ * - cards only on bank and credit card accounts;
+ * - no digits twice on one account (its last 4 and its cards);
+ * - within one institution, no two active accounts share digits. Accounts without an
+ *   institution, and closed ones, aren't compared.
+ * `others` are the other accounts (the account itself is skipped by id).
+ */
+export function validateAccountDigits(
+  account: DigitAccount,
+  others: readonly DigitAccount[],
+): void {
+  if (account.cards.length > 0 && !CARD_ACCOUNT_TYPES.includes(account.type)) {
+    throw validationError(
+      `${TYPE_NAME[account.type]} can't have cards: remove them first`,
+      'cards',
+    );
+  }
+  const seen = new Set<string>();
+  for (const digits of digitsOf(account)) {
+    if (seen.has(digits)) throw validationError(`·· ${digits} is listed twice`, 'cards');
+    seen.add(digits);
+  }
+  const key = institutionKey(account.institution);
+  if (account.status !== 'active' || key === null) return;
+  for (const other of others) {
+    if (other.id === account.id || other.status !== 'active') continue;
+    if (institutionKey(other.institution) !== key) continue;
+    const theirs = new Set(digitsOf(other));
+    for (const digits of seen) {
+      if (theirs.has(digits)) {
+        throw validationError(
+          `·· ${digits} is already on ${other.name}`,
+          digits === account.last4 ? 'last4' : 'cards',
+        );
+      }
+    }
   }
 }

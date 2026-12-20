@@ -80,6 +80,13 @@ After the import, the **Portfolio** screen (sidebar, or More on the phone) shows
 - **Portfolio**: "Prices as of …" beside Update prices, and a warning for prices more than 3 working days old.
 - **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Reports shows Total Cash and net worth by month.
 
+### Cards, names and account groups (Phase 9a)
+
+- **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets), each group with its total in INR; Home and every account picker use the same groups.
+- **Accounts → a bank account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. Keep old cards so older messages still match.
+- **Names on the account**: as the bank prints them, for spotting transfers between your own accounts.
+- Two active accounts of one institution can't share digits; the form says which account already has them.
+
 ### Kite check and corporate actions (Phase 8)
 
 Portfolio → **Check with Kite** logs in to Kite (Zerodha), reads the holdings, and compares each stock with the app; Kite's figures are the truth (DESIGN.md §20). It needs `KITE_API_KEY` and `KITE_API_SECRET`: in `apps/api/.dev.vars` locally, `pnpm wrangler secret put …` in production. Kite's redirect URL is `<app>/api/kite/callback`; one Kite app holds one, so it points at production or at `http://localhost:5173`.
