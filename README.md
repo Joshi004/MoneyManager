@@ -83,7 +83,7 @@ After the import, the **Portfolio** screen (sidebar, or More on the phone) shows
 ### Cards, names and account groups (Phase 9a)
 
 - **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets), each group with its total in INR; Home and every account picker use the same groups.
-- **Accounts → a bank account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. Keep old cards so older messages still match.
+- **Accounts → a bank account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. When a card is blocked or replaced, tick **Closed** instead of removing it: it stays on the account so older records still find it, and the row counts only open cards. Remove only a card that never appears in your records.
 - **Names on the account**: as the bank prints them, for spotting transfers between your own accounts.
 - Two active accounts of one institution can't share digits; the form says which account already has them.
 

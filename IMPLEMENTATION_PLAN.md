@@ -38,7 +38,7 @@ It has two readers:
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
-| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox) | D | M | 🟨 9a built | |
+| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox) | D | M | 🟨 9a deployed, 🔍 | |
 | 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
@@ -1037,12 +1037,13 @@ Prices are fetched for you, with no sheet to maintain: press **Update prices** o
 
 ## Phase 9a: Accounts ready for SMS (cards, names, grouping)
 
-**Status:** 🟨 built and tested locally 2026-12-20; production migration and deploy wait for your approval · **Size:** S · **Planned in:** SPEC v0.24
+**Status:** 🟨 deployed by the owner (migration 0008 on production, checked 2026-12-21); closing a card (9a.9, SPEC v0.26) built, its deploy waits for your approval · **Size:** S · **Planned in:** SPEC v0.24, v0.26
 
 ### In plain words
 Before the app reads your SMS, each account needs the digits and names the banks print.
 - A bank account lists its **debit cards** (last 4 digits and an optional name). A debit card isn't an account: it has no balance, and paying with it is money leaving the bank account. Mashreq's card SMS name only the card, so this is how they find their account.
 - A credit card is its own account, as now. Its add-on or replaced cards go in the same list.
+- A card that is blocked or replaced is **closed**, not removed, so older records still find its account (SPEC v0.26).
 - Each account keeps the **names on it**, as the bank prints them, for spotting transfers between your own accounts (SPEC §6.7).
 - Accounts are **grouped by type** (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets) on Accounts, Home and every account picker, each group with its total.
 
@@ -1062,7 +1063,9 @@ Before the app reads your SMS, each account needs the digits and names the banks
 - [x] 9a.5 Account dialog: **Debit cards** (bank) or **Other card numbers** (credit card) with Add card and remove; **Names on the account** with Add name.
 - [x] 9a.6 Grouping by type (`lib/accounts.ts`): Accounts page sections with count and total; Home's balances; `<optgroup>`s in the pickers on Add, Transactions and Reports. Rows show "2 cards".
 - [x] 9a.7 Tests: core (schema, rules, grouping), API, E2E `17-account-groups-cards.spec.ts`.
-- [ ] 9a.8 DESIGN.md, completion record, status 🔍. 🙋 Backup, production migration and deploy with approval. *(Docs and completion record done; deploy waits for your approval.)*
+- [x] 9a.8 DESIGN.md, completion record, status 🔍. 🙋 Backup, production migration and deploy with approval. *(The owner ran the migration and deploy; `wrangler d1 migrations list --remote` shows none pending, 2026-12-21.)*
+- [x] 9a.9 Closing a card (SPEC v0.26): `closed` on a card (no migration: cards are JSON); a **Closed** tick per card in the dialog; the row counts only open cards; closed cards still count for shared digits. Tests: core, web helper, API, E2E.
+- [ ] 9a.10 🙋 Deploy 9a.9 with approval (no migration).
 
 ### 🧪 How you verify
 1. Accounts shows Bank accounts, Credit cards, Wallets, Lent and Other assets, each with a total.
@@ -1070,6 +1073,7 @@ Before the app reads your SMS, each account needs the digits and names the banks
 3. Add 3164 to the other Mashreq account → the error names the first one.
 4. The account picker on Add is grouped by type.
 5. Add your names to an account → they're there when you reopen it.
+6. Tick **Closed** on a card and save → the row counts one card fewer; reopen the account → the card is still listed, ticked.
 
 ### Completion record
 - Completed on: 2026-12-20 (built and tested locally; not yet deployed)
@@ -1082,7 +1086,12 @@ Before the app reads your SMS, each account needs the digits and names the banks
 - New dependencies: none.
 - Deviations from this plan (and SPEC updates): SPEC v0.24. The names on the account moved here from 9.2. Reopening an account also runs the digit rules.
 - Known issues / follow-ups: institutions are compared as typed (trimmed, any case), so "HDFC" and "HDFC Bank" aren't compared; use one spelling per bank.
-- Notes for the next phase: 9.4 matches a message's digits against `last4` and `cards[].last4` of accounts of its institution; `holderNames` feed own-account transfer suggestions (9.5).
+- Notes for the next phase: 9.4 matches a message's digits against `last4` and `cards[].last4` of accounts of its institution (closed cards too, flagged "Card ·· 3164 is closed"; digits matching no account are flagged "Not your account", SPEC v0.26); `holderNames` feed own-account transfer suggestions (9.5).
+- 9a.9 (2026-12-21, SPEC v0.26), closing a card:
+  - `closed` (optional boolean) on `AccountCardSchema`, so no migration;
+  - a **Closed (blocked or replaced)** tick per card in the account dialog;
+  - `cardCount` counts open cards only; `validateAccountDigits` still counts closed cards;
+  - tests: core schema and rule tests, `apps/web/src/lib/accounts.test.ts`, an API test, and the last test in `e2e/17-account-groups-cards.spec.ts`.
 - Owner verified on:
 
 ## Phase 9b: Inbox and SMS parsing
@@ -1122,7 +1131,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 - [ ] 9.3 Template engine: regex templates stored as **data**.
   - Named groups for amount, currency, account or card digits, the other own account's digits, merchant, payee, bank note, date and time, reference number, balance and fund units.
   - Times read in the bank's time zone; amounts in minor units with the currency's own decimals.
-- [ ] 9.4 Account matching by institution plus last digits, against each account's last 4 **and its cards** (9a); the trailing digits must match, since some banks print only 3. Unmatched messages become pending items with the account left blank.
+- [ ] 9.4 Account matching by institution plus last digits, against each account's last 4 **and its cards** (9a); the trailing digits must match, since some banks print only 3. A message whose digits match no account becomes a pending item flagged **Not your account ·· 4533**: account blank, Ignore suggested, Confirm needs an account picked by hand. A closed card still matches its account, flagged **Card ·· 3164 is closed** (SPEC v0.26). No per-account setup.
 - [ ] 9.5 Grouping and dedup (SPEC §6.7):
   - raw hash; re-sent alerts; twins;
   - transfers between own accounts (pairs, and the names on accounts); investment and redemption pairs;
@@ -1132,7 +1141,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 - [ ] 9.7 `POST /api/inbox` (single message or a batch), an inbox list, and these actions: confirm, edit & confirm, merge with existing, ignore, and add a transaction from an unparsed message.
 - [ ] 9.8 Inbox UI:
   - a badge with the pending count;
-  - a card per item showing the raw SMS beside the parsed fields, with quick confirm;
+  - a card per item showing the raw SMS beside the parsed fields, with quick confirm (not on an item flagged Not your account until an account is picked);
   - Other messages, collapsed, with Ignore all;
   - a "Paste messages" screen;
   - Settings › Templates: list, enable/disable, test a template against text.
@@ -1146,6 +1155,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 4. Paste the debit and the credit of a transfer between two of your accounts → one transfer.
 5. Confirm one → it appears in Transactions and balances update. Ignore one → it leaves the Inbox.
 6. Paste a message in a format the app doesn't know → it's under Other messages. Use "Make template", then paste a similar message → it's now parsed.
+7. Paste a bank SMS for an account that isn't in the app (e.g. India Post ·· 4533) → it's flagged **Not your account**, Ignore is suggested, and Confirm stays off until you pick an account.
 
 ### Completion record
 - Completed on:
@@ -1195,7 +1205,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 - [ ] 10b.3 Docs, including how to grant Full Disk Access.
 
 **10c. Notifications (optional)**
-- [ ] 10c.1 Web Push: VAPID keys (as secrets), subscription storage, a permission prompt in the installed app, a push when new pending items arrive (bundled, not one per message), and tapping the notification opens the Inbox.
+- [ ] 10c.1 Web Push: VAPID keys (as secrets), subscription storage, a permission prompt in the installed app, a push when new pending items arrive (bundled, not one per message, saying how many are flagged, e.g. "3 to confirm, 1 not your account"; SPEC v0.26), and tapping the notification opens the Inbox.
 
 - [ ] 10.x For each sub-phase: DESIGN.md, Definition of Done, a completion line below.
 

@@ -87,13 +87,18 @@ export const DigitGroupingSchema = z.enum(['international', 'indian']);
 
 // ---------- Entities (API responses) ----------
 
-/** A card on an account (SPEC §6.1, v0.24): its last 4 digits and an optional name. */
+/**
+ * A card on an account (SPEC §6.1, v0.24): its last 4 digits and an optional name. A blocked or
+ * replaced card is marked closed (v0.26) and kept, so older records still find the account;
+ * cards stored before v0.26 have no `closed` and are open.
+ */
 export const AccountCardSchema = z.object({
   last4: z
     .string()
     .trim()
     .regex(/^\d{4}$/, { message: 'Enter exactly 4 digits' }),
   name: optionalText(40),
+  closed: z.boolean().optional(),
 });
 export type AccountCard = z.infer<typeof AccountCardSchema>;
 

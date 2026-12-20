@@ -35,8 +35,8 @@ export function groupAccounts<A extends Groupable>(accounts: readonly A[]): Acco
   });
 }
 
-/** "2 cards" for an account's row, or null without any. */
+/** "2 cards" for an account's row, counting open cards only (SPEC v0.26), or null without any. */
 export function cardCount(account: Pick<Account, 'cards'>): string | null {
-  const n = account.cards.length;
+  const n = account.cards.filter((c) => !c.closed).length;
   return n === 0 ? null : `${n} ${n === 1 ? 'card' : 'cards'}`;
 }

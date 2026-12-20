@@ -186,6 +186,8 @@ export function AccountsPage() {
 interface CardRow {
   last4: string;
   name: string;
+  /** Blocked or replaced (SPEC v0.26): kept so older records still find the account. */
+  closed: boolean;
 }
 
 interface AccountFormState {
@@ -225,7 +227,11 @@ function AccountDialog({
           institution: account.institution ?? '',
           currency: account.currency,
           last4: account.last4 ?? '',
-          cards: account.cards.map((c) => ({ last4: c.last4, name: c.name ?? '' })),
+          cards: account.cards.map((c) => ({
+            last4: c.last4,
+            name: c.name ?? '',
+            closed: c.closed ?? false,
+          })),
           holderNames: account.holderNames,
           openingBalance: toDecimalString(account.openingBalance, account.currency),
           openingDate: account.openingDate,
@@ -276,7 +282,7 @@ function AccountDialog({
     // Blank card lines and names are dropped; a card needs its 4 digits.
     const cards = form.cards
       .filter((c) => c.last4.trim() || c.name.trim())
-      .map((c) => ({ last4: c.last4.trim(), name: c.name }));
+      .map((c) => ({ last4: c.last4.trim(), name: c.name, closed: c.closed }));
     if (cards.some((c) => !/^\d{4}$/.test(c.last4)))
       next.cards = 'Enter exactly 4 digits for each card';
     const holderNames = form.holderNames.map((n) => n.trim()).filter(Boolean);
@@ -446,45 +452,57 @@ function AccountDialog({
               </legend>
               <p className="text-xs text-muted-foreground">
                 {form.type === 'credit_card'
-                  ? 'Add-on or replaced cards on this account. Keep old ones so older messages still match.'
+                  ? 'Add-on or replaced cards on this account. When a card is blocked or replaced, tick Closed instead of removing it, so older records still find it.'
                   : form.type === 'bank'
-                    ? 'The last 4 digits of each debit card on this account, so card messages find it. Keep old ones so older messages still match.'
+                    ? 'The last 4 digits of each debit card on this account, so card messages find it. When a card is blocked or replaced, tick Closed instead of removing it, so older records still find it.'
                     : 'Only bank and credit card accounts have cards: remove these to save.'}
               </p>
               {form.cards.map((c, i) => (
-                <div key={i} className="flex gap-2">
-                  <Input
-                    aria-label={`Card ${i + 1}: last 4 digits`}
-                    inputMode="numeric"
-                    placeholder="1234"
-                    className="w-24 shrink-0"
-                    value={c.last4}
-                    maxLength={4}
-                    aria-invalid={Boolean(errors.cards)}
-                    onChange={(e) => setCard(i, { last4: e.target.value.replace(/\D/g, '') })}
-                  />
-                  <Input
-                    aria-label={`Card ${i + 1}: name`}
-                    placeholder="Name (optional)"
-                    value={c.name}
-                    maxLength={40}
-                    onChange={(e) => setCard(i, { name: e.target.value })}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="shrink-0"
-                    aria-label={`Remove card ${i + 1}`}
-                    onClick={() =>
-                      set(
-                        'cards',
-                        form.cards.filter((_, j) => j !== i),
-                      )
-                    }
-                  >
-                    <XIcon />
-                  </Button>
+                <div key={i}>
+                  <div className="flex gap-2">
+                    <Input
+                      aria-label={`Card ${i + 1}: last 4 digits`}
+                      inputMode="numeric"
+                      placeholder="1234"
+                      className="w-24 shrink-0"
+                      value={c.last4}
+                      maxLength={4}
+                      aria-invalid={Boolean(errors.cards)}
+                      onChange={(e) => setCard(i, { last4: e.target.value.replace(/\D/g, '') })}
+                    />
+                    <Input
+                      aria-label={`Card ${i + 1}: name`}
+                      placeholder="Name (optional)"
+                      value={c.name}
+                      maxLength={40}
+                      onChange={(e) => setCard(i, { name: e.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0"
+                      aria-label={`Remove card ${i + 1}`}
+                      onClick={() =>
+                        set(
+                          'cards',
+                          form.cards.filter((_, j) => j !== i),
+                        )
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                  <label className="flex min-h-11 items-center gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-5"
+                      aria-label={`Card ${i + 1}: closed`}
+                      checked={c.closed}
+                      onChange={(e) => setCard(i, { closed: e.target.checked })}
+                    />
+                    Closed (blocked or replaced)
+                  </label>
                 </div>
               ))}
               <FieldError>{errors.cards}</FieldError>
@@ -493,7 +511,9 @@ function AccountDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => set('cards', [...form.cards, { last4: '', name: '' }])}
+                  onClick={() =>
+                    set('cards', [...form.cards, { last4: '', name: '', closed: false }])
+                  }
                 >
                   <PlusIcon /> Add card
                 </Button>

@@ -96,6 +96,11 @@ describe('schemas', () => {
     expect(bad({ cards: Array.from({ length: 11 }, () => ({ last4: '1111' })) })).toBe(false);
     expect(bad({ holderNames: [' '] })).toBe(false);
     expect(bad({ holderNames: ['a', 'b', 'c', 'd', 'e', 'f'] })).toBe(false);
+    // A closed card (v0.26) keeps its flag; without one the card is open.
+    expect(
+      AccountCreateSchema.parse({ ...base, cards: [{ last4: '3164', closed: true }] }).cards,
+    ).toEqual([{ last4: '3164', name: null, closed: true }]);
+    expect(bad({ cards: [{ last4: '3164', closed: 'yes' }] })).toBe(false);
     // A partial update leaves both lists out unless they're given.
     expect(AccountUpdateSchema.parse({ name: 'X' })).toEqual({ name: 'X' });
     expect(AccountUpdateSchema.parse({ cards: [] })).toEqual({ cards: [] });

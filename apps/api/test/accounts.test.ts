@@ -170,6 +170,36 @@ describe('cards and names on accounts (SPEC v0.24)', () => {
     expect(replaced.body).toMatchObject({ cards: [{ last4: '2136' }], holderNames: [] });
   });
 
+  it('keeps a closed card on the account (SPEC v0.26)', async () => {
+    const a = await createAccount({
+      name: 'Mashreq Closed Card',
+      institution: 'Mashreq Closed',
+      currency: 'AED',
+      cards: [{ last4: '3164', name: 'NEO BIZ' }],
+    });
+    const closed = await api<WithCards & { cards: Array<{ closed?: boolean }> }>(
+      'PATCH',
+      `/accounts/${a.id}`,
+      { cards: [{ last4: '3164', name: 'NEO BIZ', closed: true }] },
+    );
+    expect(closed.status).toBe(200);
+    expect(closed.body.cards).toEqual([{ last4: '3164', name: 'NEO BIZ', closed: true }]);
+    // Its digits still belong to this account.
+    const clash = await api<Err>('POST', '/accounts', {
+      name: 'Other Mashreq',
+      type: 'bank',
+      institution: 'mashreq closed',
+      currency: 'AED',
+      openingDate: '2026-12-01',
+      cards: [{ last4: '3164' }],
+    });
+    expect(clash.status).toBe(400);
+    expect(clash.body.error).toMatchObject({
+      field: 'cards',
+      message: '·· 3164 is already on Mashreq Closed Card',
+    });
+  });
+
   it('existing accounts read empty lists', async () => {
     const a = await createAccount({ name: 'Plain' });
     expect(a).toMatchObject({ cards: [], holderNames: [] });

@@ -58,4 +58,16 @@ describe('cardCount', () => {
       }),
     ).toBe('2 cards');
   });
+
+  it('leaves closed cards out (SPEC v0.26)', () => {
+    expect(
+      cardCount({
+        cards: [
+          { last4: '3164', name: null, closed: true },
+          { last4: '2136', name: null, closed: false },
+        ],
+      }),
+    ).toBe('1 card');
+    expect(cardCount({ cards: [{ last4: '3164', name: null, closed: true }] })).toBeNull();
+  });
 });

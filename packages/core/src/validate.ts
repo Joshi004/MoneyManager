@@ -352,7 +352,8 @@ function digitsOf(account: Pick<Account, 'last4' | 'cards'>): string[] {
  * - cards only on bank and credit card accounts;
  * - no digits twice on one account (its last 4 and its cards);
  * - within one institution, no two active accounts share digits. Accounts without an
- *   institution, and closed ones, aren't compared.
+ *   institution, and closed ones, aren't compared. Closed cards (v0.26) count like open ones:
+ *   they still match older messages.
  * `others` are the other accounts (the account itself is skipped by id).
  */
 export function validateAccountDigits(

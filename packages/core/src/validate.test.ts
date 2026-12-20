@@ -448,6 +448,21 @@ describe('validateAccountDigits (SPEC v0.24)', () => {
       'last4',
       '·· 0301 is already on Mashreq Business',
     );
+    // A closed card (v0.26) still matches older messages, so its digits still count.
+    fails(
+      () =>
+        validateAccountDigits(acc(), [
+          { ...other, cards: [{ last4: '3164', name: null, closed: true }] },
+        ]),
+      'cards',
+      '·· 3164 is already on Mashreq Business',
+    );
+    fails(
+      () =>
+        validateAccountDigits(acc({ cards: [{ last4: '0301', name: null, closed: true }] }), []),
+      'cards',
+      '·· 0301 is listed twice',
+    );
   });
 
   it('skips itself, closed accounts, other institutions and accounts without one', () => {

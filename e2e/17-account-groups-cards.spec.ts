@@ -1,7 +1,7 @@
 /**
- * Phase 9a (SPEC §6.1, v0.24): a bank account lists its debit cards and the names on it; no two
- * active accounts of one institution share digits; accounts are grouped by type on Accounts,
- * Home and the account pickers.
+ * Phase 9a (SPEC §6.1, v0.24, v0.26): a bank account lists its debit cards (a blocked one is
+ * closed, not removed) and the names on it; no two active accounts of one institution share
+ * digits; accounts are grouped by type on Accounts, Home and the account pickers.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { accountRow, expectToast } from './helpers';
@@ -115,4 +115,20 @@ test('removing a card keeps the rest, and the names stay', async ({ page }) => {
   dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Card 1: last 4 digits')).toHaveValue('2136');
   await expect(dialog.getByLabel('Name 1', { exact: true })).toHaveValue('E2E Owner');
+});
+
+test('a closed card stays on the account but is not counted (SPEC v0.26)', async ({ page }) => {
+  await page.goto('/accounts');
+  await accountRow(page, BANK).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Card 1: closed').check();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expectToast(page, 'Account saved');
+  await expect(accountRow(page, BANK)).toContainText('·· 0301');
+  await expect(accountRow(page, BANK)).not.toContainText('card');
+
+  await accountRow(page, BANK).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Card 1: last 4 digits')).toHaveValue('2136');
+  await expect(dialog.getByLabel('Card 1: closed')).toBeChecked();
 });
