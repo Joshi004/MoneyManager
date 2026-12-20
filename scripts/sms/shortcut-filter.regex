@@ -1,0 +1,1 @@
+(?is)^(?!.*(?:(?<!without )\botp\b|one.?time.?(?:pass|code)|verification code|your code is|is your (?:[\w-]+ ){0,2}code\b|password is|is (?:your|the) password|\b(?:will|shall|would|to)\s+be\s+(?:auto[- ]?)?(?:debited|deducted|charged)\b|\bwill\s+(?:auto[- ]?)?(?:debit|deduct|charge)\b|mandate(?!d))).+

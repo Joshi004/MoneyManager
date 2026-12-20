@@ -39,7 +39,7 @@ It has two readers:
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing | D | M | ⬜ | |
-| 10 | Automatic capture channels (10a–10d) | D | L | ⬜ | |
+| 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
@@ -153,8 +153,8 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 6 | ✅ Decided the savings rate, the Unaccounted chart and the extra scope (2026-12-18, SPEC v0.8). Review the charts and say which ones are useful. Approve the production migration and deploy. Try Download backup and a CSV export on the iPhone. |
 | 7 | Export the portfolio sheet as .xlsx into `data/import/`. Confirm the mutual-fund code mapping. |
 | 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. ✅ `other` accounts count in net worth at a value you provide (2026-12-19). Approve the deploys. |
-| 9 | Put 3–5 sample SMS per bank and card into `data/samples/sms/`. Give your credit card list. |
-| 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac and grant Full Disk Access. Set up the Gmail filter and Apps Script. |
+| 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Give your credit card list. Set each account's last 4 digits and the names on it. |
+| 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac and grant Full Disk Access. |
 | 11–12 | Put recent statements for each bank and card into `data/samples/statements/`. Type PDF passwords when asked (they're never stored). |
 | 13–14 | Pick which extras you want. |
 
@@ -311,7 +311,7 @@ The app goes online at a private address like `https://money-manager.<your-name>
 ### Scope
 **In:** production D1 database; the Worker serving the web app and the API; Access login plus a JWT check in the Worker; PWA install (icon, full screen); persisted data cache; session-expiry handling; deploy, log and backup commands; weekly Mac backup; setup guides in `docs/setup/`.
 
-**Out:** offline entry (13) · push notifications (10d) · scheduled jobs (3) · custom domain (14).
+**Out:** offline entry (13) · push notifications (10c) · scheduled jobs (3) · custom domain (14).
 
 ### 🤖 Agent checklist
 
@@ -1036,37 +1036,62 @@ Prices are fetched for you, with no sheet to maintain: press **Update prices** o
 **Status:** ⬜ · **Milestone:** D · **Size:** M · **Depends on:** Phase 8 (it only needs Phase 4, so it can move earlier if you want automation sooner)
 
 ### In plain words
-The app learns to read your bank SMS. In this phase you paste messages in, one or many at a time. The app recognises the bank, account, amount, merchant and type, and puts each one as a **pending** transaction in a new **Inbox**, where you confirm, edit, merge or ignore it. OTPs and promotions are ignored automatically, and a message pasted twice is only added once. Phase 10 makes messages arrive by themselves.
+The app learns to read your bank SMS. In this phase you paste messages in, one or many at a time.
+- The app reads the bank, account, amount, merchant, type and the time printed in each message.
+- It groups messages that describe one money movement: a bank's two messages for one event, a transfer between your own accounts, a SIP's debit and its units.
+- It suggests a category, and puts each movement as a **pending** item in a new **Inbox**, where you confirm, edit, merge or ignore it.
+- Messages it can't read are listed under **Other messages**, for you to add or ignore.
+
+Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.23). Phase 10 makes messages arrive by themselves.
 
 ### 🙋 Your actions
 - **Before:**
-  - Put 3–5 sample SMS per bank and card into `data/samples/sms/`, one text file per bank. Include, where you have them: a card spend, a UPI debit, an ATM withdrawal, a salary credit, a card bill payment, a refund and a foreign-currency spend. Masking account numbers is fine; keep everything else exactly as received.
-  - Give your list of credit cards (SPEC Q1), and make sure each account in the app has its last 4 digits set.
+  - ✅ Message history exported from the Mac into `data/sms/` and reviewed; Mashreq samples pasted into `data/samples/sms/` (2026-12-20).
+  - Give your list of credit cards (SPEC Q1). Make sure each account in the app has its last 4 digits and the names on it, as the bank prints them.
 - **After:** run 🧪 with real messages.
 
 ### Scope
-**In:** `packages/parsers`; raw-message storage; classifier; regex templates; account matching; dedup; `POST /api/inbox`; the Inbox UI; paste-in; "Make template".
+**In:**
+- `packages/parsers`: templates, grouping, suggestions.
+- Raw-message storage; account matching; dedup.
+- Data: a transaction's time and latitude/longitude; the names on an account.
+- `POST /api/inbox`; the Inbox UI with Other messages; paste-in; "Make template".
 
-**Out:** automatic channels and AI fallback (10) · statements (11).
+**Out:** automatic channels (10) · statements (11) · showing locations (SPEC Q13).
 
 ### 🤖 Agent checklist
-- [ ] 9.1 Create `packages/parsers` (pure TS that runs in the browser, the Worker and Node).
-- [ ] 9.2 Schema: `raw_messages` (channel, sender, body, received_at, hash, parse status, result, transaction link) and `sms_templates` (institution, pattern, field mapping, priority, active, example messages). Seed templates from the samples.
-- [ ] 9.3 Classifier: transaction vs OTP, promotion, balance alert or other. Balance alerts are stored as balance hints.
-- [ ] 9.4 Template engine: regex templates stored as **data**, not code, with named groups for amount, currency, account last 4, merchant, type (debit/credit), date, reference number and available balance.
-- [ ] 9.5 Account matching by institution plus last 4 digits. Unmatched messages become pending items with the account left blank.
-- [ ] 9.6 Dedup: a raw hash (sender + body + timestamp rounded to the minute), and transaction matching (exact reference number; otherwise account + amount + date within ±2 days). Matches are merged, keeping links to all sources.
-- [ ] 9.7 `POST /api/inbox` (single message or a batch), an inbox list, and the actions confirm, edit & confirm, merge with existing, and ignore. Suggest a category from the merchant, remembering the owner's past choices for that merchant.
-- [ ] 9.8 Inbox UI: a badge with the pending count; a card per item showing the raw SMS beside the parsed fields; quick confirm; a "Paste messages" screen; Settings › Templates (list, enable/disable, test a template against text).
+- [ ] 9.1 Create `packages/parsers` (pure TS that runs in the browser, the Worker and Node), ported from the prototype in `scripts/sms/parser/`: 57 templates, twins, grouping and suggestions, measured by `scripts/sms/parse-report.mjs`.
+- [ ] 9.2 Schema:
+  - `raw_messages`: channel, sender, body, received_at with the phone's UTC offset, latitude, longitude, hash, parse status, result, transaction link.
+  - `sms_templates`: institution, pattern, field mapping, the bank's time zone, twin templates, priority, active, example messages. Seed it from the prototype.
+  - Transactions gain the time (UTC, with the UTC offset where it happened) and latitude/longitude; accounts gain the names on the account.
+- [ ] 9.3 Template engine: regex templates stored as **data**.
+  - Named groups for amount, currency, account or card digits, the other own account's digits, merchant, payee, bank note, date and time, reference number, balance and fund units.
+  - Times read in the bank's time zone; amounts in minor units with the currency's own decimals.
+- [ ] 9.4 Account matching by institution plus last digits; the trailing digits must match, since some banks print only 3. Unmatched messages become pending items with the account left blank.
+- [ ] 9.5 Grouping and dedup (SPEC §6.7):
+  - raw hash; re-sent alerts; twins;
+  - transfers between own accounts (pairs, and the names on accounts); investment and redemption pairs;
+  - FASTag payments as expenses, with tolls suggested as Ignore; refunds linked to their spend;
+  - an item matching an existing transaction is offered for Merge, never merged by itself.
+- [ ] 9.6 Suggestions: the type; a category from the payee's last confirmed category, then keyword rules.
+- [ ] 9.7 `POST /api/inbox` (single message or a batch), an inbox list, and these actions: confirm, edit & confirm, merge with existing, ignore, and add a transaction from an unparsed message.
+- [ ] 9.8 Inbox UI:
+  - a badge with the pending count;
+  - a card per item showing the raw SMS beside the parsed fields, with quick confirm;
+  - Other messages, collapsed, with Ignore all;
+  - a "Paste messages" screen;
+  - Settings › Templates: list, enable/disable, test a template against text.
 - [ ] 9.9 "Make template from this": the owner marks the amount, merchant and account in the message text; the app builds a regex template, tests it on the message, and saves it.
-- [ ] 9.10 Tests: every sample message parses correctly (masked copies committed; the real samples from `data/` used when present), plus the classifier and dedup. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [ ] 9.10 Tests: a masked fixture per template (committed), plus grouping and dedup. `scripts/sms/parse-report.mjs` on the real history (local only) must still parse 100% with no false matches. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
 
 ### 🧪 How you verify
-1. Paste 10 real bank SMS → each becomes a pending item with the right account, amount, type and merchant.
-2. Paste an OTP and a promotional message → both are ignored.
-3. Paste the same SMS again → no duplicate appears.
-4. Confirm one → it appears in Transactions and balances update. Ignore one → it leaves the Inbox.
-5. Paste a message in a format the app doesn't know → it's marked "needs review". Use "Make template", then paste a similar message → it's now parsed.
+1. Paste 10 real bank SMS → each becomes a pending item with the right account, amount, type, merchant and time.
+2. Paste a promotional message → it's under Other messages, not a pending item; Ignore all clears it.
+3. Paste the same SMS again → no duplicate appears. Paste both of HDFC's messages for one NEFT → one item.
+4. Paste the debit and the credit of a transfer between two of your accounts → one transfer.
+5. Confirm one → it appears in Transactions and balances update. Ignore one → it leaves the Inbox.
+6. Paste a message in a format the app doesn't know → it's under Other messages. Use "Make template", then paste a similar message → it's now parsed.
 
 ### Completion record
 - Completed on:
@@ -1081,62 +1106,55 @@ The app learns to read your bank SMS. In this phase you paste messages in, one o
 
 ## Phase 10: Automatic capture channels
 
-**Status:** ⬜ · **Milestone:** D · **Size:** L (four sub-phases, each verified separately) · **Depends on:** Phase 9
+**Status:** ⬜ · **Milestone:** D · **Size:** L (three sub-phases, each verified separately) · **Depends on:** Phase 9
 
 ### In plain words
 Bank messages reach the Inbox by themselves, by several routes that back each other up:
-- **10a, iPhone Shortcut:** seconds after a bank SMS arrives, your iPhone sends it to the app, optionally with your location and a reading by Apple's on-device AI. If no template matches, Cloudflare's free AI reads it.
+- **10a, iPhone Shortcut:** seconds after an SMS arrives, your iPhone sends it to the app with the time and your location, unless it's a one-time code, a future debit or a mandate message (SPEC v0.23).
 - **10b, Mac Messages sweep:** every hour, your Mac checks for bank SMS the Shortcut missed.
-- **10c, Gmail alerts:** every 15 minutes, bank and card emails (e.g. from Mashreq) are forwarded.
-- **10d, notifications (optional):** your iPhone gets a notification when something is waiting in the Inbox.
+- **10c, notifications (optional):** your iPhone gets a notification when something is waiting in the Inbox.
 
 ### 🙋 Your actions
-- **10a:** create a Cloudflare Access **service token** (the agent gives steps; keep the secret only in the Shortcut, the Mac helper and the Apps Script). Build the Shortcut and its "Message" automations by following `docs/setup/iphone-shortcut.md`, and set them to **Run Immediately**.
+- **10a:** create a Cloudflare Access **service token** (the agent gives steps; keep the secret only in the Shortcut and the Mac helper). Build the Shortcut and its "Message" automations by following `docs/setup/iphone-shortcut.md`, and set them to **Run Immediately**.
 - **10b:** turn on Text Message Forwarding (iPhone Settings › Messages › Text Message Forwarding › your Mac). Grant Full Disk Access to the helper when macOS asks. Run the install command. (SPEC Q5)
-- **10c:** create a Gmail filter that labels bank and card alerts `money-alerts`. Paste the agent's script into script.google.com, add the service token to Script Properties, and authorise it. (SPEC Q6)
-- **10d:** allow notifications when the app asks (open it from the home-screen icon).
+- **10c:** allow notifications when the app asks (open it from the home-screen icon).
 
 ### Scope
-**In:** machine access for `/api/inbox`; the iPhone Shortcut guide; the Workers AI fallback; the Mac sweep; the Gmail script; optional web push.
+**In:** machine access for `/api/inbox`; the iPhone Shortcut guide; the Mac sweep; optional web push. (No email channel: SPEC v0.22, Q6. No AI parsing: SPEC v0.23.)
 
 **Out:** statements (11) · auto-confirm rules (14).
 
 ### 🤖 Agent checklist
 
-**10a. iPhone Shortcut and AI fallback**
+**10a. iPhone Shortcut**
 - [ ] 10a.1 Machine access: a separate Access application for `/api/inbox` that accepts the service token. The Worker accepts service-token identities **only** on `POST /api/inbox`. Tests.
-- [ ] 10a.2 `docs/setup/iphone-shortcut.md` with exact, current steps: Message automations per keyword (e.g. "debited", "credited", "spent", "INR", "AED"), Run Immediately, and these actions: Shortcut Input → (optional) Get Current Location → (optional) Use Model to extract JSON → Get Contents of URL (POST JSON with the token headers). Note anything that changed in the current iOS version.
-- [ ] 10a.3 Accept optional `location` and `device_parse` fields on `/api/inbox`; use `device_parse` when no template matches.
-- [ ] 10a.4 Workers AI fallback: for likely-transaction messages that no template matches, ask a small model for schema-validated JSON, and mark the result as AI-parsed with lower confidence. Stay within the free daily allowance, and log usage.
-- [ ] 10a.5 Tests (AI mocked). 🙋 Deploy with approval.
+- [ ] 10a.2 `docs/setup/iphone-shortcut.md` with exact, current steps:
+  - The automation: "When I receive a message containing" a single space, Run Immediately.
+  - The actions: Shortcut Input → Match Text with `scripts/sms/shortcut-filter.regex` → If it has any value → Get Current Location → Current Date as ISO 8601 → Get Contents of URL (POST JSON with text, sender, sent_at, latitude, longitude and the token headers).
+  - Note anything that changed in the current iOS version.
+- [ ] 10a.3 Accept `sent_at` (ISO 8601 with the UTC offset), `latitude` and `longitude` on `/api/inbox`.
+- [ ] 10a.4 Tests. 🙋 Deploy with approval.
 
 **10b. Mac Messages sweep**
-- [ ] 10b.1 `scripts/mac/sms-sweep`: reads new messages from `~/Library/Messages/chat.db` since the last processed row; filters by bank senders and keywords; decodes the text from `attributedBody` when the `text` column is empty (recent macOS); posts batches to `/api/inbox` with the service token.
+- [ ] 10b.1 `scripts/mac/sms-sweep`, built from `scripts/sms/export-messages.mjs`: reads new messages from `~/Library/Messages/chat.db` since the last processed row; applies the Shortcut's filter regex; decodes the text from `attributedBody` when the `text` column is empty (recent macOS); posts batches to `/api/inbox` with the service token.
 - [ ] 10b.2 A launchd job every 60 minutes, with install/uninstall scripts and a log file; the sweep remembers its position.
 - [ ] 10b.3 Docs, including how to grant Full Disk Access.
 
-**10c. Gmail alerts**
-- [ ] 10c.1 `scripts/gmail/Code.gs`: every 15 minutes, find new threads labelled `money-alerts`, post the email text to `/api/inbox` (channel `email`), then relabel them `money-alerts/done`.
-- [ ] 10c.2 Docs: Gmail filter, Script Properties, trigger, authorisation.
-- [ ] 10c.3 Email templates for the banks that send alerts.
-
-**10d. Notifications (optional)**
-- [ ] 10d.1 Web Push: VAPID keys (as secrets), subscription storage, a permission prompt in the installed app, a push when new pending items arrive (bundled, not one per message), and tapping the notification opens the Inbox.
+**10c. Notifications (optional)**
+- [ ] 10c.1 Web Push: VAPID keys (as secrets), subscription storage, a permission prompt in the installed app, a push when new pending items arrive (bundled, not one per message), and tapping the notification opens the Inbox.
 
 - [ ] 10.x For each sub-phase: DESIGN.md, Definition of Done, a completion line below.
 
 ### 🧪 How you verify
-- **10a:** make a small UPI payment → it's in the Inbox within a minute. Paste a message in a format no template knows (e.g. "Rs 10 debited at XYZ") → it's parsed by the AI fallback and marked as such.
+- **10a:** make a small UPI payment → it's in the Inbox within a minute, with its time and location. An OTP, or an AutoPay reminder saying an amount "will be deducted", doesn't arrive.
 - **10b:** turn the Shortcut automation off and make another small payment → it appears within an hour, from the Mac sweep. Turn the automation back on.
-- **10c:** when a card alert email arrives, it's in the Inbox within 15 minutes.
 - **All:** a transaction that arrives by two routes shows up once.
-- **10d:** a notification arrives on the iPhone after a payment; tapping it opens the Inbox.
+- **10c:** a notification arrives on the iPhone after a payment; tapping it opens the Inbox.
 
 ### Completion record
 - 10a completed on: · verified on:
 - 10b completed on: · verified on:
 - 10c completed on: · verified on:
-- 10d completed on: · verified on:
 - New dependencies:
 - Deviations from this plan (and SPEC updates):
 - Known issues / follow-ups:
@@ -1277,7 +1295,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 |---|---|---|
 | Budgets | A monthly budget per category, with progress bars and an alert near the limit | |
 | Auto-confirm rules | Trusted recurring items (e.g. Netflix on the HDFC card) skip the Inbox | Opt-in per rule |
-| Month-end reminder | A notification on the 1st: "Close last month" | Needs 10d |
+| Month-end reminder | A notification on the 1st: "Close last month" | Needs 10c |
 | XIRR | True annual return per holding and overall | |
 | CAS import | Read the monthly CDSL/NSDL/CAMS statement to check holdings | Local Python (`casparser`) if pdf.js isn't enough |
 | Dividends view | Passive income per holding per year; projected dividends | |

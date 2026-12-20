@@ -1,6 +1,6 @@
 # MoneyManager
 
-A personal money manager: accounts, expenses, income, transfers and (in later phases) month-end tally, investments and automatic capture from bank SMS, emails and statements.
+A personal money manager: accounts, expenses, income, transfers and (in later phases) month-end tally, investments and automatic capture from bank SMS and statements.
 
 | Document | What it is |
 |---|---|

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.21 (Phase 7 built; Phase 8 in progress) |
-| **Last updated** | 2026-12-19 |
+| **Status** | Draft v0.23 (Phase 7 built; Phase 8 in progress) |
+| **Last updated** | 2026-12-20 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
 
@@ -22,13 +22,13 @@ A personal money manager that replaces two Google Sheets the owner has maintaine
 2. **Portfolio sheet**: stocks and mutual funds, with prices pulled through the `GOOGLEFINANCE` formula.
 3. **Expense app**: individual expenses with category and note, logged on the phone since October 2023; its monthly total feeds the cash sheet's *Counted Expense*.
 
-The aim is to know **exactly where the money goes every month**. Every expense is recorded (mostly captured automatically from bank SMS, emails and statements), and at month end the app reconciles the recorded transactions against the real account balances, so any gap is visible and attributed to a specific account.
+The aim is to know **exactly where the money goes every month**. Every expense is recorded (mostly captured automatically from bank SMS and statements), and at month end the app reconciles the recorded transactions against the real account balances, so any gap is visible and attributed to a specific account.
 
 ## 2. Goals and non-goals
 
 ### Goals
 - **G1: Record all money movement**: expenses, income, transfers, credit-card activity, investments, money lent.
-- **G2: Capture automatically, confirm by hand.** Bank SMS, email alerts and statements are parsed automatically. Nothing auto-captured becomes permanent until the owner confirms it.
+- **G2: Capture automatically, confirm by hand.** Bank SMS and statements are parsed automatically. Nothing auto-captured becomes permanent until the owner confirms it.
 - **G3: Month-end tally** that reconciles the ledger with actual balances and shows the *unaccounted* amount per account.
 - **G4: Track investments** (Indian stocks and mutual funds) with current prices fetched automatically.
 - **G5: Handle multiple currencies** (INR, AED, others as needed), converted automatically to a base currency.
@@ -63,7 +63,6 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 | **iPhone 15 Pro Max (home-screen PWA)** | Quick-add expense, confirm pending transactions, glance at balances |
 | **iPhone Shortcuts automation** | Background capture of bank SMS (no UI) |
 | **Mac background helper** | Hourly sweep of the Messages database for missed bank SMS; weekly database backup (no UI) |
-| **Google Apps Script** | Forwards bank email alerts from Gmail (no UI) |
 
 ## 5. Feature overview
 
@@ -75,7 +74,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 | F4 | Month-end close and tally | 4 |
 | F5 | History import from existing sheets | 5 (cash sheet, expense app), 7 (portfolio sheet) |
 | F6 | Investments (stocks and mutual funds) | 7–8 |
-| F7 | Auto-capture: SMS and email → pending inbox | 9–10 |
+| F7 | Auto-capture: SMS → pending inbox | 9–10 |
 | F8 | Statement import (per-bank and per-card parsers) | 11–12 |
 | F9 | Reports and trends | 1 (basic), 6, 14 (budgets) |
 | F10 | Backup and export | 2 (backups), 6 (CSV export, Download backup) |
@@ -87,7 +86,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 ### 6.1 F1: Accounts
 
 - **Types:** `bank`, `credit_card`, `wallet` (Paytm, Amazon Pay, …), `cash`, `lent` (money owed to the owner), `other`.
-- **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), opening balance and date, status (`active` / `closed`), closed date, notes.
+- **Fields:** name, type, institution, **currency**, last-4 digits (used to match SMS and statements), the **names on the account** as banks print them (v0.23: a payment to or from one of them is suggested as a transfer between own accounts, §6.7), opening balance and date, status (`active` / `closed`), closed date, notes.
 - **Credit cards are liabilities.** Their balance is negative (amount owed).
 - **Opening balance and date:** an account's balance is its opening balance plus the effect of every confirmed transaction dated **on or after** the opening date. A transaction dated **before** the opening date is rejected with a clear error.
 - **Update value** (v0.21, Phase 8.7): when the app's balance is wrong, the owner sets the right balance on a date (today by default) with a **reason**, which is required. The app records the difference as one adjustment dated that day, with the reason as its note, so the balance is right from then on:
@@ -115,7 +114,7 @@ Every money movement is a transaction of one of these kinds:
 
 > **Implementation note:** card payments, lending and repayments are stored as `transfer`s between own accounts. The UI offers them as shortcuts and labels them by the account types involved. An adjustment is stored as an `expense` (or `income`, if the gap is the other way) in the system category **"Unaccounted"**, flagged as an adjustment, so gaps stay visible in reports.
 
-**Transaction fields:** date and time, type, account (plus counter-account and counter-amount for transfers), amount in the account's currency, original amount and currency (if different), FX rate, base-currency amount, category (expenses and income), merchant or payee, note, labels, location (optional), reference number (UPI, card, cheque), **source** (`manual`, `sms`, `email`, `statement`, `import`), **status** (`pending`, `confirmed`, `ignored`), links to the raw source records.
+**Transaction fields:** date and time, type, account (plus counter-account and counter-amount for transfers), amount in the account's currency, original amount and currency (if different), FX rate, base-currency amount, category (expenses and income), merchant or payee, note, labels, location (optional: latitude and longitude captured with an SMS, v0.23; how it is shown is open, Q13), reference number (UPI, card, cheque), **source** (`manual`, `sms`, `email`, `statement`, `import`), **status** (`pending`, `confirmed`, `ignored`), links to the raw source records.
 
 **Categories:**
 - Two levels (category → optional sub-category), editable.
@@ -327,33 +326,83 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
 - Mutual funds use small per-scheme requests first because the Workers free plan allows only about 10 ms of CPU per request. Stocks and funds are updated in two separate requests, so each has its own limit. The AMFI file is about 1.5 MB; scanning it took about 2 ms of CPU on a Mac.
 - **Manual fallback** (v0.14): whatever no source provides, or a corporate action the app hasn't recorded, the owner looks up and enters by hand: a price, or a holding's new quantity and average price (a correction, above), as in the sheet.
 
-### 6.7 F7: Auto-capture (SMS and email → pending inbox)
+### 6.7 F7: Auto-capture (SMS → pending inbox)
+
+Rewritten in v0.23 from the owner's SMS history: 4,611 messages received since May 2025, of which 1,576 were reviewed as transactions (private, in `data/sms/`).
+
+**No model reads the messages** (v0.23): neither a hosted one (Workers AI) nor Apple's on-device model. Regex templates on the owner's own Worker read them, and the owner reviews every result. A local model on the Mac may be considered later.
 
 **Capture channels.** All send the **raw message** to `POST /api/inbox`. Each channel is a backup for the others.
 
 | # | Channel | How | Role |
 |---|---|---|---|
-| 1 | **iPhone Shortcut automation** | Personal Automation, "When I get a message containing *debited / credited / spent / txn*", set to *Run Immediately*. Sends raw text, sender, timestamp, location and, optionally, the fields extracted by Apple's on-device model ("Use Model" action). | Live capture |
-| 2 | **Mac Messages sweep** | SMS are forwarded to the Mac. A local script run by `launchd` reads new bank messages from `~/Library/Messages/chat.db` every hour or so. Needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
-| 3 | **Gmail → Google Apps Script** | A free timed script scans a Gmail label of bank and card alerts and POSTs new ones. | Card and foreign-bank alerts (e.g. Mashreq) |
-| 4 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
-| 5 | **Statements (F8)** | Month-end import. | Final safety net |
+| 1 | **iPhone Shortcut automation** | Automation "When I receive a message containing" a **single space**, set to run immediately: iOS has no "any message" trigger and allows only one text condition, and the space only misses one-word messages. The **phone filter** (below) holds back one-time codes, future debits and mandate messages. Everything else is sent with its sender, the time the Shortcut ran (ISO 8601 with the phone's UTC offset), and the phone's latitude and longitude. | Live capture |
+| 2 | **Mac Messages sweep** | SMS are forwarded to the Mac. A local script run by `launchd` reads new messages from `~/Library/Messages/chat.db` every hour or so and applies the same filter. Needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
+| 3 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
+| 4 | **Statements (F8)** | Month-end import. | Final safety net |
 
-**Parsing chain (server side; each step runs only if the previous one fails):**
-1. **Per-bank regex templates**: deterministic and the most accurate, because bank SMS formats are rigid.
-2. **Fields from the on-device model**, if the Shortcut sent them.
-3. **Cloudflare Workers AI** (free daily allowance): a small LLM turns the raw text into structured JSON.
-4. **Needs review**: shown in the inbox with the raw text. A *"Make template from this"* action adds a regex template, so each new format only has to be fixed once.
+**No email channel** (v0.22): the owner's banks and cards don't send an email alert for every debit, so email can't back up SMS. An account without SMS alerts is covered by its statement (F8).
 
-Non-transaction messages (OTPs, promotions, balance alerts) are classified and marked `ignored`. Balance-alert messages may still be kept as balance hints.
+**Phone filter** (v0.23): one regex, run by the Shortcut's Match Text on the message text (`scripts/sms/shortcut-filter.regex`, checked against the history by `scripts/sms/check-filter.mjs`). It drops only:
+- **one-time codes**: OTP (except HDFC's "without OTP/PIN" spend alerts), one-time password or code, verification code, "your code is", "password is";
+- **future debits**: "will / shall / would / to be (auto-)debited, deducted or charged", "will auto-debit" (reminders, pre-debit notices, collect requests);
+- **mandate messages**: set-up, success twins of spend alerts, cancellations, declines. "Mandated by RBI" in real spend alerts is kept.
+
+It checks no sender, bank name, amount or currency, so new cards, formats and currencies (e.g. JPY) still arrive. On the history: 3,659 sent, 952 dropped, and none of the 1,576 transactions dropped. Personal chats that pass reach the server too, where they land among the unparsed messages.
+
+**Parsing (server side, deterministic):**
+1. **Per-bank regex templates**, stored as data. Each covers one message format, with:
+   - named fields: amount, currency, account or card digits, the other own account's digits, merchant, payee, the bank's note, date and time, reference, balance, fund, units and NAV;
+   - the time zone the bank prints in.
+
+   Amounts become minor units with the currency's own decimals (JPY 0, INR and AED 2).
+2. **No template matches**: the message goes to **Other messages** with its raw text. The owner adds a transaction from it, ignores it, or uses *"Make template from this"*, so each new format is fixed once.
+
+A prototype (`scripts/sms/parser/`, measured by `scripts/sms/parse-report.mjs`) parses all 1,576 transactions with 57 templates and matches none of the other 3,035 messages.
+
+**Time and place** (v0.23):
+- **Time:**
+  - The time printed in the SMS, read in the bank's time zone (Indian banks IST, Mashreq Gulf time). Without one, the time the Shortcut ran (or the Mac's received time).
+  - It is stored on the transaction. The transaction's `date` is the local date of that moment at the phone's UTC offset, so a spend abroad lands on the local date.
+- **Place:**
+  - The merchant as printed, without payment-processor prefixes (`null*`, `RAZ*`, `Alipay*`).
+  - The phone's latitude and longitude, stored on the message and on the transaction made from it.
+  - 98% of card SMS arrive within 10 minutes of the spend, so for a spend in a shop the phone's position is where it happened. For an online spend it is only where the owner was.
+  - How a location is shown is open (Q13).
+
+**Grouping** (one inbox item per money movement):
+- **Twins:** two messages a bank sends for one event merge (e.g. HDFC "NEFT … has been credited to" and "UPDATE: … debited"). The template set lists the pairs.
+- **Re-sent alerts:** the same account, amount and printed time to the second is one event. HDFC re-sends old spend alerts weeks later.
+- **Transfers between own accounts:**
+  - A debit from one own account and a credit of the same amount to another within 3 days become one `transfer`. A card bill payment and its bank debit become one too.
+  - A credit may not come more than 10 minutes before its debit when both carry a time.
+  - A message naming the destination account (IMPS "To A/c xx1146") must match that account.
+  - A payee or bank note naming an account holder (the names on the owner's accounts, §6.1) also suggests a transfer, even when the other side sends no SMS.
+- **Investments:**
+  - A bank debit and a fund's purchase message within 3 days become one `investment`. A redemption is paired the same way.
+  - The fund's amount is net of 0.005% stamp duty, so up to 0.01% may differ.
+- **FASTag** (v0.23) is not an account:
+  - Money paid to it (a top-up, the annual pass) is an `expense` in Transport › Parking & tolls, merged with the card or UPI payment that paid it.
+  - Tolls deducted from its balance are suggested as Ignore, since the top-up already counted them.
+- **Refunds** link to the spend they undo (same card, amount and merchant).
+
+**Suggestions:**
+- **Type** comes from the template and the grouping: debit → expense, credit → income, refund, transfer, investment.
+- **Category:**
+  - first, the category the owner confirmed the last time the same payee appeared;
+  - then keyword rules (e.g. Swiggy → Food delivery, Uber → Cab & auto);
+  - otherwise none.
+
+  On the history, rules alone suggest a category for 40% of items, and 60% with the first step. 14% of messages name no payee at all.
 
 **Deduplication**
-- **Raw level:** messages are hashed (sender + body + timestamp), so the same SMS arriving through the Shortcut, the Mac sweep and email is stored once.
-- **Transaction level:** an exact match on **reference number** (UPI, card) where present; otherwise account + amount + date within ±2 days. Matches are *merged* into one transaction that keeps links to all its sources.
+- **Raw level:** messages are hashed (sender + body + timestamp), so the same SMS arriving through the Shortcut, the Mac sweep and a paste is stored once.
+- **Transaction level:** an item that matches an existing transaction is shown with **Merge** suggested. A match is the same **reference number** where present, otherwise the same account and amount with a date within ±2 days. It merges only when the owner confirms, and keeps links to all its sources.
 
 **Inbox (the confirmation step)**
-- Every auto-captured transaction lands as `pending`, with a badge in the app.
+- Nothing auto-captured reaches the ledger without the owner (v0.23). Every parsed item lands as `pending`, with a badge in the app.
 - Actions: **Confirm**, **Edit & confirm**, **Merge with an existing transaction**, **Ignore**, **Make template**.
+- **Other messages:** everything no template parsed, collapsed below the items, with **Add as transaction**, **Ignore** and **Ignore all**.
 - Optional web-push notification to the iPhone PWA: "New transaction to confirm".
 - *Later:* opt-in **auto-confirm rules** (e.g. the monthly Netflix charge on the HDFC card).
 
@@ -438,10 +487,10 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 ### 7.1 Overview
 
 ```
- iPhone Shortcut ─┐   Mac helper (launchd) ──────┐   Gmail Apps Script ─┐
-                  │   · hourly SMS sweep         │                      │
-                  │   · weekly DB backup ──► iCloud Drive               │
-                  ▼                              ▼                      ▼
+ iPhone Shortcut ─┐   Mac helper (launchd) ──────┐
+                  │   · hourly SMS sweep         │
+                  │   · weekly DB backup ──► iCloud Drive
+                  ▼                              ▼
  Mac / iPhone PWA ──HTTPS──►  Cloudflare Access (Google login / service token)
  (React, cached data)                        │
                                              ▼
@@ -452,8 +501,6 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
                                              │  Drizzle ORM
                                              ▼
                                      D1 (SQLite)        R2 (optional statement archive)
-                                             │
-                                    Workers AI (SMS parsing fallback)
 ```
 
 ### 7.2 Technology stack
@@ -471,7 +518,6 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 | Scheduled jobs | Workers **Cron Triggers** | FX (prices are fetched on demand, v0.16) |
 | Backups | `wrangler d1 export`, run weekly on the Mac by `launchd`; D1 Time Travel | See §6.10 |
 | File storage | **R2** (optional) | Only if statements are archived (§14 Q7) |
-| AI fallback | **Workers AI** | Free daily allowance; only used when regex templates fail |
 | Scripts | Node + `tsx`; Python only if needed for messy PDFs | Run locally on the Mac |
 | Tests | **Vitest** (with the Workers test pool for API tests) | Parser tests against local sample files |
 | Package manager | **pnpm** workspaces | |
@@ -486,7 +532,6 @@ packages/core           shared types, Zod schemas, money & FX math, tally logic
 packages/parsers        SMS templates + statement parsers (pure TS: browser, Worker, Node) — from Phase 9
 scripts/                history import (with month-end rates), statement tools
 scripts/mac/            launchd helpers: weekly backup, SMS sweep
-scripts/gmail/          Google Apps Script for email alerts
 scripts/py/             optional local Python helpers
 docs/setup/             step-by-step setup guides for the owner
 data/                   owner's sheets, statements, sample SMS — NEVER committed
@@ -508,7 +553,7 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 
 - **Cloudflare Access** protects the whole app with a **Google login**, restricted to the owner's Google account. The Google OAuth client lives in the owner's existing free Google Cloud project (no billing required).
 - The Worker also checks the `Cf-Access-Jwt-Assertion` header on every request, as defence in depth.
-- **Machine clients** (iPhone Shortcut, Mac sweep script, Apps Script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated.
+- **Machine clients** (iPhone Shortcut, Mac sweep script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated.
 - Fallbacks, if Access can't be used: app-level Google sign-in handled by the Worker (no Zero Trust, so no payment-method prompt); if only the installed iPhone app has login trouble, Access's one-time PIN by email or using the app in a Safari tab. In Phase 2 the owner activated the Zero Trust Free plan, so Access is used.
 
 ### 7.6 Scheduled jobs (Cron Triggers)
@@ -535,11 +580,9 @@ The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run 
 |---|---|---|
 | Workers | 100,000 requests / day (reset 00:00 UTC); 10 ms CPU per request or cron run (time spent waiting on the network doesn't count); 50 subrequests per request; 5 Cron Triggers per account (re-checked 2026-12-18). Static-asset requests are free and unlimited (only `/api` requests count) | ~100 requests / day; light work only; 1 Cron Trigger (FX rates; prices are fetched on demand, v0.16) |
 | D1 | 500 MB per database (5 GB total, 10 databases); 5M rows read and 100k rows written / day; Time Travel 7 days | A few MB |
-| Workers AI | 10,000 "neurons" / day | A few parses / day |
 | Cloudflare Access | Free up to 50 users. Cloudflare's setup docs say activating the Zero Trust Free plan asks for payment details, which aren't charged | 1 user + service tokens |
 | R2 (optional) | 10 GB-month storage, 1M write and 10M read operations / month, free egress (activation may ask for a payment method) | Only if statements are archived |
 | Google OAuth client | Free | Login only |
-| Google Apps Script | Free (personal account quotas) | A few runs / hour |
 
 Free-tier terms change. Re-check them in Phase 2 and whenever a provider announces changes.
 
@@ -551,11 +594,11 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 
 | Entity | Purpose | Key fields |
 |---|---|---|
-| `account` | Bank, card, wallet, cash, lent | type, currency, last4, status, opened/closed dates |
+| `account` | Bank, card, wallet, cash, lent | type, currency, last4, names on the account (v0.23), status, opened/closed dates |
 | `category` | Two-level expense and income categories | parent, name, kind, archived, system flag |
-| `transaction` | Every money movement | type, date, account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, source, status, is_adjustment |
-| `raw_message` | Every captured SMS / email, as received | channel, sender, body, received_at, hash, parse_result, transaction_id |
-| `sms_template` | Per-bank regex parsing rules | institution, pattern, field mapping, active |
+| `transaction` | Every money movement | type, date, time (v0.23), account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, latitude/longitude (v0.23), source, status, is_adjustment |
+| `raw_message` | Every captured SMS, as received | channel, sender, body, received_at (with the phone's UTC offset), latitude/longitude, hash, parse_result, transaction_id |
+| `sms_template` | Per-bank regex parsing rules | institution, pattern, field mapping, the bank's time zone, twin templates, active |
 | `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
 | `label` | Free-text label for trips and events (v0.7) | name; linked to transactions many-to-many |
 | `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), combined with the next month (imported months), totals, legacy metrics (including the sheet's Invested, Extracted and Counted Expense for imported months), notes |
@@ -578,6 +621,7 @@ All money is stored as **integers in minor units, with a currency code**. All us
 
 - All data lives in the owner's Cloudflare account, on the owner's devices and in the owner's backup folder; nothing goes to third parties except price and FX lookups (which carry no personal data).
 - Access is gated by Cloudflare Access (Google login) plus JWT verification in the Worker.
+- No model, hosted or on-device, reads the owner's messages (v0.23): regex templates on the owner's Worker parse them.
 - Statement passwords are never stored or sent to the server.
 - Statements are parsed in the browser by default; storing the original file is opt-in.
 - The `data/` and `backups/` folders, `.dev.vars`, `.env` files and secrets are excluded from git.
@@ -609,7 +653,7 @@ Placed in `data/` (never committed):
 | 2 | Confirmation of the **base currency** (INR assumed) | Phase 3 |
 | 3 | **Cash sheet exported as .xlsx**, all tabs, and the **expense app's export** (.xlsx) | Phase 5 (received 2026-12-18, in `data/import/`; re-exported before each re-run and at go-live) |
 | 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 (received 2026-12-18, in `data/import/`) |
-| 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 |
+| 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 (received 2026-12-20: the whole message history, exported from the Mac into `data/sms/`, plus pasted Mashreq samples in `data/samples/sms/`) |
 | 6 | The list of **credit cards** in use | Phase 9 |
 | 7 | **Recent statements per bank and per credit card** (PDF and/or CSV/XLS) | Phases 11–12 |
 
@@ -621,8 +665,9 @@ Placed in `data/` (never committed):
 | Workers free plan CPU limit (~10 ms per run) | Heavy work (PDF parsing, imports, backups) runs in the browser or on the Mac; scheduled jobs fetch small payloads; CPU time is measured with `wrangler tail` |
 | Cloudflare asks for a payment method (Zero Trust, R2) | Free plans aren't charged; R2 is optional; the no-card fallback is app-level Google sign-in (Access one-time PIN also needs Zero Trust) |
 | Login doesn't stick inside the installed iPhone app | Tested early in Phase 2; fallbacks: longer Access session, Safari tab, app-level Google sign-in |
-| iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, email channel, statements; the month-end tally catches anything left |
+| iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, statements; the month-end tally catches anything left |
 | Banks change SMS or statement formats | Templates are data, not code; "make template" flow; parser self-check and fixture tests |
+| The phone filter drops a real transaction SMS (it contains an OTP, future-debit or mandate phrase) | The filter drops nothing else and was checked against the whole history (no transaction lost); `scripts/sms/check-filter.mjs` re-checks it after each export; statements and the month-end tally catch the rest |
 | Unofficial price sources break, or refuse Cloudflare's servers (Yahoo, mfapi.in) | Stocks: checked from Cloudflare first in Phase 8; prices entered by hand meanwhile, with a warning when they're old. MFs: AMFI's official file as fallback |
 | D1 is Cloudflare-only (lock-in) | Portable schema via Drizzle; weekly full export; CSV export |
 | Data loss | D1 Time Travel (~7 days) + weekly backup from the Mac to iCloud Drive + manual export before risky changes |
@@ -633,7 +678,7 @@ Placed in `data/` (never committed):
 ## 13. Success criteria
 
 - Every month since June 2020 is visible in the app and matches the old sheet (apart from the owner-approved corrections in §6.5).
-- At least 90% of expenses arrive automatically (SMS, email, statements) and only need a tap to confirm.
+- At least 90% of expenses arrive automatically (SMS, statements) and only need a tap to confirm.
 - Month-end close takes **under 15 minutes**, with unaccounted spend close to zero.
 - The portfolio value and P&L update daily with no manual price entry.
 - Running cost stays at **₹0 a month**, apart from an optional domain later.
@@ -647,13 +692,14 @@ Placed in `data/` (never committed):
 | Q3 | OK to keep a small Google Sheet as the stock-price feed? | Phase 8 | Resolved 2026-12-18 (v0.14): no Google Sheet. Yahoo Finance, with prices entered by hand as the fallback; Phase 8 checks it works from Workers |
 | Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Resolved 2026-12-18: see the legacy table (§6.4) and §6.5 |
 | Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
-| Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Open |
+| Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Resolved 2026-12-19 (v0.22): none sends one for every debit, so there is no email channel |
 | Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Default: discard |
 | Q8 | Are split or shared expenses needed (e.g. a bill shared with a friend)? | Phase 14 | Open |
 | Q9 | Is capital-gains or tax tracking wanted? | — | Out of scope for now |
 | Q10 | Initial category list | Phase 1 | Resolved 2026-12-17: two-level starter set (see DESIGN.md) |
 | Q11 | Live start date (recommended: the 1st of a month) | Before daily use (after Phase 14) | Deferred 2026-12-17: the owner starts daily use only after all phases are built |
 | Q12 | After a partial sell of a stock, Zerodha's average (first-in-first-out) and the app's (weighted average cost) differ: match Kite's cost, switch the app to first-in-first-out, or show the difference for information? (v0.19) | At the first partial sell | Open |
+| Q13 | How is a transaction's location shown (map, place name, nearby merchant)? Latitude and longitude are stored from v0.23 | After Phase 9 | Open |
 
 ## 15. Decision log
 
@@ -711,6 +757,13 @@ Placed in `data/` (never committed):
 | 2026-12-18 | **A buy or sell is one transaction whose trade follows it**; the amount is the cash moved, charges are part of it, and a mutual-fund buy may leave its units pending | One entry per buy, matching the bank debit (so the month's tally balances) while the holding keeps cost and charges apart like the sheet; units arrive days later from the fund platform |
 | 2026-12-18 | **Stock prices from Yahoo Finance only, with prices entered by hand as the fallback; no Google price sheet** (Q3, v0.14) | Owner's choice (Phase 8 research): keeping a sheet in step with the portfolio is a maintenance chore. NSE's end-of-day file and broker data tokens cover Indian stocks only, while Yahoo also covers other markets (e.g. US stocks) if they're added. Manual prices already exist (Phase 7.7) |
 | 2026-12-18 | **Scheduled price and rate jobs stay for now; fetching on demand when a page opens is a Phase 14 optimisation** | Owner's idea (v0.14): no dependence on scheduled jobs, and fresher data whenever the app is used. Deferred so that Phase 8 reuses the job pattern built for exchange rates in Phase 3 |
+| 2026-12-20 | **No model reads the owner's messages, hosted (Workers AI) or on-device (Apple's Use Model); regex templates parse them and the owner reviews every result** (v0.23; replaces §6.7's parsing chain steps 2–3) | Owner: a third-party hosted model must not read the messages. Templates parse the whole history (1,576 of 1,576 transactions with 57 templates), so a model isn't needed. A local model on the Mac may be considered later |
+| 2026-12-20 | **The phone filter drops only one-time codes, future debits and mandate messages, and checks no sender, bank name, amount or currency; the Shortcut triggers on any message containing a space** (v0.23) | Owner: the phone side must not be rigid, so a new card, format or currency (e.g. JPY on a trip) is never missed. Checked against the history: no transaction dropped. iOS allows one text condition and has no "any message" trigger, and `.` missed 12 real transactions |
+| 2026-12-20 | **Every message that passes the filter reaches the server and nothing reaches the ledger without the owner; unparsed messages are listed for the owner to add or ignore**; matches with existing transactions are only suggested for Merge (v0.23) | Owner's choice: manual review of everything, with the regex only pre-filling fields; personal chats that pass the filter are accepted |
+| 2026-12-20 | **Transactions from an SMS keep the time printed in the message (read in the bank's time zone) and the phone's latitude and longitude; how a location is shown is decided later (Q13)** (v0.23) | Owner: the time and place help remember an expense. Banks print their home zone's time; arrival times on the history confirm it (median gap 0.1–2 minutes) |
+| 2026-12-20 | **FASTag is not an account: money paid to it is an expense in Parking & tolls, and tolls deducted from its balance are ignored** (v0.23) | Owner's choice: one fewer account to keep in step; ignoring the tolls avoids counting the money twice |
+| 2026-12-20 | **Transfers between own accounts are found by pairing a debit with an equal credit in another own account within 3 days, and by the names recorded on the owner's accounts** (v0.23) | Owner: a debit from one own account plus the matching credit to another is a transfer, not an expense. The names cover a transfer whose other side sends no SMS; the owner records them when setting up the accounts |
+| 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
 | 2026-12-19 | **Corporate actions are fixed by an agent session, not by the owner** (v0.20): the Kite check states each condition it can't resolve under Needs an agent session, Copy for the agent copies them, and the `/kite-fix` skill fixes the numbers in the production database after a backup. Splits and bonuses go to the agent too; Match Kite is for missed or mistyped buys | Owner's choice: Kite holds the true numbers and the owner doesn't want to enter corporate actions. The demerger cost split (option B) needs the company's published ratio, which an agent can look up |
@@ -738,7 +791,6 @@ Placed in `data/` (never committed):
 | **Service token** | A machine credential (two headers) that lets scripts and Shortcuts call the API without a browser login |
 | **Cron Trigger** | A scheduled run of the Worker (e.g. daily price fetch) |
 | **launchd** | macOS's built-in scheduler for background jobs |
-| **Workers AI** | Cloudflare's hosted AI models, with a free daily allowance |
 | **AMFI / NAV** | Association of Mutual Funds in India / Net Asset Value: the official daily price of a mutual fund unit |
 | **CAS** | Consolidated Account Statement (CDSL/NSDL/CAMS/KFintech) listing all holdings |
 | **XIRR** | Annualised return that accounts for the timing of each investment |
@@ -759,6 +811,8 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-20 | v0.23 | SMS capture from the owner's message history (§6.7 rewritten): no model reads messages (Workers AI and Use Model removed, also from §7.1, §7.2, §7.7 and the glossary); the Shortcut's space trigger and phone filter (one-time codes, future debits, mandates); templates as data with the bank's time zone; Other messages for unparsed ones; time and latitude/longitude on SMS transactions; grouping (twins, re-sent alerts, own-account transfers, investments, FASTag as an expense, refunds); category suggestions; Merge only on confirmation. §6.1 names on the account; §6.2 fields; §8, §9, §11 input 5, §12 filter risk; Q13 (how locations are shown). |
+| 2026-12-19 | v0.22 | No email channel (Q6 resolved): the Gmail → Apps Script channel removed from §6.7 (channel table, deduplication); §1, §2 G2, §4, §5 F7, §7.1, §7.3, §7.5, §7.7, §8 `raw_message`, §12 and §13 updated to match. |
 | 2026-12-19 | v0.21 | Phase 8.7: Update value on every account with a required reason (§6.1; "Unaccounted" on Total Cash accounts, "Value change" on `other` accounts, neither income nor spending §6.9); an `other` account's month-end gap recorded as a value change; live Asset Value from month-end prices and the `other` accounts' closing balances, and a month-end price needed to lock (§6.4); net worth between closes (§6.6). |
 | 2026-12-19 | v0.20 | Corporate actions fixed by an agent session (§6.6 Stock check against Kite: Needs an agent session with each condition, Copy for the agent, the `/kite-fix` skill; Match Kite for plain differences). |
 | 2026-12-19 | v0.19 | Kite is the source of truth for stock quantities and costs (§6.6 Stock check against Kite rewritten: Kite quantity = quantity + t1_quantity, cost compared, Match Kite, the demerger and partial-sell exceptions, Kite's last price, no tradebook import). |
