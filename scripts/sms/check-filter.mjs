@@ -3,10 +3,11 @@
 // messages (export-messages.mjs) and pasted samples. Private data stays in data/ (R10).
 //
 // The Shortcut runs the regex with Match Text on the message text; a match means "send this
-// message to the app". The filter only holds back one-time codes (OTPs), future debits ("will
-// be debited/deducted/charged", "will auto-debit") and mandate messages ("mandated by RBI" in
-// real alerts is kept); it never checks senders, amounts or currencies. Everything else goes
-// to the server, which sorts it. The regex runs in ICU on the iPhone and in JavaScript here,
+// message to the app". A message is sent only if it contains a generic money word (debit,
+// credit, paid, sent, received, card, a/c, account…; SPEC v0.25) and none of the drop phrases:
+// one-time codes (OTPs), future debits ("will be debited/deducted/charged", "will auto-debit")
+// and mandate messages ("mandated by RBI" in real alerts is kept). It never checks senders,
+// bank names, amounts or currencies. The server sorts what arrives. The regex runs in ICU on the iPhone and in JavaScript here,
 // so it must stay within the syntax both share (lookarounds, classes, \b; no possessive
 // quantifiers or atomic groups). Leading inline flags such as (?is) become JavaScript flags.
 //

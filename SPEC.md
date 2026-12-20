@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.24 (Phase 7 built; Phase 8 in progress) |
-| **Last updated** | 2026-12-20 |
+| **Status** | Draft v0.25 (Phase 7 built; Phase 8 in progress) |
+| **Last updated** | 2026-12-21 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
 
@@ -339,19 +339,23 @@ Rewritten in v0.23 from the owner's SMS history: 4,611 messages received since M
 
 | # | Channel | How | Role |
 |---|---|---|---|
-| 1 | **iPhone Shortcut automation** | Automation "When I receive a message containing" a **single space**, set to run immediately: iOS has no "any message" trigger and allows only one text condition, and the space only misses one-word messages. The **phone filter** (below) holds back one-time codes, future debits and mandate messages. Everything else is sent with its sender, the time the Shortcut ran (ISO 8601 with the phone's UTC offset), and the phone's latitude and longitude. | Live capture |
+| 1 | **iPhone Shortcut automation** | Automation "When I receive a message containing" a **single space**, set to run immediately: iOS has no "any message" trigger and allows only one text condition, and the space only misses one-word messages. The **phone filter** (below) sends only messages with a money word, and holds back one-time codes, future debits and mandate messages. The rest are sent with its sender, the time the Shortcut ran (ISO 8601 with the phone's UTC offset), and the phone's latitude and longitude. | Live capture |
 | 2 | **Mac Messages sweep** | SMS are forwarded to the Mac. A local script run by `launchd` reads new messages from `~/Library/Messages/chat.db` every hour or so and applies the same filter. Needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
 | 3 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
 | 4 | **Statements (F8)** | Month-end import. | Final safety net |
 
 **No email channel** (v0.22): the owner's banks and cards don't send an email alert for every debit, so email can't back up SMS. An account without SMS alerts is covered by its statement (F8).
 
-**Phone filter** (v0.23): one regex, run by the Shortcut's Match Text on the message text (`scripts/sms/shortcut-filter.regex`, checked against the history by `scripts/sms/check-filter.mjs`). It drops only:
+**Phone filter** (v0.23; money words v0.25): one regex, run by the Shortcut's Match Text on the message text (`scripts/sms/shortcut-filter.regex`, checked against the history by `scripts/sms/check-filter.mjs`). A message is sent only if it contains at least one money word and none of the drop phrases.
+
+**Money words** (v0.25), matched at the start of a word so any ending counts (debit*ed*, pay*ment*, receiv*ed*): debit, credit, paid, pay, spent or spend, sent, send, receive, deposit, withdraw, deduct, purchase, transaction, txn, transfer, refund, reversal, cashback, charge, amount, amt, card, a/c, account or acct, executed, UPI, ATM, EMI, bill. None of them names a bank, sender or currency.
+
+**Drop phrases:**
 - **one-time codes**: OTP (except HDFC's "without OTP/PIN" spend alerts), one-time password or code, verification code, "your code is", "password is";
 - **future debits**: "will / shall / would / to be (auto-)debited, deducted or charged", "will auto-debit" (reminders, pre-debit notices, collect requests);
 - **mandate messages**: set-up, success twins of spend alerts, cancellations, declines. "Mandated by RBI" in real spend alerts is kept.
 
-It checks no sender, bank name, amount or currency, so new cards, formats and currencies (e.g. JPY) still arrive. On the history: 3,659 sent, 952 dropped, and none of the 1,576 transactions dropped. Personal chats that pass reach the server too, where they land among the unparsed messages.
+It checks no sender, bank name, amount or currency, so a new bank, card, format or currency (e.g. JPY) still arrives as long as the message uses a money word. On the history: 2,531 sent, 2,080 dropped (among them all 46 login and password-reset alerts), and none of the 1,576 transactions dropped. "Card", "a/c" and "executed" are needed: some card-spend and standing-instruction alerts use no other money word. Personal chats with a money word (3 in the history) reach the server too, where they land among the unparsed messages.
 
 **Parsing (server side, deterministic):**
 1. **Per-bank regex templates**, stored as data. Each covers one message format, with:
@@ -670,7 +674,7 @@ Placed in `data/` (never committed):
 | Login doesn't stick inside the installed iPhone app | Tested early in Phase 2; fallbacks: longer Access session, Safari tab, app-level Google sign-in |
 | iPhone Shortcut automations don't always fire | Mac `chat.db` sweep, statements; the month-end tally catches anything left |
 | Banks change SMS or statement formats | Templates are data, not code; "make template" flow; parser self-check and fixture tests |
-| The phone filter drops a real transaction SMS (it contains an OTP, future-debit or mandate phrase) | The filter drops nothing else and was checked against the whole history (no transaction lost); `scripts/sms/check-filter.mjs` re-checks it after each export; statements and the month-end tally catch the rest |
+| The phone filter drops a real transaction SMS (it has no money word, or contains an OTP, future-debit or mandate phrase) | The money words are generic and the drop phrases narrow; checked against the whole history (no transaction lost); `scripts/sms/check-filter.mjs` re-checks it after each export, and a format with no money word gets a word added; statements and the month-end tally catch the rest |
 | Unofficial price sources break, or refuse Cloudflare's servers (Yahoo, mfapi.in) | Stocks: checked from Cloudflare first in Phase 8; prices entered by hand meanwhile, with a warning when they're old. MFs: AMFI's official file as fallback |
 | D1 is Cloudflare-only (lock-in) | Portable schema via Drizzle; weekly full export; CSV export |
 | Data loss | D1 Time Travel (~7 days) + weekly backup from the Mac to iCloud Drive + manual export before risky changes |
@@ -768,6 +772,7 @@ Placed in `data/` (never committed):
 | 2026-12-20 | **Transfers between own accounts are found by pairing a debit with an equal credit in another own account within 3 days, and by the names recorded on the owner's accounts** (v0.23) | Owner: a debit from one own account plus the matching credit to another is a transfer, not an expense. The names cover a transfer whose other side sends no SMS; the owner records them when setting up the accounts |
 | 2026-12-20 | **Debit cards are not accounts: a bank account lists its debit cards' last 4 digits, and a credit card account its add-on or replaced cards; within one institution no two active accounts share digits** (v0.24) | A debit card has no balance of its own; it only identifies the bank account that paid. Mashreq's debit-card SMS carry only the card's digits, so without the link the parser can't tell which of two Mashreq accounts paid. Old digits are kept so older messages still match |
 | 2026-12-20 | **Accounts are grouped by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets) on the Accounts screen, Home and every account picker** (v0.24) | Owner: find accounts easily once each card is its own account. Grouping by type needs no new field |
+| 2026-12-21 | **The phone filter also requires a money word (debit, credit, paid, sent, received, card, account and others, §6.7); it still checks no sender, bank name, amount or currency** (v0.25; narrows the v0.23 filter row) | Owner: a bank login alert reached the server. The words stay generic so a new bank or wording still passes. Checked against the history: 2,531 sent instead of 3,659, no transaction lost, and every login or password-reset alert dropped |
 | 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
@@ -816,6 +821,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-21 | v0.25 | §6.7 phone filter: a message is sent only if it also contains a money word (generic: no bank, sender or currency); §6.7 channel 1, §12 filter risk. |
 | 2026-12-20 | v0.24 | §6.1: cards on an account (a bank account's debit cards, a credit card's add-on or replaced cards), no shared digits within an institution, accounts grouped by type. §6.7 digits matched against cards; §8 `account`. The names on the account are built with the cards in Phase 9a. |
 | 2026-12-20 | v0.23 | SMS capture from the owner's message history (§6.7 rewritten): no model reads messages (Workers AI and Use Model removed, also from §7.1, §7.2, §7.7 and the glossary); the Shortcut's space trigger and phone filter (one-time codes, future debits, mandates); templates as data with the bank's time zone; Other messages for unparsed ones; time and latitude/longitude on SMS transactions; grouping (twins, re-sent alerts, own-account transfers, investments, FASTag as an expense, refunds); category suggestions; Merge only on confirmation. §6.1 names on the account; §6.2 fields; §8, §9, §11 input 5, §12 filter risk; Q13 (how locations are shown). |
 | 2026-12-19 | v0.22 | No email channel (Q6 resolved): the Gmail → Apps Script channel removed from §6.7 (channel table, deduplication); §1, §2 G2, §4, §5 F7, §7.1, §7.3, §7.5, §7.7, §8 `raw_message`, §12 and §13 updated to match. |

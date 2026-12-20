@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
-| **Last updated** | 2026-12-20 |
+| **Last updated** | 2026-12-21 |
 | **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production |
 
 ## How to read this document
@@ -1164,7 +1164,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 
 ### In plain words
 Bank messages reach the Inbox by themselves, by several routes that back each other up:
-- **10a, iPhone Shortcut:** seconds after an SMS arrives, your iPhone sends it to the app with the time and your location, unless it's a one-time code, a future debit or a mandate message (SPEC v0.23).
+- **10a, iPhone Shortcut:** seconds after an SMS arrives, your iPhone sends it to the app with the time and your location, if it has a money word (paid, debit, credit, sent, card…) and isn't a one-time code, a future debit or a mandate message (SPEC v0.25).
 - **10b, Mac Messages sweep:** every hour, your Mac checks for bank SMS the Shortcut missed.
 - **10c, notifications (optional):** your iPhone gets a notification when something is waiting in the Inbox.
 
@@ -1200,7 +1200,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 - [ ] 10.x For each sub-phase: DESIGN.md, Definition of Done, a completion line below.
 
 ### 🧪 How you verify
-- **10a:** make a small UPI payment → it's in the Inbox within a minute, with its time and location. An OTP, or an AutoPay reminder saying an amount "will be deducted", doesn't arrive.
+- **10a:** make a small UPI payment → it's in the Inbox within a minute, with its time and location. An OTP, an AutoPay reminder saying an amount "will be deducted", or a login alert doesn't arrive.
 - **10b:** turn the Shortcut automation off and make another small payment → it appears within an hour, from the Mac sweep. Turn the automation back on.
 - **All:** a transaction that arrives by two routes shows up once.
 - **10c:** a notification arrives on the iPhone after a payment; tapping it opens the Inbox.
