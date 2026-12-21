@@ -36,6 +36,26 @@ describe('POST /api/inbox', () => {
     expect((await paste([body], { receivedAt: later })).body).toEqual({ added: 1, duplicates: 0 });
   });
 
+  it('a Mac sweep re-scan adds nothing: each message keeps its received time (v0.29)', async () => {
+    const shortcut = 'Rs.12 spent on HDFC Bank Card x1111 at SHOP SIX on 2026-12-10:10:00:00';
+    const missed = 'Rs.13 spent on HDFC Bank Card x1111 at SHOP SEVEN on 2026-12-11:09:00:00';
+    // The Shortcut sent the first one seconds after it arrived; a confirmed or ignored copy counts too.
+    await paste([shortcut], { channel: 'shortcut', receivedAt: '2026-12-10T08:30:09+05:30' });
+    const ignored = await api('POST', '/inbox/ignore', { messageIds: await pendingIds(shortcut) });
+    expect(ignored.status).toBe(200);
+    const scan = {
+      messages: [
+        { channel: 'mac', body: shortcut, receivedAt: '2026-12-10T07:00:03+04:00' },
+        { channel: 'mac', body: missed, receivedAt: '2026-12-11T07:30:00+04:00' },
+      ],
+    };
+    expect((await api('POST', '/inbox', scan)).body).toEqual({ added: 1, duplicates: 1 });
+    // Days later the owner scans the same days again: everything is already there.
+    expect((await api('POST', '/inbox', scan)).body).toEqual({ added: 0, duplicates: 2 });
+    const stored = (await inbox()).messages.filter((m) => m.body === missed);
+    expect(stored).toMatchObject([{ channel: 'mac', utcOffset: 240, status: 'pending' }]);
+  });
+
   it('keeps the channel, sender, time, offset and place', async () => {
     const body = 'Rs.11 spent on HDFC Bank Card x1111 at SHOP TWO on 2026-12-10:10:00:00';
     const res = await paste([body], {

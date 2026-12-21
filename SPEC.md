@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.28 (Phase 7 built; Phase 8 in progress) |
+| **Status** | Draft v0.29 (Phase 7 built; Phase 8 in progress) |
 | **Last updated** | 2026-12-21 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -62,7 +62,7 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 | **Mac (browser / installed PWA)** | Main screen for month-end close, statement import, reports, portfolio |
 | **iPhone 15 Pro Max (home-screen PWA)** | Quick-add expense, confirm pending transactions, glance at balances |
 | **iPhone Shortcuts automation** | Background capture of bank SMS (no UI) |
-| **Mac background helper** | Hourly sweep of the Messages database for missed bank SMS; weekly database backup (no UI) |
+| **Mac helpers** | SMS sweep of the Messages database for missed bank SMS, run by hand in the terminal (`pnpm sms:sweep`, v0.29); weekly database backup by `launchd` (no UI) |
 
 ## 5. Feature overview
 
@@ -341,7 +341,7 @@ Rewritten in v0.23 from the owner's SMS history: 4,611 messages received since M
 | # | Channel | How | Role |
 |---|---|---|---|
 | 1 | **iPhone Shortcut automation** | Automation "When I receive a message containing" a **single space**, set to run immediately: iOS has no "any message" trigger and allows only one text condition, and the space only misses one-word messages. The **phone filter** (below) sends only messages with a money word, and holds back one-time codes, future debits and mandate messages. The rest are sent with its sender, the time the Shortcut ran (ISO 8601 with the phone's UTC offset), and the phone's latitude and longitude. | Live capture |
-| 2 | **Mac Messages sweep** | SMS are forwarded to the Mac. A local script run by `launchd` reads new messages from `~/Library/Messages/chat.db` every hour or so and applies the same filter. Needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
+| 2 | **Mac Messages sweep** | SMS reach the Mac (Text Message Forwarding or Messages in iCloud). The owner runs a terminal console (`pnpm sms:sweep`) when they choose, e.g. daily, weekly or monthly (v0.29). It asks how many days back to scan, reads the received SMS of those days from `~/Library/Messages/chat.db` (not group chats), applies the same filter, shows the counts with an optional list, and sends them after the owner confirms. The server drops the ones already stored (raw deduplication, below). Nothing runs on a schedule and no position is saved. The terminal app needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
 | 3 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
 | 4 | **Statements (F8)** | Month-end import. | Final safety net |
 
@@ -420,6 +420,8 @@ The 57 built-in templates (`packages/parsers`, measured by `pnpm sms:report` on 
 
 **Deduplication**
 - **Raw level** (v0.27): the same text (whitespace collapsed) received within **24 hours** is stored once, so an SMS arriving through the Shortcut, the Mac sweep and a paste is kept once. Text alone isn't enough: identical texts recur for different events (a monthly cashback, a monthly remittance of the same amount), 6 days or more apart in the history.
+  - **Re-scans** (v0.29): the Mac sweep sends each SMS with the time it was received, from the Messages database, so scanning days already scanned (or already sent by the Shortcut) adds nothing.
+  - A **pasted** copy carries the time it was pasted, not when the SMS arrived. A scan over the days of a message pasted later stores it again; the Inbox then suggests Merge if the pasted one was confirmed.
 - **Transaction level:** an item that matches an existing transaction is shown with **Merge** suggested. A match is the same **reference number** where present, otherwise the same account and amount with a date within ±2 days. It merges only when the owner confirms, and keeps links to all its sources.
 
 **Inbox (the confirmation step)**
@@ -513,8 +515,8 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 ### 7.1 Overview
 
 ```
- iPhone Shortcut ─┐   Mac helper (launchd) ──────┐
-                  │   · hourly SMS sweep         │
+ iPhone Shortcut ─┐   Mac helpers ───────────────┐
+                  │   · SMS sweep (run by hand)  │
                   │   · weekly DB backup ──► iCloud Drive
                   ▼                              ▼
  Mac / iPhone PWA ──HTTPS──►  Cloudflare Access (Google login / service token)
@@ -557,7 +559,7 @@ apps/api                Hono Worker (API + serves the built PWA + cron handlers)
 packages/core           shared types, Zod schemas, money & FX math, tally logic
 packages/parsers        SMS templates + statement parsers (pure TS: browser, Worker, Node) — from Phase 9
 scripts/                history import (with month-end rates), statement tools
-scripts/mac/            launchd helpers: weekly backup, SMS sweep
+scripts/mac/            Mac helpers: weekly backup (launchd), SMS sweep (run by hand)
 scripts/py/             optional local Python helpers
 docs/setup/             step-by-step setup guides for the owner
 data/                   owner's sheets, statements, sample SMS — NEVER committed
@@ -579,7 +581,7 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 
 - **Cloudflare Access** protects the whole app with a **Google login**, restricted to the owner's Google account. The Google OAuth client lives in the owner's existing free Google Cloud project (no billing required).
 - The Worker also checks the `Cf-Access-Jwt-Assertion` header on every request, as defence in depth.
-- **Machine clients** (iPhone Shortcut, Mac sweep script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated.
+- **Machine clients** (iPhone Shortcut, Mac sweep script) use an Access **service token** (`CF-Access-Client-Id` / `CF-Access-Client-Secret` headers). It is scoped to `POST /api/inbox` only, so a leaked token can only add pending items. Tokens can be rotated. The Mac sweep keeps the Client ID and Secret in the Mac's login Keychain, entered from its menu (v0.29).
   - **In Access** (v0.28): the existing application gets a **Service Auth** policy for this one token, next to the owner's Google-login policy. There is no second application for the `/api/inbox` path: each Access application issues its own token to the browser, and two applications on one path would put Paste and the Inbox screen behind a second login that the app's background requests can't complete.
   - **In the Worker:** a token request reaches the Worker as an Access JWT with `common_name` = the token's Client ID, an empty `sub` and no email. The Worker accepts it only when that Client ID is the configured one, and only for `POST /api/inbox`. Every other route, including `GET /api/inbox`, confirm and ignore, still requires the owner's email. The token can add messages but can't read anything.
 - Fallbacks, if Access can't be used: app-level Google sign-in handled by the Worker (no Zero Trust, so no payment-method prompt); if only the installed iPhone app has login trouble, Access's one-time PIN by email or using the app in a Safari tab. In Phase 2 the owner activated the Zero Trust Free plan, so Access is used.
@@ -800,6 +802,7 @@ Placed in `data/` (never committed):
 | 2026-12-21 | **The same SMS text within 24 hours is one message** (v0.27; replaces "sender + body + timestamp") | Channels report different times for one SMS and a paste has none; identical texts recur for different events days apart (monthly cashback, remittances) |
 | 2026-12-21 | **`POST /api/inbox` also takes a single message as a flat object, and reads the UTC offset from `receivedAt`** (v0.28) | In Shortcuts, a flat JSON body is one row per variable, while `{ messages: [ { … } ] }` needs an Array holding a Dictionary. A wrong nesting level fails silently in a background automation, which would only show as missing transactions. The ISO 8601 date the Shortcut sends already carries the offset. For the same reason the endpoint forgives the forms a Shortcut field produces (an empty string, a number as text), and a flat message defaults to `shortcut`: a 400 there loses the SMS with no visible error. A `Z` time leaves the offset empty because `toISOString()` always ends in `Z`, whatever the device's zone |
 | 2026-12-21 | **The service token is a Service Auth policy on the existing Access application, and the Worker accepts it only for `POST /api/inbox`** (v0.28) | Cloudflare issues one browser token per Access application (`aud`). A second application for `/api/inbox` would need its own login, which the installed app's background requests can't complete. Its overlap with the whole-app application isn't documented either. The Worker check (tested) is the scope: a leaked token can only add pending messages and can't read any |
+| 2026-12-21 | **The Mac sweep is run by hand from a terminal console, not hourly by `launchd`: the owner types how many days back to scan, and no position is saved; the server's raw deduplication drops what is already stored. The service token is kept in the Mac's Keychain** (v0.29; replaces the hourly job of v0.22–v0.28) | Owner: they run it when they choose (daily, weekly or monthly) and decide how far back. The server already stores one copy of a text within 24 hours of the same time, and a scan sends each SMS with its received time, so a re-scan needs no state on the Mac. The terminal app gets Full Disk Access once, rather than a background job. The Keychain keeps the secret encrypted and out of the repo, as for the backup job's Cloudflare token |
 | 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
@@ -848,6 +851,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-21 | v0.29 | §6.7 channel 2: the Mac sweep is a terminal console run by hand (`pnpm sms:sweep`): how many days back, counts and an optional list, a confirm, no saved position; raw deduplication covers re-scans, and a pasted copy carries the paste time; §4, §7.1, §7.3 no hourly job; §7.5 the token in the Mac's Keychain. |
 | 2026-12-21 | v0.28 | §6.7 what a channel sends: one flat message (channel `shortcut` by default) or a list, the UTC offset read from `receivedAt` (`Z` leaves it empty), empty strings and numeric-text coordinates accepted; §7.5 a Service Auth policy on the existing Access application, and the Worker accepting the token (by its Client ID) only on `POST /api/inbox`. |
 | 2026-12-21 | v0.27 | §6.7 where the work runs (the app parses, the server stores), account matching by digits with bank aliases, raw duplicates within 24 hours, Ignore with Undo, the Inbox tab in place of Accounts, Make template moved to Phase 9c; §8 `raw_message` status, `sms_template` for the owner's own templates; §10 9c. |
 | 2026-12-21 | v0.26 | §6.1 closing a card (kept on the account, open cards counted, closed cards still count for shared digits); §6.7 Inbox flags "Not your account" and "Card is closed", and the notification counts flagged items. |

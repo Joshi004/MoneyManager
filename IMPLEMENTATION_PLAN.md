@@ -39,7 +39,7 @@ It has two readers:
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
-| 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ⬜, 10c ⬜ | 10a: 2026-12-21 |
+| 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ✅, 10c ⬜ | 10a, 10b: 2026-12-21 |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
@@ -154,7 +154,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 7 | Export the portfolio sheet as .xlsx into `data/import/`. Confirm the mutual-fund code mapping. |
 | 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. ✅ `other` accounts count in net worth at a value you provide (2026-12-19). Approve the deploys. |
 | 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Approve the 9a deploy. Then add your credit cards as accounts (SPEC Q1), your debit cards on their bank accounts, and each account's last 4 digits and the names on it. |
-| 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac and grant Full Disk Access. |
+| 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac, grant Full Disk Access to the terminal app you run the sweep from, and enter the token in the sweep's menu. |
 | 11–12 | Put recent statements for each bank and card into `data/samples/statements/`. Type PDF passwords when asked (they're never stored). |
 | 13–14 | Pick which extras you want. |
 
@@ -1200,21 +1200,21 @@ When a bank starts sending a new message format, you teach the app once: in Othe
 
 ## Phase 10: Automatic capture channels
 
-**Status:** ⬜ · **Milestone:** D · **Size:** L (three sub-phases, each verified separately) · **Depends on:** Phase 9
+**Status:** 🟨 10a ✅, 10b ✅, 10c ⬜ · **Milestone:** D · **Size:** L (three sub-phases, each verified separately) · **Depends on:** Phase 9
 
 ### In plain words
 Bank messages reach the Inbox by themselves, by several routes that back each other up:
 - **10a, iPhone Shortcut:** seconds after an SMS arrives, your iPhone sends it to the app with the time and your location, if it has a money word (paid, debit, credit, sent, card…) and isn't a one-time code, a future debit or a mandate message (SPEC v0.25).
-- **10b, Mac Messages sweep:** every hour, your Mac checks for bank SMS the Shortcut missed.
+- **10b, Mac Messages sweep:** when you choose (daily, weekly or monthly), you run `pnpm sms:sweep` in the terminal on your Mac and type how many days back to look. It shows how many bank SMS it found (and lists them if you ask), and after you confirm, sends them to the Inbox. Messages already there are skipped by the server; the ones the Shortcut missed wait in the Inbox for your review as usual. Nothing runs by itself (SPEC v0.29).
 - **10c, notifications (optional):** your iPhone gets a notification when something is waiting in the Inbox.
 
 ### 🙋 Your actions
 - **10a:** create a Cloudflare Access **service token** (the agent gives steps; keep the secret only in the Shortcut and the Mac helper). Build the Shortcut and its "Message" automations by following `docs/setup/iphone-shortcut.md`, and set them to **Run Immediately**.
-- **10b:** turn on Text Message Forwarding (iPhone Settings › Messages › Text Message Forwarding › your Mac). Grant Full Disk Access to the helper when macOS asks. Run the install command. (SPEC Q5)
+- **10b:** turn on Text Message Forwarding (iPhone Settings › Messages › Text Message Forwarding › your Mac), or Messages in iCloud (SPEC Q5). Grant Full Disk Access to the terminal app you run the sweep from (Terminal, iTerm or Cursor). At the first run, enter the server address and the service token's Client ID and Secret; they're kept in your Keychain. Follow `docs/setup/mac-sms-sweep.md`.
 - **10c:** allow notifications when the app asks (open it from the home-screen icon).
 
 ### Scope
-**In:** machine access for `/api/inbox`; the iPhone Shortcut guide; the Mac sweep; optional web push. (No email channel: SPEC v0.22, Q6. No AI parsing: SPEC v0.23.)
+**In:** machine access for `/api/inbox`; the iPhone Shortcut guide; the Mac sweep (run by hand, SPEC v0.29); optional web push. (No email channel: SPEC v0.22, Q6. No AI parsing: SPEC v0.23.)
 
 **Out:** statements (11) · auto-confirm rules (14).
 
@@ -1230,10 +1230,15 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
   - *Done 2026-12-21, checked on the owner's iPhone (iOS 27), whose labels the guide now uses. On iOS 27 the trigger is part of the shortcut ("When I receive a message where Message contains" a space; output token **Message** with **Content** and **Sender**), and Info › Privacy › Allow Running When Locked replaces Run Immediately. The time uses Format Date › Custom `yyyy-MM-dd'T'HH:mm:ssxxx` (always an offset, never `Z`). The guide adds a `curl` check of the token, and a temporary Show notification of the server's answer.*
 - [x] 10a.4 DESIGN.md, completion line. 🙋 Deploy with approval; build the Shortcut; 🧪 10a. *(Deployed and Shortcut built 2026-12-21; the first message arrived with its time (+04:00) and location. Owner verified 2026-12-21, including with the phone locked.)*
 
-**10b. Mac Messages sweep**
-- [ ] 10b.1 `scripts/mac/sms-sweep`, built from `scripts/sms/export-messages.mjs`: reads new messages from `~/Library/Messages/chat.db` since the last processed row; applies the Shortcut's filter regex; decodes the text from `attributedBody` when the `text` column is empty (recent macOS); posts batches to `/api/inbox` with the service token.
-- [ ] 10b.2 A launchd job every 60 minutes, with install/uninstall scripts and a log file; the sweep remembers its position.
-- [ ] 10b.3 Docs, including how to grant Full Disk Access.
+**10b. Mac Messages sweep, run by hand** (SPEC v0.29: no launchd job, no saved position; no server change, so no migration or deploy)
+- [x] 10b.1 Workspace package `scripts/mac/sms-sweep` (`@mm/sms-sweep`):
+  - reads the received SMS and RCS of the last N days from `~/Library/Messages/chat.db` (read-only; not sent, not group chats, no reactions), decoding `attributedBody` when `text` is empty (ported from `scripts/sms/export-messages.mjs`);
+  - applies `scripts/sms/shortcut-filter.regex`; checks each message with `InboxMessageInSchema` and skips, with a reason, any the server would refuse;
+  - sends batches of 100 to `POST /api/inbox` with `channel: 'mac'`, `receivedAt` with the Mac's UTC offset at that moment (never `Z`) and the service token headers; reports added and duplicates, and stops at the first failure (a re-run is safe).
+- [x] 10b.2 The interactive console, `pnpm sms:sweep`: a status header and menu (scan, set or replace the token, forget it, server address); how many days back (default: days since the last scan, or 1); counts, an optional list and a confirm before sending; the token in the login Keychain (`money-manager-inbox`), the secret typed at `security`'s hidden prompt; server address and last scan in `~/Library/Application Support/MoneyManager/sms-sweep.json`; hints for Full Disk Access, forwarding and a refused token.
+- [x] 10b.3 Tests: unit (decoding, time and offset, filter and checks, batching, sending with a fake `fetch`), `readMessages` on a synthetic `chat.db`, and an API test that a re-sent batch with the same `receivedAt` is all duplicates. No E2E: the web app doesn't change.
+- [x] 10b.4 `docs/setup/mac-sms-sweep.md`; DESIGN.md, README, AGENTS.md command, the Shortcut guide's wording; completion line.
+- [x] 10b.5 🙋 Text Message Forwarding or Messages in iCloud, Full Disk Access, the token in the menu, the first run against production; 🧪 10b.
 
 **10c. Notifications (optional)**
 - [ ] 10c.1 Web Push: VAPID keys (as secrets), subscription storage, a permission prompt in the installed app, a push when new pending items arrive (bundled, not one per message, saying how many are flagged, e.g. "3 to confirm, 1 not your account"; SPEC v0.26), and tapping the notification opens the Inbox.
@@ -1242,17 +1247,22 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 
 ### 🧪 How you verify
 - **10a:** make a small UPI payment → it's in the Inbox within a minute, with its time and location. An OTP, an AutoPay reminder saying an amount "will be deducted", or a login alert doesn't arrive.
-- **10b:** turn the Shortcut automation off and make another small payment → it appears within an hour, from the Mac sweep. Turn the automation back on.
+- **10b:** run `pnpm sms:sweep` and store the token from its menu. Turn the Shortcut automation off and make a small payment, then scan 1 day → it's in the Inbox. Scan again → "0 new". Scan 7 days → only what the Shortcut missed is added. Turn the automation back on.
 - **All:** a transaction that arrives by two routes shows up once.
 - **10c:** a notification arrives on the iPhone after a payment; tapping it opens the Inbox.
 
 ### Completion record
-- 10a completed on: 2026-12-21 · verified on: 2026-12-21 (owner: bank SMS arrive in the Inbox, also with the phone locked; marked done on the owner's word. The drop cases (OTP, "will be deducted", login alerts) weren't reported separately: the filter is checked against the history by `check-filter.mjs`). Service token accepted only on `POST /api/inbox` (`apps/api/src/lib/access.ts`, `auth.ts`; tests in `apps/api/test/auth.test.ts`); flat message and offset from `receivedAt` (`packages/core`); guide `docs/setup/iphone-shortcut.md`. No new dependencies. Known issue: if Shortcuts can't get a location, Get current location may stop the shortcut, and that message waits for the Mac sweep (10b) or a paste.
-- 10b completed on: · verified on:
+- 10a completed on: 2026-12-21 · verified on: 2026-12-21 (owner: bank SMS arrive in the Inbox, also with the phone locked; marked done on the owner's word. The drop cases (OTP, "will be deducted", login alerts) weren't reported separately: the filter is checked against the history by `check-filter.mjs`). Service token accepted only on `POST /api/inbox` (`apps/api/src/lib/access.ts`, `auth.ts`; tests in `apps/api/test/auth.test.ts`); flat message and offset from `receivedAt` (`packages/core`); guide `docs/setup/iphone-shortcut.md`. No new dependencies. Known issue: if Shortcuts can't get a location, Get current location may stop the shortcut, and that message waits for the next Mac sweep (10b) or a paste.
+- 10b completed on: 2026-12-21 (built and tested locally; no server change, so nothing to migrate or deploy) · verified on: 2026-12-21 (marked done on the owner's word; the 🧪 steps weren't reported one by one)
+  - Built: `@mm/sms-sweep` in `scripts/mac/sms-sweep/src/` (`cli.ts`, `messages.ts`, `filter.ts`, `sweep.ts`, `keychain.ts`, `config.ts` and their tests); the root script `pnpm sms:sweep`; `docs/setup/mac-sms-sweep.md`; a re-scan test in `apps/api/test/inbox.test.ts`; DESIGN.md §23.
+  - Checks: `pnpm typecheck`, `pnpm lint`, Prettier and `pnpm build` clean; `pnpm test`: core 309, sms-sweep 27, parsers 74, api 199, import 24, web 38; `pnpm test:e2e`: 79 passed.
+  - Functional run against local dev with a synthetic `chat.db` (answers piped in): a 2-day scan gave 3 new; the same scan again gave 0 new, 3 already in the app; a 12-day scan gave 1 new, 3 already. Stored with channel `mac` and offset 240. The messages for a non-https address, bad day counts, an unreachable server and an unreadable database were checked.
+  - Not run by the agent: the real `chat.db` (the agent's process has no Full Disk Access), the Keychain prompt (it needs a real terminal) and production (your step).
+  - No new npm dependencies: the package uses `tsx`, `vitest` and `@types/node`, already in the lockfile. `node:sqlite`'s ExperimentalWarning is silenced in its scripts.
 - 10c completed on: · verified on:
 - New dependencies:
-- Deviations from this plan (and SPEC updates):
-- Known issues / follow-ups:
+- Deviations from this plan (and SPEC updates): 10b: SPEC v0.29. The sweep is run by hand with a days-back prompt instead of an hourly launchd job that keeps its position; the token is in the Keychain; the server is unchanged.
+- Known issues / follow-ups: 10b: a pasted copy carries the time it was pasted, so a scan over its days stores it again (the Inbox suggests Merge if it was confirmed). The time zone offset is the Mac's, not the phone's.
 - Notes for the next phase:
 
 ---
@@ -1444,6 +1454,8 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-21 | Phase 10b ✅ on the owner's word |
+| 2026-12-21 | Phase 10b reworked (SPEC v0.29): the Mac sweep is a terminal console run by hand (`pnpm sms:sweep`) that asks how many days back to scan; no launchd job and no saved position; the token in the Keychain. Checklist 10b.1–10b.5, 🙋 and 🧪 rewritten |
 | 2026-12-17 | First version: milestones A–E, phases 1–14, agent rules, Definition of Done, owner actions and verification for every phase |
 | 2026-12-18 | Phase 6 expanded (SPEC v0.8): report rules, schema, API, Reports screen, drill-down, CSV, Download backup, tests; spending by label, account balance over time and the currency view added; size M → L |
 | 2026-12-18 | Phase 5 started (SPEC v0.9): owner decisions on labels in locked months, unlockable imported months and re-runs recorded; 5.5.5, 5.7.2, 5.7.3 and 5.8.3 reworded; balance history deferred to Phase 6 |

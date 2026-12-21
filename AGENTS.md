@@ -55,6 +55,7 @@ Read these before doing anything:
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |
 | `pnpm db:seed:local` | Seed starter categories and settings (idempotent) |
 | `pnpm db:reset:local` | Delete the local database, migrate, seed |
+| `pnpm sms:sweep` | Mac SMS sweep console, run by the owner: sends missed bank SMS from the last N days to the Inbox (Phase 10b) |
 
 ## Finishing a phase
 

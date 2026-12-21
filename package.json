@@ -24,6 +24,7 @@
     "import:history": "pnpm --filter @mm/import start",
     "import:portfolio": "pnpm --filter @mm/import portfolio",
     "sms:report": "pnpm --filter @mm/parsers report",
+    "sms:sweep": "pnpm --silent --filter @mm/sms-sweep start",
     "logs": "pnpm --filter @mm/api logs",
     "wrangler": "pnpm --filter @mm/api exec wrangler",
     "test:e2e": "playwright test",

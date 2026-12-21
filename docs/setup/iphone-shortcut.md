@@ -16,7 +16,7 @@ The message lands in the Inbox as pending. Nothing reaches the ledger until you 
   - the Service Auth policy on the app;
   - strict service token authentication;
   - the Worker secret `INBOX_CLIENT_ID`.
-- You have the token's **Client ID** and **Client Secret** (from your password manager). They go only into this Shortcut and later the Mac helper (10b). Never paste them anywhere else.
+- You have the token's **Client ID** and **Client Secret** (from your password manager). They go only into this Shortcut and the Mac sweep's Keychain entry (10b, `mac-sms-sweep.md`). Never paste them anywhere else.
 - **The Worker with Phase 10a is deployed**. Check it with the `curl` test below before building the Shortcut.
 
 ## 1. Check the token from the Mac (2 minutes)
@@ -143,8 +143,8 @@ Go through these in order.
    - 400: a field name is misspelt; the keys are case-sensitive.
 4. **Did it stop at the location?** Turn off Location for Shortcuts for a moment and test: if messages then arrive (without a location), the location permission is the problem.
 5. **It came twice?** It can't: the same text within 24 hours is stored once (SPEC v0.27).
-6. **A message missed anyway:** the Mac sweep (Phase 10b) picks up what the Shortcut misses within an hour. Until then, paste it by hand.
+6. **A message missed anyway:** run the Mac sweep (`pnpm sms:sweep`, `mac-sms-sweep.md`): it sends what the Shortcut missed in the days you choose. Or paste it by hand.
 
 ## Rotating the token
 
-Zero Trust › Access controls › Service credentials › Service Tokens › ⋯ › **Rotate secret**. The Client ID stays, so the Worker's `INBOX_CLIENT_ID` doesn't change. Put the new secret in this Shortcut's header and in the Mac helper.
+Zero Trust › Access controls › Service credentials › Service Tokens › ⋯ › **Rotate secret**. The Client ID stays, so the Worker's `INBOX_CLIENT_ID` doesn't change. Put the new secret in this Shortcut's header and in the Mac sweep (`pnpm sms:sweep` › **2  Set or replace the service token**).

@@ -55,6 +55,7 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm import:portfolio --dry-run` | Read the portfolio workbook, check every holding and total against the sheet, and write the report and SQL to `data/import/out/` without touching any database |
 | `pnpm import:portfolio` | The same, then apply to the local database and read it back (same flags as `import:history`) |
 | `pnpm sms:report` | Parse and group your exported SMS in `data/sms/` with the built-in templates and print counts only (`--accounts <file>` adds account matching from a `wrangler d1 execute --json` account list) |
+| `pnpm sms:sweep` | The Mac SMS sweep console: send the bank SMS the iPhone Shortcut missed, from the days you choose, to the Inbox (below) |
 
 ### The Inbox (Phase 9b)
 
@@ -69,6 +70,12 @@ Each card is one money movement: a bank's two messages for one NEFT, or a debit 
 - **Other messages** are those no template reads (promos, OTPs, new formats): **Add as transaction** or **Ignore all**. Making a template from one comes in Phase 9c.
 
 Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
+
+### Mac SMS sweep (Phase 10b)
+
+The iPhone Shortcut sends bank SMS as they arrive ([guide](docs/setup/iphone-shortcut.md)). For the ones it missed, run `pnpm sms:sweep` on the Mac whenever you like and type how many days back to look. It reads those days from the Messages database, applies the Shortcut's filter, shows how many it found (and lists them if you ask), and after you confirm, sends them to the Inbox. The server skips every message it already has, so scanning the same days twice is safe. The service token is kept in your login Keychain (menu option 2).
+
+Once: turn on Text Message Forwarding (or Messages in iCloud) and give your terminal app Full Disk Access. Steps and what each answer means: [docs/setup/mac-sms-sweep.md](docs/setup/mac-sms-sweep.md). How it works: DESIGN.md §23.
 
 ### History import (Phase 5)
 
@@ -174,8 +181,8 @@ packages/parsers Bank SMS templates, parsing, account matching and Inbox items (
 scripts/import  The history and portfolio imports (`pnpm import:history`, `pnpm import:portfolio`):
                 .xlsx readers, SQL, checks, fixtures
 scripts/sms/    SMS tools: the phone filter, the parse report, fixture masking (local only)
-scripts/mac/    Weekly backup job (launchd)
-docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
+scripts/mac/    Weekly backup job (launchd); sms-sweep/, the Mac SMS sweep console (`pnpm sms:sweep`)
+docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone, iPhone Shortcut, Mac SMS sweep)
 data/           Your private files: never committed (see data/README.md)
 ```
 

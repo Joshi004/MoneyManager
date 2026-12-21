@@ -1,0 +1,20 @@
+{
+  "name": "@mm/sms-sweep",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mac SMS sweep (Phase 10b): sends bank SMS the Shortcut missed from the Messages database to the Inbox, run by hand",
+  "scripts": {
+    "start": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/cli.ts",
+    "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mm/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "vitest": "^5.1.2"
+  }
+}
