@@ -37,6 +37,8 @@
   --income-strong: #006e29;
   --transfer: oklch(0.48 0.015 260);
   --warning: #8a4f00;
+  /* Bars and dots; text uses --warning. */
+  --warning-fill: #ff9500;
   --over: #b3261e;
   /* Twelve category colours of equal lightness, behind a white icon (≥ 3:1). */
   --cat-1: oklch(0.6 0.15 25);
@@ -153,6 +155,7 @@
   --income-strong: #30d158;
   --transfer: oklch(0.72 0.012 260);
   --warning: #ffb340;
+  --warning-fill: #ff9f0a;
   --over: #ff6961;
   --cat-1: oklch(0.58 0.15 25);
   --cat-2: oklch(0.58 0.14 55);
@@ -218,6 +221,7 @@
   --color-income-strong: var(--income-strong);
   --color-transfer: var(--transfer);
   --color-warning: var(--warning);
+  --color-warning-fill: var(--warning-fill);
   --color-over: var(--over);
   --color-cat-1: var(--cat-1);
   --color-cat-2: var(--cat-2);
@@ -268,6 +272,8 @@
     -webkit-tap-highlight-color: transparent;
   }
   body {
+    /* Base UI on iOS 26+: absolute backdrops cover the whole visual viewport (overlay.ts). */
+    position: relative;
     @apply bg-background text-foreground antialiased;
     font-family:
       system-ui,
@@ -276,6 +282,10 @@
       Roboto,
       sans-serif;
     font-feature-settings: 'tnum' 1;
+  }
+  /* The app's own stacking context, so portaled overlays always sit above it (Base UI). */
+  #root {
+    isolation: isolate;
   }
 }
 

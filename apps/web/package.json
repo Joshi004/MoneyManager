@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@mm/core": "workspace:*",
     "@mm/parsers": "workspace:*",
     "@tanstack/query-async-storage-persister": "^5.108.8",

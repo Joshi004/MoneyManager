@@ -1,8 +1,10 @@
 /**
- * Small device-local preferences (not server data): the last-used account for quick add and
- * the theme (D11).
+ * Small device-local preferences (not server data): the last-used account for quick add, the
+ * theme (D11) and the currencies picked lately.
  */
 const LAST_ACCOUNT = 'mm.lastAccountId';
+const RECENT_CURRENCIES = 'mm.recentCurrencies';
+const RECENT_CURRENCIES_MAX = 5;
 /** Also read by the inline script in index.html, before the first paint. */
 export const THEME_KEY = 'mm.theme';
 
@@ -39,4 +41,21 @@ export function getThemePref(): ThemePref {
 
 export function setThemePref(pref: ThemePref): void {
   write(THEME_KEY, pref);
+}
+
+/** Currencies picked in the currency sheet, most recent first. */
+export function getRecentCurrencies(): string[] {
+  try {
+    const list: unknown = JSON.parse(read(RECENT_CURRENCIES) ?? '[]');
+    return Array.isArray(list)
+      ? list.filter((c): c is string => typeof c === 'string' && /^[A-Z]{3}$/.test(c))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pushRecentCurrency(code: string): void {
+  const next = [code, ...getRecentCurrencies().filter((c) => c !== code)];
+  write(RECENT_CURRENCIES, JSON.stringify(next.slice(0, RECENT_CURRENCIES_MAX)));
 }

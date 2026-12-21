@@ -43,6 +43,7 @@ import {
   useUpdateTrade,
 } from '@/data';
 import { useUnits } from '@/lib/format';
+import { useDirty } from '@/lib/use-dirty';
 
 type Errors = Record<string, string | undefined>;
 
@@ -116,6 +117,7 @@ export function InstrumentDialog({
     platform: '',
     notes: instrument?.notes ?? '',
   }));
+  const dirty = useDirty(form);
   const set = (key: keyof typeof form, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
@@ -155,8 +157,10 @@ export function InstrumentDialog({
           ...ids,
         });
         toast.success(`${created.instrument.name} added`);
-        onOpenChange(false);
-        navigate(`/portfolio/${created.instrument.id}`);
+        // Replaces the dialog's own history entry (Back closes a dialog), so Back from the new
+        // instrument's page returns to the list. The dialog stays open until the route change
+        // unmounts it: closing it first would pop the entry before the router replaces it.
+        navigate(`/portfolio/${created.instrument.id}`, { replace: true });
       }
     } catch (err) {
       showError(err, ['name', 'symbol', 'amfiCode', 'sector', 'platform'], setErrors);
@@ -164,7 +168,7 @@ export function InstrumentDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} dirty={dirty} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{instrument ? 'Edit instrument' : 'Add instrument'}</DialogTitle>
@@ -322,6 +326,7 @@ export function FolioDialog({
     folioNumber: folio?.folioNumber ?? '',
     status: folio?.status ?? ('active' as 'active' | 'inactive'),
   });
+  const dirty = useDirty(form);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -340,7 +345,7 @@ export function FolioDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} dirty={dirty} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{folio ? 'Edit folio' : 'Add folio'}</DialogTitle>
@@ -407,6 +412,7 @@ export function PriceDialog({
   const setPrice = useSetPrice();
   const [date, setDate] = useState(todayLocal());
   const [price, setPriceText] = useState(current === null ? '' : formatPrice(current));
+  const dirty = useDirty({ date, price });
   const [errors, setErrors] = useState<Errors>({});
 
   async function submit(e: React.FormEvent) {
@@ -426,7 +432,7 @@ export function PriceDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} dirty={dirty} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit price</DialogTitle>
@@ -544,6 +550,7 @@ export function TradeDialog({
     notes: ratioNote ? ratioNote.note : (trade?.notes ?? ''),
     demerger: trade?.adjustmentKind === 'demerger',
   }));
+  const dirty = useDirty(form);
   const set = (key: Exclude<keyof typeof form, 'demerger'>, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
@@ -621,7 +628,7 @@ export function TradeDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} dirty={dirty} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{trade ? 'Edit trade' : 'Add trade'}</DialogTitle>

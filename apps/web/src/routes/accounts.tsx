@@ -39,6 +39,7 @@ import { cardCount, groupAccounts } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES } from '@/lib/labels';
+import { useDirty } from '@/lib/use-dirty';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
 
@@ -251,6 +252,16 @@ function AccountDialog({
           notes: '',
         },
   );
+  const changed = useDirty(form);
+  // Adding: the type, currency and date stay from the last account added, so only what was
+  // typed counts as unsaved.
+  const dirty = account
+    ? changed
+    : [form.name, form.institution, form.last4, form.openingBalance, form.notes].some((v) =>
+        v.trim(),
+      ) ||
+      form.cards.length > 0 ||
+      form.holderNames.length > 0;
   const set = <K extends keyof AccountFormState>(key: K, value: AccountFormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
@@ -349,8 +360,10 @@ function AccountDialog({
   return (
     <Dialog
       open={open}
+      dirty={dirty}
       onOpenChange={(o) => {
-        if (!o) setErrors({});
+        // Closed without saving (after "Discard changes?" when there was any): start afresh.
+        if (!o) reset();
         onOpenChange(o);
       }}
     >
@@ -689,6 +702,7 @@ function UpdateValueDialog({
   const [date, setDate] = useState(todayLocal());
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ balance?: string; date?: string; note?: string }>({});
+  const dirty = useDirty({ balance, date, note });
   const parsed = parseAmount(balance, account.currency, { allowNegative: true, allowZero: true });
   const today = date === todayLocal();
   // The preview compares with today's balance; for another date the API works it out.
@@ -715,7 +729,7 @@ function UpdateValueDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} dirty={dirty} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Update value: {account.name}</DialogTitle>

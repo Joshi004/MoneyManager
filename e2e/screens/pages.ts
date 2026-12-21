@@ -24,5 +24,11 @@ export function screenPages(ids: { txn: string }): Array<{ name: string; path: s
     { name: 'backup', path: '/more/backup' },
     { name: 'system', path: '/more/system' },
     { name: 'gallery', path: '/dev/gallery' },
+    // Panels open over the gallery: a sheet on the phone, a dialog or side panel on the desktop.
+    ...['fit', 'detents', 'side', 'dirty', 'confirm'].map((open) => ({
+      name: `gallery-panel-${open}`,
+      path: `/dev/gallery?only=panels&open=${open}`,
+    })),
+    { name: 'gallery-currency', path: '/dev/gallery?only=money-input&open=currency' },
   ];
 }

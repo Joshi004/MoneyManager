@@ -46,7 +46,18 @@ export function UnlockMonthDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      dirty={reason.trim() !== ''}
+      onOpenChange={(o) => {
+        // Closed without unlocking: the reason typed is dropped.
+        if (!o) {
+          setReason('');
+          setError(undefined);
+        }
+        onOpenChange(o);
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Unlock {monthLabel(month)}?</DialogTitle>

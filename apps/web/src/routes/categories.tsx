@@ -17,6 +17,7 @@ import { Input, Label, NativeSelect } from '@/components/ui/input';
 import { Badge, Card } from '@/components/ui/misc';
 import { ApiError, useCategories, useCreateCategory, useUpdateCategory } from '@/data';
 import { buildCategoryTree } from '@/lib/categories';
+import { useDirty } from '@/lib/use-dirty';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
 
@@ -149,6 +150,7 @@ function CategoryDialog({
   const [name, setName] = useState(category?.name ?? '');
   const [error, setError] = useState<string>();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const dirty = useDirty(name);
   const parent = category?.parentId ? all.find((c) => c.id === category.parentId) : undefined;
   const childCount = category
     ? all.filter((c) => c.parentId === category.id && !c.archivedAt).length
@@ -184,7 +186,7 @@ function CategoryDialog({
   }
 
   return (
-    <Dialog open={category !== null} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={category !== null} dirty={dirty} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{category?.name}</DialogTitle>
@@ -290,6 +292,7 @@ function AddCategoryDialog({
   const create = useCreateCategory();
   const [name, setName] = useState('');
   const [parentId, setParentId] = useState(initialParentId ?? '');
+  const dirty = name.trim() !== '';
   const [error, setError] = useState<string>();
 
   async function submit(e: React.FormEvent) {
@@ -309,7 +312,7 @@ function AddCategoryDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} dirty={dirty} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add {kind} category</DialogTitle>

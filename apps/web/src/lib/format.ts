@@ -3,6 +3,7 @@ import {
   PRICE_SCALE,
   QUANTITY_SCALE,
   formatAxisMoney,
+  formatCompact,
   formatMoney,
   type FormatMoneyOptions,
 } from '@mm/core';
@@ -10,7 +11,7 @@ import { useCallback, useMemo } from 'react';
 import { useSettings } from '@/data';
 
 /** The digit-grouping setting, or the default while settings load. */
-function useGrouping() {
+export function useGrouping() {
   const { data } = useSettings();
   return data?.digitGrouping ?? DEFAULT_SETTINGS.digitGrouping;
 }
@@ -30,6 +31,15 @@ export function useAxisMoney() {
   const grouping = useGrouping();
   return useCallback(
     (minor: number, currency: string) => formatAxisMoney(minor, currency, grouping),
+    [grouping],
+  );
+}
+
+/** Compact amounts for tiles ("₹1.2L"), following the setting; never for lists. */
+export function useCompactMoney() {
+  const grouping = useGrouping();
+  return useCallback(
+    (minor: number, currency: string) => formatCompact(minor, currency, grouping),
     [grouping],
   );
 }

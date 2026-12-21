@@ -644,8 +644,8 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 ### 🤖 Agent checklist
 - [x] U3.1 Tokens and theme in `index.css`; the theme preference, the no-flash script and the Theme section in Settings.
 - [x] U3.2 Restyle `Card`, `Button`, `Badge`, `Input`, `Dialog`, `Skeleton` and the toasts to the tokens without changing page layouts; every page still renders (screenshots).
-- [ ] U3.3 The components above, each with a gallery file; unit tests for any logic in them.
-- [ ] U3.4 `Sheet` on Base UI's Drawer (`@base-ui/react`, listed in the completion record) and `ResponsivePanel`; every phone dialog becomes a `Sheet`. 🙋 The owner tries it on the iPhone (drag, detents, keyboard, Back) before U4.
+- [x] U3.3 The components above, each with a gallery file; unit tests for any logic in them.
+- [ ] U3.4 `Sheet` on Base UI's Drawer (`@base-ui/react`, listed in the completion record) and `ResponsivePanel`; every phone dialog becomes a `Sheet`. 🙋 The owner tries it on the iPhone (drag, detents, keyboard, Back) before U4. *(Built in Session B; the 🙋 trial is open, after Session C's deploy.)*
 - [ ] U3.5 Category style: migration, Drizzle schema, Zod (`icon`, `color` on create and update), seed values, `suggestCategoryStyle` with tests, `CategoryIcon`, the pickers in the category dialog; the backup carries the new columns.
 - [ ] U3.6 The registry and `resolveInstitution` with tests (every `BANK_ALIASES` key resolves; `.bank.in` domains; "HDFC Bank Ltd" → hdfc; an unknown name → null). 🙋 The agent proposes the institutions and, for each, the file, its source and licence; the owner approves before files are added. `InstitutionLogo`; the account form's picker.
 - [ ] U3.7 Today's transaction rows lead with the category icon (transfers keep theirs); account lists and selects show the logo.
@@ -663,8 +663,8 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 ### Completion record
 - Progress (2026-12-21), in three sessions as the owner chose:
   - **Session A** (done): U3.1, U3.2, U3.8, U3.9.
-  - **Session B** next: U3.3, U3.4.
-  - **Session C**: U3.5–U3.7, U3.10, with the 🙋 stops.
+  - **Session B** (done): U3.3, U3.4 (its 🙋 iPhone trial waits for the deploy).
+  - **Session C** next: U3.5–U3.7, U3.10, with the 🙋 stops.
 - Completed on:
 - What was built (key files), so far:
   - `index.css`: tokens with light and dark values and the `dark:` variant on `data-theme`. Dark values sit on `:root[data-theme='dark']`, replacing the old media query.
@@ -674,23 +674,50 @@ The building blocks every redesigned page will use: colours, type sizes and spac
   - `dev/gallery.tsx` and `dev/case.tsx`; the dev-only route in `router.tsx` (absent from `pnpm build`); `components/ui/tokens.gallery.tsx`, `primitives.gallery.tsx`.
   - `playwright.screens.config.ts`, `e2e/screens/` (`seed.setup.ts`, `pages.ts`, `pages.spec.ts`); `pnpm screens`. `playwright.config.ts` ignores `e2e/screens`.
   - E2E `e2e/20-design-foundation.spec.ts` (theme).
-- New dependencies: `@axe-core/playwright` (root, dev).
+  - Session B, panels:
+    - `components/ui/responsive-panel.tsx` (`ResponsivePanel` and its parts): a sheet on Base UI's Drawer below 640 px or 500 px high (grabber, drag to close, `detents` `fit` or `medium-large`, keyboard inset through `VirtualKeyboardProvider`), a centred Base UI Dialog from 640 px, and with `desktop="side"` a 440 px right panel from 1024 px. `dirty` asks "Discard changes?" before any close the user starts.
+    - `lib/use-back-to-close.ts`: Back closes any panel (a same-URL history entry carrying the router's state; tested).
+    - `lib/panel-mode.ts` (`panelModeFor`, tested; `usePanelMode`); `components/ui/overlay.ts` (shared backdrop and close button).
+    - `ui/dialog.tsx` re-exports the panel under the old names, so the call sites are unchanged. `ui/confirm.tsx` moves to Base UI's AlertDialog, above panels (`z-[60]`).
+    - `lib/use-dirty.ts`; `dirty` wired into the account, update-value, category, add-category, unlock-month, instrument, folio, price and trade dialogs. Closing Add account or Unlock month without saving clears what was typed.
+    - `index.css`: `body { position: relative }` and `#root { isolation: isolate }` (Base UI's setup for iOS 26+ and portals).
+  - Session B, components, each with a `*.gallery.tsx`:
+    - `ui/grouped-list.tsx` (`GroupedList`, `Row`, `rowItemClass`), `ui/segmented-control.tsx` (now Settings → Theme), `ui/chip.tsx` (`Chip`, `FilterChip`, `ChipScroller`), `ui/disclosure.tsx`;
+    - `money.tsx` (`Money`), `money-input.tsx` (`MoneyInput`), `currency-sheet.tsx` (`CurrencySheet`), `budget-bar.tsx` (`BudgetBar`), `stat-tile.tsx` (`StatTile`), `swipe-row.tsx` (`SwipeRow`);
+    - `states.tsx`: `RowSkeleton`, `CardSkeleton`, `LoadingList` built from them, `EmptyState` restyled (same props).
+  - Session B, logic in `lib/` with tests: `money-input.ts` (grouping on blur), `money-display.ts` (`isLongMoney`), `budget-bar.ts` (`barGeometry`), `currency-search.ts`. `data/local-prefs.ts`: `getRecentCurrencies`, `pushRecentCurrency` (`mm.recentCurrencies`). `lib/format.ts`: `useCompactMoney`, `useGrouping` exported.
+  - Session B, tests: E2E in `e2e/20-design-foundation.spec.ts` (Theme by arrow keys; on the phone a sheet that Back closes; Keep editing and Discard by Escape and by Back; a confirm inside a sheet; the desktop's centred dialog; Back after adding an instrument). `pnpm screens` also opens each panel over the gallery and the currency sheet (`?only=panels&open=…`).
+- New dependencies: `@axe-core/playwright` (root, dev); `@base-ui/react` 1.10.0 (web; Drawer, Dialog, AlertDialog, Menu).
 - Deviations from this plan (and SPEC updates), so far:
   - `text-income` is now `text-income-strong` at its ten uses. `--income` is the bright green for bars and dots, as §Design names them.
   - Contrast found by the gallery's axe check:
     - light: warning `#8a4f00`, over `#b3261e` and income text `#006e29`, so each passes on its own 15 % tint;
     - dark: `--destructive` is lighter, so it reads as text on dark cells, and its buttons take dark text.
   - `meta[name=theme-color]` is left to U4, which owns the shell and the status bar. Changing it now would recolour the browser chrome before the shell is redesigned.
-  - The Settings Theme control uses the existing radio cards until `SegmentedControl` lands in Session B.
+  - The Settings Theme control used radio cards until Session B; it is now the `SegmentedControl`.
   - `pnpm screens` writes `<page>.png` (the first screen) and `<page>-full.png`, because fixed bars sit mid-image in a full-page capture.
   - Backup & export's Save buttons are named "Save: <file>" (axe `label-content-name-mismatch`). Their E2E names still match.
   - `e2e/18-inbox` clicks `.last()` Groceries chip, as U2 did in its own spec: the known two-chip failure skipped 2 later tests.
+  - Session B, as the owner chose (2026-12-21): today's dialogs stay a centred dialog on the Mac (the side panel is opt-in, `desktop="side"`, for U7 and U10); sheets fit their content (medium and large detents are opt-in, used by `CurrencySheet`); the existing forms pass `dirty`.
+  - Session B: the Sheet lives inside `responsive-panel.tsx` (it renders the Drawer in sheet mode) rather than a separate `sheet.tsx`. The Radix fallback was not needed.
+  - Session B: `Confirm` moved from Radix to Base UI's AlertDialog. A Radix dialog over a Base UI drawer counts as a press outside it and would close the sheet. `radix-ui` remains only for `Slot` in `button.tsx`.
+  - Session B: `BudgetBar` is display only. U5's core `budgetLine` owns pace and status, so Session B has no `budgetStatus` to duplicate it. New token `--warning-fill` (bright amber for bars); `--warning` stays the darker text colour.
+  - Session B: to navigate after saving, a dialog navigates with `{ replace: true }` and doesn't close itself; the route change unmounts it (InstrumentDialog). The router navigates asynchronously, so closing first popped the panel's entry before the router replaced it.
+  - Session B: `e2e/09-history-import` waits for the unlock dialog to finish closing before clicking Lock month (a panel stays in the DOM for its ≈ 250 ms exit; "Lock month" also matched the closing dialog's "Unlock month").
+  - Session B: selected chips are solid teal (axe colour contrast: teal text on a teal tint failed in light).
 - Checks (Session A):
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
   - `pnpm test`: core 339, parsers 80, API 206, web 44, sms-sweep 27, import 24.
   - `pnpm test:e2e`: 83 passed.
   - `pnpm screens`: 69 passed (17 pages × 4 projects + seed). Images reviewed.
+- Checks (Session B):
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
+  - `pnpm test`: core 339, parsers 80, API 206, web 70, sms-sweep 27, import 24.
+  - `pnpm test:e2e`: 89 passed.
+  - `pnpm screens`: 93 passed (23 pages × 4 projects + seed). Images reviewed.
+  - `pnpm build`: the gallery is absent from `dist`; the main chunk is 831.89 kB (774.81 kB after Session A; Base UI adds ≈ 57 kB). U4 moves the parsers out and makes routes lazy; U16 checks a size budget (§8).
 - Known issues / follow-ups:
+  - The Drawer has only been tried in Chrome's touch emulation. The iPhone trial (drag, detents, keyboard, Back in the installed app) follows Session C's deploy.
   - `pnpm screens` allows one known axe issue, listed in `KNOWN` in `e2e/screens/pages.spec.ts`: Edit on the phone (`target-size`), where the sticky Save bar overlaps the Account select. U7 removes it.
 - Notes for the next phase:
 - Owner verified on:

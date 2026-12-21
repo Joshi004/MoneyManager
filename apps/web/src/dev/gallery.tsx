@@ -56,14 +56,21 @@ export function GalleryPage() {
             ))}
           </div>
         </div>
-        <nav aria-label="Components" className="mx-auto mt-2 flex max-w-5xl flex-wrap gap-x-3">
+        <nav
+          aria-label="Components"
+          className="mx-auto mt-2 flex max-w-5xl flex-wrap gap-x-3 gap-y-1"
+        >
           {entries.map((e) => (
-            <a key={e.path} href={`?only=${slug(e.title)}`} className="text-sm text-primary">
+            <a
+              key={e.path}
+              href={`?only=${slug(e.title)}`}
+              className="inline-flex min-h-7 items-center text-sm text-primary"
+            >
               {e.title}
             </a>
           ))}
           {only ? (
-            <a href="?" className="text-sm text-primary">
+            <a href="?" className="inline-flex min-h-7 items-center text-sm text-primary">
               All
             </a>
           ) : null}

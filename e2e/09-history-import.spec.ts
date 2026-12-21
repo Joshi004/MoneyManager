@@ -63,6 +63,8 @@ test('unlocking and locking an imported month keeps the sheet’s figures', asyn
   await page.getByLabel('Reason').fill('Check a category');
   await page.getByRole('dialog').getByRole('button', { name: 'Unlock month' }).click();
   await expectToast(page, 'April 2019 unlocked');
+  // The dialog has finished closing (its exit transition), so only the page's button is left.
+  await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByText('Imported from the cash sheet · unlocked for edits')).toBeVisible();
   await expect(deficit).toHaveText(before!);
 

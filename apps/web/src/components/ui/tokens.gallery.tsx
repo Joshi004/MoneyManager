@@ -7,6 +7,7 @@ const MEANING = [
   'income-strong',
   'transfer',
   'warning',
+  'warning-fill',
   'over',
   'primary',
   'destructive',

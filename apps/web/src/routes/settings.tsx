@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { ErrorState } from '@/components/states';
 import { Card } from '@/components/ui/misc';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { useSettings, useUpdateSettings, type ThemePref } from '@/data';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -12,11 +13,17 @@ const GROUPINGS: Array<{ value: Settings['digitGrouping']; label: string }> = [
   { value: 'international', label: 'International' },
 ];
 
-const THEMES: Array<{ value: ThemePref; label: string; detail: string }> = [
-  { value: 'system', label: 'System', detail: 'Follows this device' },
-  { value: 'light', label: 'Light', detail: 'Always light' },
-  { value: 'dark', label: 'Dark', detail: 'Always dark' },
+const THEMES: Array<{ value: ThemePref; label: string }> = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
 ];
+
+const THEME_DETAIL: Record<ThemePref, string> = {
+  system: 'Follows this device’s light or dark setting.',
+  light: 'Always light.',
+  dark: 'Always dark.',
+};
 
 export function SettingsPage() {
   const theme = useTheme();
@@ -65,25 +72,16 @@ export function SettingsPage() {
 
       <SectionTitle>Theme</SectionTitle>
       {/* Per device (D11): stored in this browser, not on the server. */}
-      <div role="radiogroup" aria-label="Theme" className="grid gap-2 sm:grid-cols-3">
-        {THEMES.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            role="radio"
-            aria-checked={theme.pref === t.value}
-            onClick={() => theme.setTheme(t.value)}
-            className={cn(
-              'flex min-h-16 cursor-pointer flex-col items-start justify-center rounded-xl border bg-card px-4 py-2 text-left',
-              theme.pref === t.value && 'border-primary ring-2 ring-primary/30',
-            )}
-          >
-            <span className="font-medium">{t.label}</span>
-            <span className="text-sm text-muted-foreground">{t.detail}</span>
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-sm text-muted-foreground">Applies to this device only.</p>
+      <SegmentedControl
+        aria-label="Theme"
+        value={theme.pref}
+        onChange={theme.setTheme}
+        options={THEMES}
+        className="w-full sm:w-auto"
+      />
+      <p className="mt-2 text-sm text-muted-foreground">
+        {THEME_DETAIL[theme.pref]} Applies to this device only.
+      </p>
 
       <SectionTitle>Base currency</SectionTitle>
       <Card className="p-4">
