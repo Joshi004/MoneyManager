@@ -192,8 +192,8 @@ test('a label lists its transactions; an account filter shows its balance', asyn
   await expect(page.getByText(/hidden while a filter is set/)).toBeVisible();
   await expect(page.getByTestId('chart-income-spending')).toBeHidden();
   const balance = await chartTable(page, 'chart-balance');
-  await expect(row(balance, 'Jan 2019')).toContainText('₹120,000');
-  await expect(row(balance, 'Feb 2019')).toContainText('₹110,000');
+  await expect(row(balance, 'Jan 2019')).toContainText('₹1,20,000');
+  await expect(row(balance, 'Feb 2019')).toContainText('₹1,10,000');
 });
 
 test('the AED view converts each month at its own month-end rate', async ({ page }) => {
@@ -201,8 +201,20 @@ test('the AED view converts each month at its own month-end rate', async ({ page
   await page.getByLabel('Currency').selectOption('AED');
   await expect(page.getByTestId('report-period')).toContainText('in AED');
   const table = await chartTable(page, 'chart-total-cash');
-  // February's Total Cash 200,000 at the sheet's 22.5 → AED 8,888.89.
+  // February's Total Cash 2,00,000 at the sheet's 22.5 → AED 8,888.89.
   await expect(row(table, /Feb 2019/)).toContainText('8,888.89');
+});
+
+test('money axes read in lakhs and crores, and the summary tiles in whole rupees', async ({
+  page,
+}) => {
+  await page.goto(PERIOD_2019);
+  // Total Cash peaks near ₹3,80,000 in 2019: round steps of ₹1L (not ₹95K, ₹1.9L, ₹2.9L).
+  const axis = page
+    .getByRole('region', { name: 'Total Cash and net worth' })
+    .getByRole('application');
+  await expect(axis).toContainText(/₹0\s*₹1L\s*₹2L\s*₹3L\s*₹4L/);
+  await expect(page.getByTestId('report-totals')).not.toContainText(/₹[\d,]+\.\d/);
 });
 
 test('CSV exports: monthly summaries and a transactions range', async ({ page }) => {

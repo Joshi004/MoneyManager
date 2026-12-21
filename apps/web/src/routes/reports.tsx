@@ -5,7 +5,7 @@
  */
 import {
   currentMonth,
-  minorUnits,
+  niceAxisDomain,
   type ReportMonth,
   type ReportQuery,
   type ReportResponse,
@@ -28,7 +28,7 @@ import {
 import { AccountOptions } from '@/components/account-options';
 import { SyncIndicator } from '@/components/app-status';
 import { ChartCard, TooltipBox, type TableView, type TooltipRow } from '@/components/charts';
-import { axisProps, compactTick } from '@/lib/chart-format';
+import { axisProps } from '@/lib/chart-format';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -38,7 +38,7 @@ import { useAccounts, useCategories, useLabels, useReport, useSettings } from '@
 import { buildCategoryTree } from '@/lib/categories';
 import { CSV_TYPE, saveFile } from '@/lib/download';
 import { monthsCsv } from '@/lib/csv';
-import { useMoney } from '@/lib/format';
+import { useAxisMoney, useMoney } from '@/lib/format';
 import {
   PERIOD_LABEL,
   QUARTERLY_AFTER,
@@ -59,7 +59,10 @@ import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 
 const CHART_HEIGHT = 220;
 
-type Money = (minor: number, currency: string) => string;
+type Money = ReturnType<typeof useMoney>;
+
+/** Summary figures show whole units (D2); chart tables and lists stay exact. */
+const WHOLE = { whole: true } as const;
 
 export function ReportsPage() {
   const current = currentMonth();
@@ -380,9 +383,9 @@ function Totals({ report, money }: { report: ReportResponse; money: Money }) {
   const c = report.currency;
   return (
     <Card className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" data-testid="report-totals">
-      <Tile label="Income" value={money(t.income, c)} className="text-income" />
-      <Tile label="Spending" value={money(t.spending, c)} />
-      <Tile label="Savings" value={money(t.savings, c)} hint="closed and imported months" />
+      <Tile label="Income" value={money(t.income, c, WHOLE)} className="text-income" />
+      <Tile label="Spending" value={money(t.spending, c, WHOLE)} />
+      <Tile label="Savings" value={money(t.savings, c, WHOLE)} hint="closed and imported months" />
       <Tile label="Savings rate" value={percent(t.savingsRateBp)} />
     </Card>
   );
@@ -402,7 +405,9 @@ function Tile({
   return (
     <div>
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={`text-xl font-semibold tabular-nums ${className ?? ''}`}>{value}</p>
+      <p className={`text-xl font-semibold whitespace-nowrap tabular-nums ${className ?? ''}`}>
+        {value}
+      </p>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
@@ -486,12 +491,21 @@ function useSelection(buckets: readonly Bucket[]) {
   };
 }
 
-const yAxis = (currency: string) => ({
-  ...axisProps,
-  axisLine: false,
-  width: 44,
-  tickFormatter: (v: number) => compactTick(v, minorUnits(currency)),
-});
+/** Gridlines on a money axis: 4 equal steps of 1, 2 or 5 × 10ⁿ (niceAxisDomain). */
+const MONEY_INTERVALS = 4;
+
+/** Y-axis props for a money axis: round gridlines, compact labels that follow the number format. */
+function useMoneyAxis() {
+  const label = useAxisMoney();
+  return (currency: string) => ({
+    ...axisProps,
+    axisLine: false,
+    width: 56,
+    domain: (range: readonly [number, number]) => niceAxisDomain(range, MONEY_INTERVALS),
+    tickCount: MONEY_INTERVALS + 1,
+    tickFormatter: (v: number) => label(v, currency),
+  });
+}
 
 // ---------- Charts ----------
 
@@ -506,6 +520,7 @@ function IncomeSpendingChart({
   filters: ReportFilters;
   money: Money;
 }) {
+  const yAxis = useMoneyAxis();
   const rows = buckets.map((b) => ({
     label: b.label,
     income: sumFigure(b, 'income'),
@@ -547,14 +562,14 @@ function IncomeSpendingChart({
             <PanelLink to={transactionsLink(selected, filters)}>
               <span>Spending</span>
               <span className="tabular-nums">
-                {money(sumFigure(selected, 'spending') ?? 0, currency)}
+                {money(sumFigure(selected, 'spending') ?? 0, currency, WHOLE)}
               </span>
             </PanelLink>
             {selected.months.some((m) => m.kind === 'live') ? (
               <PanelLink to={transactionsLink(selected, filters, { kind: 'income' })}>
                 <span>Income</span>
                 <span className="tabular-nums">
-                  {money(sumFigure(selected, 'income') ?? 0, currency)}
+                  {money(sumFigure(selected, 'income') ?? 0, currency, WHOLE)}
                 </span>
               </PanelLink>
             ) : null}
@@ -698,6 +713,7 @@ function CategoryTrendChart({
   money: Money;
   categories: { id: string; name: string; sortOrder: number }[];
 }) {
+  const yAxis = useMoneyAxis();
   const series = useMemo(() => stackSeries(report, categories), [report, categories]);
   const rows = useMemo(() => stackRows(buckets, series), [buckets, series]);
   const { selected, select, onBar, clear } = useSelection(buckets);
@@ -816,8 +832,8 @@ function CategoryBreakdown({
               >
                 <div className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="truncate">{x.name}</span>
-                  <span className="font-medium tabular-nums">
-                    {money(x.amount, report.currency)}
+                  <span className="font-medium whitespace-nowrap tabular-nums">
+                    {money(x.amount, report.currency, WHOLE)}
                   </span>
                 </div>
                 <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
@@ -844,6 +860,7 @@ function TotalCashChart({
   currency: string;
   money: Money;
 }) {
+  const yAxis = useMoneyAxis();
   const shown = months.filter((m) => !m.combinedInto);
   if (!shown.some((m) => m.totalCash !== null)) return null;
   const rows = shown.map((m) => ({
@@ -922,6 +939,7 @@ function UnaccountedChart({
   currency: string;
   money: Money;
 }) {
+  const yAxis = useMoneyAxis();
   const rows = buckets.map((b) => ({
     label: b.label,
     recorded: sumFigure(b, 'unaccountedRecorded'),
@@ -1017,6 +1035,7 @@ function UnaccountedChart({
 }
 
 function BalanceChart({ report, money }: { report: ReportResponse; money: Money }) {
+  const yAxis = useMoneyAxis();
   const b = report.balance!;
   const rows = [
     ...b.points.map((p) => ({ label: shortMonth(p.month), balance: p.balance })),
@@ -1088,13 +1107,15 @@ function MerchantList({
             <span className="truncate">
               {m.name} <span className="text-muted-foreground">· {m.count}</span>
             </span>
-            <span className="font-medium tabular-nums">{money(m.amount, report.currency)}</span>
+            <span className="font-medium whitespace-nowrap tabular-nums">
+              {money(m.amount, report.currency, WHOLE)}
+            </span>
           </PanelLink>
         ))}
       </Card>
       {report.noMerchant.count > 0 ? (
         <p className="mt-1 px-2 text-xs text-muted-foreground">
-          {money(report.noMerchant.amount, report.currency)} in {report.noMerchant.count}{' '}
+          {money(report.noMerchant.amount, report.currency, WHOLE)} in {report.noMerchant.count}{' '}
           transaction{report.noMerchant.count === 1 ? '' : 's'} without a merchant isn't listed.
         </p>
       ) : null}
@@ -1121,7 +1142,9 @@ function LabelList({
         {report.labels.map((l) => (
           <PanelLink key={l.labelId} to={transactionsLink(range, filters, { label: l.labelId })}>
             <span className="truncate">{l.name}</span>
-            <span className="font-medium tabular-nums">{money(l.amount, report.currency)}</span>
+            <span className="font-medium whitespace-nowrap tabular-nums">
+              {money(l.amount, report.currency, WHOLE)}
+            </span>
           </PanelLink>
         ))}
       </Card>

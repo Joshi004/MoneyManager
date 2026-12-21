@@ -51,7 +51,8 @@ test('sub-categories can be picked and roll up into the parent on Home', async (
   await page.goto('/');
   await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹650');
   // The breakdown is in INR: ₹650 plus the AED 50 Carrefour expense (₹1,164.06 at E2E rates).
-  await expect(page.getByRole('link', { name: /^Food\s*₹1,814\.06/ })).toBeVisible();
+  // Category totals show whole rupees (D2): ₹1,814.06 reads ₹1,814.
+  await expect(page.getByRole('link', { name: /^Food\s*₹1,814$/ })).toBeVisible();
 });
 
 test('a refund reduces spending', async ({ page }) => {

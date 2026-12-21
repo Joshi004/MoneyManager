@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { MONTH_RE, isValidDate, isoUtcOffset } from './dates';
 import { FOLIO_STATUSES, INSTRUMENT_TYPES } from './investments';
+import { DEFAULT_DIGIT_GROUPING } from './money';
 
 // ---------- Primitives ----------
 
@@ -224,7 +225,10 @@ export const SettingsSchema = z.object({
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
-export const DEFAULT_SETTINGS: Settings = { baseCurrency: 'INR', digitGrouping: 'international' };
+export const DEFAULT_SETTINGS: Settings = {
+  baseCurrency: 'INR',
+  digitGrouping: DEFAULT_DIGIT_GROUPING,
+};
 
 // ---------- API inputs ----------
 

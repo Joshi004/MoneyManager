@@ -29,7 +29,7 @@
 | Phase | Name | Size | Depends on | Status | Verified on |
 |---|---|---|---|---|---|
 | U0 | Decisions and spec | S | — | 🔍 | |
-| U1 | Indian number format everywhere | S | U0 | ⬜ | |
+| U1 | Indian number format everywhere | S | U0 | 🔍 | |
 | U2 | Message decision log (data for a future model) | M | U0 | ⬜ | |
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | ⬜ | |
 | U4 | App shell and navigation | M | U3 | ⬜ | |
@@ -377,7 +377,7 @@ You read this plan and answer the decisions in §7, or accept the recommendation
 
 ## Phase U1: Indian number format everywhere
 
-**Status:** ⬜ · **Size:** S · **Depends on:** U0 · **Feedback:** FB1 · **Research:** [03 §5](docs/ux/research/03-budgets-home-numbers.md#5-indian-number-format) · **Decisions:** D2
+**Status:** 🔍 · **Size:** S · **Depends on:** U0 · **Feedback:** FB1 · **Research:** [03 §5](docs/ux/research/03-budgets-home-numbers.md#5-indian-number-format) · **Decisions:** D2
 
 ### In plain words
 Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, ₹1.2L, ₹3.4Cr, totals show whole rupees, and long figures never break over two lines. The International option stays in Settings. Dates and times read the same on every page.
@@ -413,12 +413,12 @@ Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, �
 **Out:** grouping while an amount is typed (U7); any layout change.
 
 ### 🤖 Agent checklist
-- [ ] U1.1 Core: `DEFAULT_SETTINGS.digitGrouping = 'indian'`; `formatMoney` with `signDisplay: 'negative'` and a `whole` option; `formatCompact`. Unit tests: the sample table of 03 §5, negatives, zero and −0, JPY (no decimals), AED, rounding to whole units.
-- [ ] U1.2 Web: `useMoney` / `useUnits` and Settings fall back to `DEFAULT_SETTINGS`; `compactTick` replaced by `formatCompact` in every chart; `whole` on the summary figures listed in Scope; amounts `whitespace-nowrap` and `tabular-nums` (Portfolio's P&L stays on one line at 430 px).
-- [ ] U1.3 One `formatDateTime` helper in the style transaction rows already use; System status uses it.
-- [ ] U1.4 Settings: the section is named **Number format**, each option with an example (12,34,567.89 · 1,234,567.89); the stale base-currency note ("Until then, totals are shown separately for each currency") removed.
-- [ ] U1.5 Tests: the nine E2E assertions in Indian grouping (the E2E database starts with the new default); `03-categories-settings` switches to International and back; web helper tests.
-- [ ] U1.6 DESIGN.md (§4 formatting, §7, a §8 decision row), completion record; 🙋 deploy with approval.
+- [x] U1.1 Core: `DEFAULT_SETTINGS.digitGrouping = 'indian'`; `formatMoney` with `signDisplay: 'negative'` and a `whole` option; `formatCompact`. Unit tests: the sample table of 03 §5, negatives, zero and −0, JPY (no decimals), AED, rounding to whole units.
+- [x] U1.2 Web: `useMoney` / `useUnits` and Settings fall back to `DEFAULT_SETTINGS`; `compactTick` replaced by `formatCompact` in every chart; `whole` on the summary figures listed in Scope; amounts `whitespace-nowrap` and `tabular-nums` (Portfolio's P&L stays on one line at 430 px).
+- [x] U1.3 One `formatDateTime` helper in the style transaction rows already use; System status uses it.
+- [x] U1.4 Settings: the section is named **Number format**, each option with an example (12,34,567.89 · 1,234,567.89); the stale base-currency note ("Until then, totals are shown separately for each currency") removed.
+- [x] U1.5 Tests: the nine E2E assertions in Indian grouping (the E2E database starts with the new default); `03-categories-settings` switches to International and back; web helper tests.
+- [x] U1.6 DESIGN.md (§4 formatting, §7, a §8 decision row), completion record. 🙋 Deploy: waiting for the owner's approval.
 
 ### 🧪 How you verify
 1. Settings → Number format → **Indian** → Home and Reports show amounts such as ₹12,34,567; Reports' axes read ₹50K, ₹1.2L, ₹1Cr.
@@ -428,12 +428,36 @@ Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, �
 5. System status shows dates in the same style as the rest of the app.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-21 (not deployed: waiting for approval)
 - What was built (key files):
-- New dependencies:
+  - `packages/core/src/money.ts`: `DEFAULT_DIGIT_GROUPING = 'indian'` (used by `DEFAULT_SETTINGS`); `formatMoney` with the `whole` option and `signDisplay: 'negative'` / `'exceptZero'`; `formatCompact` (K, L, Cr; `en-US` compact for International); `formatAxisMoney` and `niceAxisDomain` for chart axes. Tests in `money.test.ts`: the research 03 §5 sample table, carry-up, zero and −0, negatives, whole rounding, AED, JPY, KWD, axis labels and domains.
+  - `apps/web/src/lib/format.ts`: `useMoney` / `useUnits` fall back to `DEFAULT_SETTINGS`; `useAxisMoney`. `lib/chart-format.ts`: `compactTick` removed.
+  - `routes/reports.tsx`: `useMoneyAxis()` on all 5 money Y-axes (round domain, 5 ticks, width 56). Whole units on the tiles, the selected-period links, Category breakdown, merchants and labels. Chart tooltips, Table views and CSV stay exact.
+  - Whole units and `whitespace-nowrap`:
+    - `routes/home.tsx`: totals, category totals, group totals, net worth, Investments card;
+    - `routes/portfolio.tsx`: total cards, invested, P&L, realized, charges. Holdings rows stay exact and don't wrap.
+  - `routes/instrument.tsx`: figures don't wrap.
+  - `lib/dates.ts`: `formatDateTime` ("Today, 13:05"), with tests; used by `routes/system-status.tsx`.
+  - `routes/settings.tsx`: **Number format**, Indian first, examples ₹12,34,567.89 / ₹1,234,567.89; the stale base-currency note replaced. `routes/more.tsx`: the hint reads "Number format, base currency".
+  - Tests:
+    - `apps/api/test/summary.test.ts`: the default is `indian`;
+    - E2E `01`, `02`, `10`, `12`: amounts in Indian grouping and whole totals;
+    - `03`: the Indian default, switch to International and back;
+    - `10`: a new test that the Total Cash axis reads ₹0 ₹1L ₹2L ₹3L ₹4L and the tiles have no paise.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - No SPEC change: §6.12 (v0.30) already describes what was built.
+  - Only Reports has charts: Portfolio and the instrument page have none, contrary to §Context.
+  - 8 E2E assertions changed, not 9 (`10-reports` line 204 is a comment). Also changed: `02-transactions` (Home category total, now whole) and `12-portfolio` (total, now whole).
+  - Added `formatAxisMoney` and `niceAxisDomain`. Recharts' own steps (₹95K, ₹2.85L) gave a gridline the label "₹2.9L" once ticks had one decimal. The research's "round steps" needed both.
+  - Whole units also on Reports' Category breakdown, merchants and labels: they are totals under the D2 policy.
 - Known issues / follow-ups:
+  - **Pre-existing E2E failure, not from U1:** `18-inbox` "HDFC NEFT twins…" clicks `getByRole('button', { name: 'Groceries', exact: true })`, which now matches two chips: a recent category and the top-level one. It fails the same way on an untouched copy of HEAD (run 2026-12-21), so it depends on the date. The category picker is redesigned in U7. Final run otherwise: 81 passed, 2 skipped after the failure.
+  - Production and the local dev database keep the stored `"international"` (seed `INSERT OR IGNORE`): open **Settings → Number format → Indian** once on each.
 - Notes for the next phase:
+  - Use `money(x, c, { whole: true })` for any new total, budget or tile. Exact amounts in lists.
+  - New money charts take their Y-axis props from `useMoneyAxis()` (Reports), or from `useAxisMoney()` with `niceAxisDomain()`.
+  - `formatDateTime` is the one date-and-time label.
 - Owner verified on:
 
 ---

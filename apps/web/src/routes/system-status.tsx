@@ -6,6 +6,7 @@ import { ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/misc';
 import { formatUpdatedAgo, useJobs, useRunJob } from '@/data';
+import { formatDateTime } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
 /** More → System status: scheduled jobs, their last runs and Run now (PLAN 3.10). */
@@ -61,7 +62,7 @@ function StatusBadge({ status }: { status: JobRun['status'] }) {
 }
 
 function when(iso: string): string {
-  return `${formatUpdatedAgo(Date.parse(iso), Date.now())} · ${new Date(iso).toLocaleString()}`;
+  return `${formatUpdatedAgo(Date.parse(iso), Date.now())} · ${formatDateTime(iso)}`;
 }
 
 function JobCard({ job }: { job: JobInfo }) {

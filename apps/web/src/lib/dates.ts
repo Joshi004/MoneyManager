@@ -25,6 +25,16 @@ export function dayLabel(date: string, today: string = todayLocal()): string {
   });
 }
 
+/**
+ * A moment on this device's clock, in the style of the day headings: "Today, 13:05",
+ * "Wed 17 Dec, 13:05", "Mon, 1 Dec 2025, 13:05". One format for every date and time shown.
+ */
+export function formatDateTime(iso: string, today: string = todayLocal()): string {
+  const d = new Date(iso);
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${dayLabel(todayLocal(d), today)}, ${hhmm}`;
+}
+
 /** "1 Dec 2026". */
 export function shortDate(date: string): string {
   return parse(date).toLocaleDateString('en-GB', {

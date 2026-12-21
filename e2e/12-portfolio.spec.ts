@@ -54,8 +54,8 @@ test('the portfolio lists holdings with the sheet’s columns; a holding’s pag
     totals: { all: { currentValue: number } };
   };
   const cv = api.totals.all.currentValue;
-  const whole = Math.trunc(cv / 100).toLocaleString('en-US');
-  const rupees = cv % 100 ? `${whole}.${String(cv % 100).padStart(2, '0')}` : whole;
+  // Totals show whole rupees in Indian grouping (D2).
+  const rupees = Math.round(cv / 100).toLocaleString('en-IN');
   await expect(page.getByTestId('portfolio-total')).toContainText(`₹${rupees}`);
 
   const gamma = page

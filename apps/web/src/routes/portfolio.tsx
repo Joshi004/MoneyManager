@@ -33,6 +33,10 @@ import { pnlClass, signedPercent, TYPE_LABEL } from '@/lib/portfolio';
 import { percent } from '@/lib/report-view';
 import { cn } from '@/lib/utils';
 
+/** Portfolio totals show whole units (D2); holdings and prices stay exact. */
+const WHOLE = { whole: true } as const;
+const SIGNED_WHOLE = { signed: true, whole: true } as const;
+
 type HoldingView = PortfolioView['holdings'][number];
 
 /** Nothing held any more: no units and no pending buys. */
@@ -276,8 +280,8 @@ function Totals({ p }: { p: PortfolioView }) {
     <div className="space-y-3">
       <Card className="p-4" data-testid="portfolio-total">
         <p className="text-sm text-muted-foreground">Current value</p>
-        <p className="text-3xl font-semibold tabular-nums">
-          {money(all.currentValue, p.currency)}
+        <p className="text-3xl font-semibold whitespace-nowrap tabular-nums">
+          {money(all.currentValue, p.currency, WHOLE)}
           {all.complete ? null : <span className="text-base text-muted-foreground"> +?</span>}
         </p>
         <TotalsLine t={all} currency={p.currency} />
@@ -286,8 +290,8 @@ function Totals({ p }: { p: PortfolioView }) {
         {(['equity', 'mf'] as const).map((type) => (
           <Card key={type} className="p-4" data-testid={`portfolio-total-${type}`}>
             <p className="text-sm text-muted-foreground">{TYPE_LABEL[type]}</p>
-            <p className="text-lg font-semibold tabular-nums">
-              {money(p.totals[type].currentValue, p.currency)}
+            <p className="text-lg font-semibold whitespace-nowrap tabular-nums">
+              {money(p.totals[type].currentValue, p.currency, WHOLE)}
             </p>
             <TotalsLine t={p.totals[type]} currency={p.currency} compact />
           </Card>
@@ -316,25 +320,25 @@ function TotalsLine({
     >
       <div>
         <dt className="text-muted-foreground">Invested</dt>
-        <dd className="tabular-nums">{money(t.invested, currency)}</dd>
+        <dd className="whitespace-nowrap tabular-nums">{money(t.invested, currency, WHOLE)}</dd>
       </div>
       <div>
         <dt className="text-muted-foreground">P&amp;L</dt>
-        <dd className={cn('tabular-nums', pnlClass(t.unrealizedPnl))}>
-          {money(t.unrealizedPnl, currency, { signed: true })} ({signedPercent(t.growthBp)})
+        <dd className={cn('whitespace-nowrap tabular-nums', pnlClass(t.unrealizedPnl))}>
+          {money(t.unrealizedPnl, currency, SIGNED_WHOLE)} ({signedPercent(t.growthBp)})
         </dd>
       </div>
       {compact ? null : (
         <>
           <div>
             <dt className="text-muted-foreground">Realized</dt>
-            <dd className={cn('tabular-nums', pnlClass(t.realizedPnl))}>
-              {money(t.realizedPnl, currency, { signed: true })}
+            <dd className={cn('whitespace-nowrap tabular-nums', pnlClass(t.realizedPnl))}>
+              {money(t.realizedPnl, currency, SIGNED_WHOLE)}
             </dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Charges</dt>
-            <dd className="tabular-nums">{money(t.charges, currency)}</dd>
+            <dd className="whitespace-nowrap tabular-nums">{money(t.charges, currency, WHOLE)}</dd>
           </div>
         </>
       )}
@@ -378,13 +382,16 @@ function HoldingsGroup({ title, holdings }: { title?: string; holdings: HoldingV
               </span>
             </span>
             <span className="text-right">
-              <span className="block font-medium tabular-nums">
+              <span className="block font-medium whitespace-nowrap tabular-nums">
                 {h.valuation.currentValue === null
                   ? 'No price'
                   : money(h.valuation.currentValue, h.currency)}
               </span>
               <span
-                className={cn('block text-xs tabular-nums', pnlClass(h.valuation.unrealizedPnl))}
+                className={cn(
+                  'block text-xs whitespace-nowrap tabular-nums',
+                  pnlClass(h.valuation.unrealizedPnl),
+                )}
               >
                 {h.valuation.unrealizedPnl === null
                   ? '–'

@@ -33,6 +33,9 @@ import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 import { pnlClass, signedPercent } from '@/lib/portfolio';
 import { cn } from '@/lib/utils';
 
+/** Totals, net worth and the portfolio show whole units (D2); balances and rows stay exact. */
+const WHOLE = { whole: true } as const;
+
 export function HomePage() {
   const [month, setMonth] = useMonthParam();
   const summary = useSummary(month);
@@ -163,7 +166,9 @@ export function HomePage() {
               >
                 <span className="uppercase">{ACCOUNT_GROUP_LABEL[g.type]}</span>
                 {g.totalBase === null ? null : (
-                  <span className="tabular-nums">{money(g.totalBase, base)}</span>
+                  <span className="whitespace-nowrap tabular-nums">
+                    {money(g.totalBase, base, WHOLE)}
+                  </span>
                 )}
               </div>
               {g.accounts.map((a) => (
@@ -259,17 +264,19 @@ function TotalsCard({ totals: t, label }: { totals: CurrencyTotals; label: strin
       <div className="mt-2 grid grid-cols-2 gap-3">
         <div>
           <p className="text-sm text-muted-foreground">Spending</p>
-          <p className="text-2xl font-semibold tabular-nums">{money(t.spending, t.currency)}</p>
+          <p className="text-2xl font-semibold whitespace-nowrap tabular-nums">
+            {money(t.spending, t.currency, WHOLE)}
+          </p>
           {t.refunds > 0 ? (
             <p className="text-xs text-muted-foreground">
-              after {money(t.refunds, t.currency)} refunds
+              after {money(t.refunds, t.currency, WHOLE)} refunds
             </p>
           ) : null}
         </div>
         <div>
           <p className="text-sm text-muted-foreground">Income</p>
-          <p className="text-2xl font-semibold text-income tabular-nums">
-            {money(t.income, t.currency)}
+          <p className="text-2xl font-semibold whitespace-nowrap text-income tabular-nums">
+            {money(t.income, t.currency, WHOLE)}
           </p>
         </div>
       </div>
@@ -291,7 +298,9 @@ function CategoryBreakdown({ totals, month }: { totals: CurrencyTotals; month: s
             >
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="truncate">{c.name}</span>
-                <span className="font-medium tabular-nums">{money(c.amount, totals.currency)}</span>
+                <span className="font-medium whitespace-nowrap tabular-nums">
+                  {money(c.amount, totals.currency, WHOLE)}
+                </span>
               </div>
               <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
                 <div
@@ -319,15 +328,18 @@ function NetWorthCard({ base }: { base: string }) {
   const line = (label: string, value: number) => (
     <div className="flex justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="tabular-nums">{money(value, base)}</span>
+      <span className="whitespace-nowrap tabular-nums">{money(value, base, WHOLE)}</span>
     </div>
   );
   return (
     <>
       <SectionTitle>Net worth</SectionTitle>
       <Card className="space-y-2 p-4" data-testid="net-worth">
-        <div className="text-2xl font-semibold tabular-nums" data-testid="net-worth-total">
-          {money(w.total, base)}
+        <div
+          className="text-2xl font-semibold whitespace-nowrap tabular-nums"
+          data-testid="net-worth-total"
+        >
+          {money(w.total, base, WHOLE)}
         </div>
         <div className="space-y-1 text-sm">
           {line('Cash', w.cash)}
@@ -360,14 +372,19 @@ function PortfolioCard() {
         <Card className="flex min-h-16 items-center gap-3 p-4 hover:bg-accent/60">
           <span className="flex-1">
             <span className="block text-sm text-muted-foreground">
-              Portfolio · invested {money(all.invested, p.currency)}
+              Portfolio · invested {money(all.invested, p.currency, WHOLE)}
             </span>
-            <span className="block text-xl font-semibold tabular-nums">
-              {money(all.currentValue, p.currency)}
+            <span className="block text-xl font-semibold whitespace-nowrap tabular-nums">
+              {money(all.currentValue, p.currency, WHOLE)}
             </span>
           </span>
-          <span className={cn('text-right text-sm tabular-nums', pnlClass(all.unrealizedPnl))}>
-            {money(all.unrealizedPnl, p.currency, { signed: true })}
+          <span
+            className={cn(
+              'text-right text-sm whitespace-nowrap tabular-nums',
+              pnlClass(all.unrealizedPnl),
+            )}
+          >
+            {money(all.unrealizedPnl, p.currency, { signed: true, whole: true })}
             <span className="block">{signedPercent(all.growthBp)}</span>
           </span>
           <ChevronRightIcon className="size-4 text-muted-foreground" />

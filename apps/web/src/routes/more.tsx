@@ -42,7 +42,7 @@ const ITEMS = [
   {
     to: '/more/settings',
     label: 'Settings',
-    hint: 'Digit grouping, base currency',
+    hint: 'Number format, base currency',
     icon: SettingsIcon,
   },
   {

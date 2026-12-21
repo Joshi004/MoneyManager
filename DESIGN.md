@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | How the app is built: structure, data model, API, screens, calculations and key decisions |
 | **Read with** | [SPEC.md](SPEC.md) (what and why) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (phases) · [UX_PLAN.md](UX_PLAN.md) (Milestone F, the UX overhaul) · [AGENTS.md](AGENTS.md) (rules) |
-| **Last updated** | 2026-12-21 (Milestone F planned, SPEC v0.30; §24 stub) |
+| **Last updated** | 2026-12-21 (Phase U1: number format; Milestone F planned, SPEC v0.30; §24 stub) |
 
 Every phase updates this document for the tables, endpoints, screens and jobs it adds or changes.
 
@@ -295,7 +295,7 @@ An instrument's **current price** (SPEC v0.17): `id`, `instrument_id` (FK), `dat
 
 ### settings
 
-Key/value rows: `id`, `key` (unique), `value` (JSON text), timestamps. Keys: `baseCurrency` (default `"INR"`), `digitGrouping` (`"international"` | `"indian"`). Unknown keys are ignored; invalid values fall back to defaults.
+Key/value rows: `id`, `key` (unique), `value` (JSON text), timestamps. Keys: `baseCurrency` (default `"INR"`), `digitGrouping` (`"indian"` (default, D2) | `"international"`). The seed inserts defaults with `INSERT OR IGNORE`, so a changed default reaches only new databases. Unknown keys are ignored; invalid values fall back to defaults.
 
 ### Migrations and seed
 
@@ -392,7 +392,7 @@ Credit cards are liabilities: their balance is negative when money is owed. A ca
   - `byType` and `bySector` (equity sector or MF category; `Unclassified` when none), largest first, dropping empty slices.
   - A holding sold to zero stays listed with a zero share. Instruments in another currency are left out (`otherCurrency`); Phase 7 holds INR only.
 
-**Money** (`money.ts`): `minorUnits()` reads the currency's decimals from `Intl` (INR/AED/USD 2, JPY 0, KWD 3). `parseAmount()` turns typed text into minor units with string and integer arithmetic only (no floats). `formatMoney()` formats with international (`123,456`) or Indian (`1,23,456`) grouping, showing decimals only when needed.
+**Money** (`money.ts`): `minorUnits()` reads the currency's decimals from `Intl` (INR/AED/USD 2, JPY 0, KWD 3). `parseAmount()` turns typed text into minor units with string and integer arithmetic only (no floats). `formatMoney()` formats with Indian (`1,23,456`, the default, D2) or international (`123,456`) grouping, showing decimals only when needed; `whole` rounds to whole units (totals, net worth, P&L, summary tiles); `signDisplay` is `negative` (or `exceptZero` with `signed`), so zero never reads "-₹0". `formatCompact()` gives chart-axis and small-tile figures: K, L and Cr with one decimal (₹50K, ₹1.2L, ₹3.4Cr; 99,950 carries to ₹1L), or `en-US` compact (₹1.2M) with international grouping. `formatAxisMoney()` uses it when one decimal is exact and the whole amount otherwise; `niceAxisDomain()` gives a money axis 4 steps of 1, 2 or 5 × 10ⁿ from zero, so ticks land on round amounts. All are display only (R13).
 
 **Performance note:** balances load the minimal columns of every confirmed transaction and sum in the Worker. That's fine at a single user's volume; if imported history (Phase 5) makes it slow, move the sums into SQL aggregates while keeping `transactionEffect` as the definition. Measured in production on 2026-12-19 (1,564 transactions): `GET /accounts` 5–27 ms of CPU, over the free plan's 10 ms on half its calls; planned as the Phase 14 item "Worker CPU".
 
@@ -525,7 +525,7 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 | `/months/:month` | Month summary: lock state with **Unlock month** (reason dialog) or **Close month**; each account's actual vs expected and gap; the tally; sheet figures; spending and income by category; notes; unlock log |
 | `/months/:month/close` | The Close Month wizard (`?step=balances|review|lock`; `/months/close` redirects to last month). **Balances**: expected beside an actual input with **Matches**; month-end (and, without a previous close, opening) rates per foreign currency with **Change**; **Month-end prices** (Phase 8.7): each instrument held at the month's end with its units, price (date and source) with **Change**, or an input when there's none, and its value; opening the step fetches the missing ones (`useFetchMonthPrices`: stocks, then funds, until none is left untried), **Fetch again** retries, and **Save and review** saves the owner's prices first. An `other` account's gap reads "value up/down by …" with **Record as value change**. **Review**: each gap with **Add a forgotten transaction** (`/add?accountId=&date=<last day>&returnTo=…`) or **Record gap as Unaccounted** (confirmed); the tally and sheet figures. **Lock**: the blockers, optional notes, **Lock month** |
 | `/more/categories` | Expense/Income tabs; tree; add, add sub-category, rename, archive/restore; archived section |
-| `/more/settings` | Digit grouping (international / Indian); base currency (shown; read-only) |
+| `/more/settings` | Number format (Indian / International, each with an example); base currency (shown; read-only) |
 | `/more/system` | System status: each job's schedule, last run (status, time, message), last success and **Run now**; the 20 most recent runs |
 
 The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: `data/months.ts` (`useMonths`, `useMonth`, `useSaveSnapshots`, `useSaveMonthRates`, `useSaveMonthPrices`, `useFetchMonthPrices`, `useRecordGap`, `useLockMonth`, `useUnlockMonth`). Month mutations write the returned `MonthDetail` into the cache and invalidate months, transactions, summary and accounts; transaction and account changes invalidate `months` too. Every URL update goes through `lib/use-url-params.ts`, which builds each change on the latest *requested* params rather than the last rendered URL (React Router applies URL updates asynchronously; quick successive changes used to overwrite each other).
@@ -661,6 +661,16 @@ The month is kept in `?month=YYYY-MM` (absent = the current month). Month data: 
 | A group's account comes from whichever of its messages identifies one | HDFC's NEFT confirmation has no digits; its twin debit alert does |
 | A pasted message takes the browser's UTC offset; a printed time is converted to it | The event's local time is where the phone was (an IST-printed 13:05 is 11:35 in Dubai) |
 | Committed SMS fixtures use new random digits per template, not a digit map | A digit-for-digit mapping is reversible (R10) |
+
+**Milestone F (UX overhaul)**
+
+| Decision | Why |
+|---|---|
+| U1: Indian grouping by default for every currency (D2); `en-IN` and `en-US` differ only from 1,00,000 up | The owner reads lakhs and crores; `parseAmount` already ignores commas, so typing is unaffected |
+| U1: an own compact formatter (K, L, Cr, one decimal), not `Intl` compact with `en-IN` | `en-IN` compact gives two significant digits (₹12L) and engines disagree on `compactDisplay: 'long'`; `currencySign: 'accounting'` drops Indian grouping (research 03 §5) |
+| U1: money axes get a domain of 4 steps of 1, 2 or 5 × 10ⁿ (`niceAxisDomain`), and a label falls back to the whole amount when one decimal isn't exact | Recharts' own steps (₹95K, ₹2.85L) labelled a gridline "₹2.9L" once one decimal was used |
+| U1: whole units on totals (Home, Reports' tiles and breakdowns, Portfolio's totals); exact amounts in lists, balances, month-close figures, chart tables and CSV | One decimal policy (SPEC §6.12); the figures a user reconciles stay exact |
+| U1: one date-and-time label, `formatDateTime` ("Today, 13:05"), built on `dayLabel` | System status printed the browser's `toLocaleString()`, unlike every other screen |
 
 ## 9. Testing
 

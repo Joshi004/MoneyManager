@@ -1,4 +1,4 @@
-/** Categories (add, sub-category, rename, archive, restore) and Settings (digit grouping). */
+/** Categories (add, sub-category, rename, archive, restore) and Settings (number format). */
 import { expect, test } from '@playwright/test';
 import { accountRow, expectToast } from './helpers';
 
@@ -73,16 +73,30 @@ test('income categories are listed separately', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Groceries/ })).toHaveCount(0);
 });
 
-test('Indian digit grouping changes how amounts are shown', async ({ page }) => {
+test('the number format is Indian by default and can be switched to International', async ({
+  page,
+}) => {
   await page.goto('/more/settings');
-  await page.getByRole('radio', { name: /Indian/ }).click();
-  await expectToast(page, 'Saved');
+  const format = page.getByRole('radiogroup', { name: 'Number format' });
+  await expect(format.getByRole('radio', { name: /Indian/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(format.getByRole('radio', { name: /Indian/ })).toContainText('₹12,34,567.89');
+  await expect(format.getByRole('radio', { name: /International/ })).toContainText('₹1,234,567.89');
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,83,');
 
   await page.goto('/more/settings');
-  await page.getByRole('radio', { name: /International/ }).click();
+  await format.getByRole('radio', { name: /International/ }).click();
   await expectToast(page, 'Saved');
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC')).toContainText('₹183,');
+
+  // Back to Indian, so the specs after this one read lakhs and crores.
+  await page.goto('/more/settings');
+  await format.getByRole('radio', { name: /Indian/ }).click();
+  await expectToast(page, 'Saved');
+  await page.goto('/accounts');
+  await expect(accountRow(page, 'HDFC')).toContainText('₹1,83,');
 });

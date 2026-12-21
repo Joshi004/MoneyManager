@@ -142,7 +142,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
         <div className="flex items-start gap-3">
           <div className="flex-1">
             <p className="text-sm text-muted-foreground">Current value</p>
-            <p className="text-3xl font-semibold tabular-nums">
+            <p className="text-3xl font-semibold whitespace-nowrap tabular-nums">
               {h.valuation.currentValue === null
                 ? 'No price'
                 : money(h.valuation.currentValue, i.currency)}
@@ -387,7 +387,7 @@ function Stat({
   return (
     <div>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className={cn('tabular-nums', className)} data-testid={testId}>
+      <dd className={cn('whitespace-nowrap tabular-nums', className)} data-testid={testId}>
         {children}
       </dd>
     </div>

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, minorUnits, parseAmount, toDecimalString } from './money';
+import {
+  formatAxisMoney,
+  formatCompact,
+  formatMoney,
+  minorUnits,
+  niceAxisDomain,
+  parseAmount,
+  toDecimalString,
+} from './money';
 
 describe('minorUnits', () => {
   it.each([
@@ -96,12 +104,36 @@ describe('toDecimalString', () => {
 });
 
 describe('formatMoney', () => {
-  it('uses international grouping by default, like the sheet', () => {
-    expect(formatMoney(12345600, 'INR')).toBe('₹123,456');
+  it('uses Indian grouping by default (D2)', () => {
+    expect(formatMoney(12345600, 'INR')).toBe('₹1,23,456');
+    expect(formatMoney(123456789, 'INR')).toBe('₹12,34,567.89');
   });
 
-  it('supports Indian grouping', () => {
-    expect(formatMoney(12345600, 'INR', { grouping: 'indian' })).toBe('₹1,23,456');
+  it('supports international grouping', () => {
+    expect(formatMoney(12345600, 'INR', { grouping: 'international' })).toBe('₹123,456');
+    expect(formatMoney(123456789, 'INR', { grouping: 'international' })).toBe('₹1,234,567.89');
+  });
+
+  it('groups every currency the same way, with its symbol or code', () => {
+    expect(formatMoney(12345650, 'AED')).toBe('AED\u00a01,23,456.50');
+    expect(formatMoney(12345650, 'USD')).toBe('$1,23,456.50');
+    expect(formatMoney(1234567, 'JPY')).toBe('¥12,34,567');
+    expect(formatMoney(1234567, 'KWD')).toBe('KWD\u00a01,234.567');
+  });
+
+  it('never shows a minus on zero', () => {
+    expect(formatMoney(0, 'INR')).toBe('₹0');
+    expect(formatMoney(-0, 'INR')).toBe('₹0');
+    expect(formatMoney(0, 'INR', { signed: true })).toBe('₹0');
+    expect(formatMoney(-40, 'INR', { whole: true })).toBe('₹0');
+  });
+
+  it('rounds to whole units for totals', () => {
+    expect(formatMoney(123456789, 'INR', { whole: true })).toBe('₹12,34,568');
+    expect(formatMoney(123456749, 'INR', { whole: true })).toBe('₹12,34,567');
+    expect(formatMoney(-123456789, 'INR', { whole: true })).toBe('-₹12,34,568');
+    expect(formatMoney(123450, 'INR', { whole: true, signed: true })).toBe('+₹1,235');
+    expect(formatMoney(1234567, 'JPY', { whole: true })).toBe('¥12,34,567');
   });
 
   it('shows decimals only when needed, unless asked', () => {
@@ -123,5 +155,83 @@ describe('formatMoney', () => {
   it('can omit the symbol and show a sign', () => {
     expect(formatMoney(123450, 'INR', { symbol: false })).toBe('1,234.50');
     expect(formatMoney(45000, 'INR', { signed: true })).toBe('+₹450');
+  });
+});
+
+describe('formatCompact', () => {
+  const inr = (major: number) => formatCompact(Math.round(major * 100), 'INR');
+
+  it('uses K, L and Cr with one decimal (research 03 §5)', () => {
+    expect(inr(950)).toBe('₹950');
+    expect(inr(999.4)).toBe('₹999');
+    expect(inr(1000)).toBe('₹1K');
+    expect(inr(12345)).toBe('₹12.3K');
+    expect(inr(50000)).toBe('₹50K');
+    expect(inr(95000)).toBe('₹95K');
+    expect(inr(99949)).toBe('₹99.9K');
+    expect(inr(150000)).toBe('₹1.5L');
+    expect(inr(1234567)).toBe('₹12.3L');
+    expect(inr(34000000)).toBe('₹3.4Cr');
+    expect(inr(12345678901)).toBe('₹1,234.6Cr');
+  });
+
+  it('carries up to the next unit instead of showing 100K or 100L', () => {
+    expect(inr(99950)).toBe('₹1L');
+    expect(inr(9995000)).toBe('₹1Cr');
+  });
+
+  it('handles zero and negatives', () => {
+    expect(inr(0)).toBe('₹0');
+    expect(formatCompact(-0, 'INR')).toBe('₹0');
+    expect(inr(-50000)).toBe('-₹50K');
+    expect(inr(-1234567)).toBe('-₹12.3L');
+  });
+
+  it('keeps the currency code for other currencies', () => {
+    expect(formatCompact(12345650, 'AED')).toBe('AED\u00a01.2L');
+    expect(formatCompact(5000000, 'JPY')).toBe('¥50L');
+  });
+
+  it('follows international grouping', () => {
+    expect(formatCompact(123456700, 'INR', 'international')).toBe('₹1.2M');
+    expect(formatCompact(5000000, 'INR', 'international')).toBe('₹50K');
+    expect(formatCompact(-5000000, 'INR', 'international')).toBe('-₹50K');
+  });
+});
+
+describe('formatAxisMoney', () => {
+  it('is compact when one decimal is exact', () => {
+    expect(formatAxisMoney(5000000, 'INR')).toBe('₹50K');
+    expect(formatAxisMoney(15000000, 'INR')).toBe('₹1.5L');
+    expect(formatAxisMoney(0, 'INR')).toBe('₹0');
+    expect(formatAxisMoney(-2000000, 'INR')).toBe('-₹20K');
+    expect(formatAxisMoney(150000000, 'INR', 'international')).toBe('₹1.5M');
+  });
+
+  it('shows the whole amount rather than a rounded label', () => {
+    expect(formatAxisMoney(28500000, 'INR')).toBe('₹2,85,000');
+    expect(formatAxisMoney(10200000, 'INR')).toBe('₹1,02,000');
+    expect(formatAxisMoney(128500000, 'INR', 'international')).toBe('₹1,285,000');
+  });
+});
+
+describe('niceAxisDomain', () => {
+  it('uses four steps of 1, 2 or 5 × 10ⁿ from zero', () => {
+    // Total Cash up to ₹3,80,000: steps of ₹1L, not ₹95K.
+    expect(niceAxisDomain([0, 38000000])).toEqual([0, 40000000]);
+    expect(niceAxisDomain([0, 18000000])).toEqual([0, 20000000]);
+    expect(niceAxisDomain([0, 21000000])).toEqual([0, 40000000]);
+    expect(niceAxisDomain([0, 4500])).toEqual([0, 8000]);
+  });
+
+  it('includes zero and negative values', () => {
+    expect(niceAxisDomain([5000000, 12000000])).toEqual([0, 20000000]);
+    expect(niceAxisDomain([-3500000, 6000000])).toEqual([-5000000, 15000000]);
+    expect(niceAxisDomain([-3000000, -1000000])).toEqual([-3000000, 1000000]);
+  });
+
+  it('handles an empty or flat range', () => {
+    expect(niceAxisDomain([0, 0])).toEqual([0, 4]);
+    expect(niceAxisDomain([Infinity, -Infinity])).toEqual([0, 4]);
   });
 });

@@ -108,10 +108,10 @@ describe('settings', () => {
   it('returns defaults and saves changes', async () => {
     expect((await api('GET', '/settings')).body).toEqual({
       baseCurrency: 'INR',
-      digitGrouping: 'international',
+      digitGrouping: 'indian',
     });
-    const res = await api('PATCH', '/settings', { digitGrouping: 'indian' });
-    expect(res.body).toEqual({ baseCurrency: 'INR', digitGrouping: 'indian' });
+    const res = await api('PATCH', '/settings', { digitGrouping: 'international' });
+    expect(res.body).toEqual({ baseCurrency: 'INR', digitGrouping: 'international' });
     expect((await api('PATCH', '/settings', { digitGrouping: 'roman' })).status).toBe(400);
   });
 });

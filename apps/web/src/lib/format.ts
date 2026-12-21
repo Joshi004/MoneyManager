@@ -1,14 +1,35 @@
-import { PRICE_SCALE, QUANTITY_SCALE, formatMoney, type FormatMoneyOptions } from '@mm/core';
+import {
+  DEFAULT_SETTINGS,
+  PRICE_SCALE,
+  QUANTITY_SCALE,
+  formatAxisMoney,
+  formatMoney,
+  type FormatMoneyOptions,
+} from '@mm/core';
 import { useCallback, useMemo } from 'react';
 import { useSettings } from '@/data';
 
+/** The digit-grouping setting, or the default while settings load. */
+function useGrouping() {
+  const { data } = useSettings();
+  return data?.digitGrouping ?? DEFAULT_SETTINGS.digitGrouping;
+}
+
 /** Money formatter that follows the digit-grouping setting. */
 export function useMoney() {
-  const { data } = useSettings();
-  const grouping = data?.digitGrouping ?? 'international';
+  const grouping = useGrouping();
   return useCallback(
     (minor: number, currency: string, options: Omit<FormatMoneyOptions, 'grouping'> = {}) =>
       formatMoney(minor, currency, { grouping, ...options }),
+    [grouping],
+  );
+}
+
+/** Chart-axis labels ("₹50K", "₹1.2L", "₹3.4Cr"), following the setting. */
+export function useAxisMoney() {
+  const grouping = useGrouping();
+  return useCallback(
+    (minor: number, currency: string) => formatAxisMoney(minor, currency, grouping),
     [grouping],
   );
 }
@@ -19,8 +40,7 @@ export function useMoney() {
  * here is never used in maths.
  */
 export function useUnits() {
-  const { data } = useSettings();
-  const locale = data?.digitGrouping === 'indian' ? 'en-IN' : 'en-US';
+  const locale = useGrouping() === 'indian' ? 'en-IN' : 'en-US';
   return useMemo(() => {
     const qty = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
     const prices = new Map<string, Intl.NumberFormat>();
