@@ -43,6 +43,7 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm test` | Unit and API tests: core logic, API (in the Workers runtime) and web helpers |
 | `pnpm test:e2e` | End-to-end tests: drives the real app in your installed Google Chrome (about 30 s). Uses its own ports (5199, 8799) and its own throwaway database, so your data is untouched |
 | `pnpm test:e2e:report` | Open the HTML report of the last end-to-end run (screenshots and traces of failures) |
+| `pnpm screens` | Screenshots of every page and gallery entry on a phone (430 × 932) and a Mac (1440 × 900), light and dark, into `test-results/screens/`, with an accessibility check (axe, WCAG 2.2 AA) on each. Uses the end-to-end database and ports |
 | `pnpm typecheck` | TypeScript checks in every package |
 | `pnpm lint` | ESLint |
 | `pnpm format` | Prettier (writes changes); `pnpm format:check` only checks |

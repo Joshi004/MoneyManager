@@ -2,6 +2,7 @@
  * Starter categories (SPEC §6.2; owner-approved two-level set, SPEC Q10).
  * IDs are fixed, valid UUIDv7 strings so the seed is idempotent across databases.
  */
+import type { CategoryColor, CategoryIcon } from './category-style';
 import type { CategoryKind } from './schemas';
 
 export interface SeedCategory {
@@ -11,6 +12,10 @@ export interface SeedCategory {
   parentId: string | null;
   isSystem: boolean;
   sortOrder: number;
+  /** Default icon (SPEC §6.2, v0.30); every starter has one. */
+  icon: CategoryIcon;
+  /** Default colour; null on sub-categories, which share their parent's (v0.32). */
+  color: CategoryColor | null;
 }
 
 const seedId = (n: number) => `0194f000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -35,36 +40,104 @@ export const DIVIDEND_ID = seedId(0x202);
 export const PROPERTY_ID = seedId(0x180);
 export const OTHER_ID = seedId(0x181);
 
-type Tree = Array<[name: string, children?: string[]]>;
+/** A top-level category with its icon and colour, and its sub-categories with their icons. */
+type Tree = Array<
+  [name: string, icon: CategoryIcon, color: CategoryColor, children?: Array<[string, CategoryIcon]>]
+>;
 
 const EXPENSE: Tree = [
-  ['Food', ['Restaurants', 'Food delivery', 'Coffee & snacks']],
-  ['Groceries'],
-  ['Transport', ['Fuel', 'Cab & auto', 'Public transport', 'Parking & tolls']],
-  ['Rent'],
-  ['Utilities', ['Electricity', 'Water', 'Gas', 'Mobile & internet']],
-  ['Shopping', ['Clothing', 'Electronics', 'Home & kitchen']],
-  ['Health', ['Doctor', 'Pharmacy', 'Fitness']],
-  ['Insurance'],
-  ['Travel', ['Flights', 'Hotels', 'Local travel']],
-  ['Entertainment'],
-  ['Subscriptions'],
-  ['Family'],
-  ['Personal care'],
-  ['Education'],
-  ['Gifts & donations'],
-  ['Home & maintenance'],
-  ['Fees & Charges', ['Bank fees', 'Card interest', 'Forex markup']],
-  ['Taxes'],
+  [
+    'Food',
+    'utensils',
+    'c2',
+    [
+      ['Restaurants', 'utensils'],
+      ['Food delivery', 'bike'],
+      ['Coffee & snacks', 'coffee'],
+    ],
+  ],
+  ['Groceries', 'shopping-cart', 'c4'],
+  [
+    'Transport',
+    'car',
+    'c8',
+    [
+      ['Fuel', 'fuel'],
+      ['Cab & auto', 'car-taxi-front'],
+      ['Public transport', 'train-front'],
+      ['Parking & tolls', 'circle-parking'],
+    ],
+  ],
+  ['Rent', 'house', 'c9'],
+  [
+    'Utilities',
+    'zap',
+    'c3',
+    [
+      ['Electricity', 'zap'],
+      ['Water', 'droplet'],
+      ['Gas', 'flame'],
+      ['Mobile & internet', 'smartphone'],
+    ],
+  ],
+  [
+    'Shopping',
+    'shopping-bag',
+    'c11',
+    [
+      ['Clothing', 'shirt'],
+      ['Electronics', 'laptop'],
+      ['Home & kitchen', 'sofa'],
+    ],
+  ],
+  [
+    'Health',
+    'heart-pulse',
+    'c1',
+    [
+      ['Doctor', 'stethoscope'],
+      ['Pharmacy', 'pill'],
+      ['Fitness', 'dumbbell'],
+    ],
+  ],
+  ['Insurance', 'shield-check', 'c7'],
+  [
+    'Travel',
+    'plane',
+    'c6',
+    [
+      ['Flights', 'plane'],
+      ['Hotels', 'hotel'],
+      ['Local travel', 'map'],
+    ],
+  ],
+  ['Entertainment', 'film', 'c10'],
+  ['Subscriptions', 'repeat', 'c9'],
+  ['Family', 'users', 'c11'],
+  ['Personal care', 'sparkles', 'c10'],
+  ['Education', 'graduation-cap', 'c7'],
+  ['Gifts & donations', 'gift', 'c1'],
+  ['Home & maintenance', 'wrench', 'c3'],
+  [
+    'Fees & Charges',
+    'receipt',
+    'c12',
+    [
+      ['Bank fees', 'banknote'],
+      ['Card interest', 'percent'],
+      ['Forex markup', 'globe'],
+    ],
+  ],
+  ['Taxes', 'landmark', 'c12'],
 ];
 
 const INCOME: Tree = [
-  ['Salary'],
-  ['Interest'],
-  ['Dividend'],
-  ['Cashback & rewards'],
-  ['Gifts received'],
-  ['Other income'],
+  ['Salary', 'briefcase', 'c5'],
+  ['Interest', 'piggy-bank', 'c4'],
+  ['Dividend', 'coins', 'c6'],
+  ['Cashback & rewards', 'award', 'c4'],
+  ['Gifts received', 'gift', 'c11'],
+  ['Other income', 'wallet', 'c5'],
 ];
 
 function build(): SeedCategory[] {
@@ -76,6 +149,8 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: true,
       sortOrder: 900,
+      icon: 'circle-help',
+      color: 'c12',
     },
     {
       id: UNACCOUNTED_ID,
@@ -84,6 +159,8 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: true,
       sortOrder: 901,
+      icon: 'circle-dashed',
+      color: 'c12',
     },
     {
       id: VALUE_CHANGE_ID,
@@ -92,14 +169,16 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: true,
       sortOrder: 902,
+      icon: 'scale',
+      color: 'c12',
     },
   ];
   let n = 0x100;
   const add = (tree: Tree, kind: CategoryKind) => {
-    tree.forEach(([name, children = []], i) => {
+    tree.forEach(([name, icon, color, children = []], i) => {
       const id = seedId(n++);
-      out.push({ id, name, kind, parentId: null, isSystem: false, sortOrder: i });
-      children.forEach((child, j) =>
+      out.push({ id, name, kind, parentId: null, isSystem: false, sortOrder: i, icon, color });
+      children.forEach(([child, childIcon], j) =>
         out.push({
           id: seedId(n++),
           name: child,
@@ -107,6 +186,8 @@ function build(): SeedCategory[] {
           parentId: id,
           isSystem: false,
           sortOrder: j,
+          icon: childIcon,
+          color: null,
         }),
       );
     });
@@ -121,6 +202,8 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: false,
       sortOrder: EXPENSE.length,
+      icon: 'building-2',
+      color: 'c5',
     },
     {
       id: OTHER_ID,
@@ -129,6 +212,8 @@ function build(): SeedCategory[] {
       parentId: null,
       isSystem: false,
       sortOrder: EXPENSE.length + 1,
+      icon: 'package',
+      color: 'c12',
     },
   );
   n = 0x200;

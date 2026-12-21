@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { SyncIndicator } from '@/components/app-status';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
@@ -175,9 +176,10 @@ export function HomePage() {
                 <Link
                   key={a.id}
                   to={`/transactions?accountId=${a.id}${month ? `&month=${month}` : ''}`}
-                  className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 hover:bg-accent/60"
+                  className="flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-accent/60"
                 >
-                  <span className="min-w-0">
+                  <InstitutionLogo account={a} />
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{a.name}</span>
                     <span className="block text-sm text-muted-foreground">
                       {ACCOUNT_TYPE_LABEL[a.type]}

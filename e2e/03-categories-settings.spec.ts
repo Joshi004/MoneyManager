@@ -19,8 +19,8 @@ test('add a category and a sub-category, then rename', async ({ page }) => {
 
   await page.getByRole('button', { name: /^Pets/ }).click();
   await page.getByRole('dialog').getByLabel('Name').fill('Pet care');
-  await page.getByRole('dialog').getByRole('button', { name: 'Save name' }).click();
-  await expectToast(page, 'Renamed');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expectToast(page, 'Saved');
   await expect(page.getByRole('button', { name: /^Pet care/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Vet/ })).toBeVisible();
 

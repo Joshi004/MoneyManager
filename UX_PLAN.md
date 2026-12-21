@@ -451,6 +451,11 @@ Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, �
   - 8 E2E assertions changed, not 9 (`10-reports` line 204 is a comment). Also changed: `02-transactions` (Home category total, now whole) and `12-portfolio` (total, now whole).
   - Added `formatAxisMoney` and `niceAxisDomain`. Recharts' own steps (₹95K, ₹2.85L) gave a gridline the label "₹2.9L" once ticks had one decimal. The research's "round steps" needed both.
   - Whole units also on Reports' Category breakdown, merchants and labels: they are totals under the D2 policy.
+- Checks (Session C, so far):
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
+  - `pnpm test`: core 394, parsers 81, API 211, web 78, sms-sweep 27, import 24.
+  - `pnpm build`: the main chunk is 946.61 kB (831.89 kB after Session B): the 69 category icons and Base UI's Autocomplete. U4's lazy routes and U16's size budget (§8) cover it.
+  - `pnpm test:e2e` and `pnpm screens`: not run yet.
 - Known issues / follow-ups:
   - **Pre-existing E2E failure, not from U1:** `18-inbox` "HDFC NEFT twins…" clicks `getByRole('button', { name: 'Groceries', exact: true })`, which now matches two chips: a recent category and the top-level one. It fails the same way on an untouched copy of HEAD (run 2026-12-21), so it depends on the date. The category picker is redesigned in U7. Final run otherwise: 81 passed, 2 skipped after the failure.
   - Production and the local dev database keep the stored `"international"` (seed `INSERT OR IGNORE`): open **Settings → Number format → Indian** once on each.
@@ -646,9 +651,9 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 - [x] U3.2 Restyle `Card`, `Button`, `Badge`, `Input`, `Dialog`, `Skeleton` and the toasts to the tokens without changing page layouts; every page still renders (screenshots).
 - [x] U3.3 The components above, each with a gallery file; unit tests for any logic in them.
 - [ ] U3.4 `Sheet` on Base UI's Drawer (`@base-ui/react`, listed in the completion record) and `ResponsivePanel`; every phone dialog becomes a `Sheet`. 🙋 The owner tries it on the iPhone (drag, detents, keyboard, Back) before U4. *(Built in Session B; the 🙋 trial is open, after Session C's deploy.)*
-- [ ] U3.5 Category style: migration, Drizzle schema, Zod (`icon`, `color` on create and update), seed values, `suggestCategoryStyle` with tests, `CategoryIcon`, the pickers in the category dialog; the backup carries the new columns.
-- [ ] U3.6 The registry and `resolveInstitution` with tests (every `BANK_ALIASES` key resolves; `.bank.in` domains; "HDFC Bank Ltd" → hdfc; an unknown name → null). 🙋 The agent proposes the institutions and, for each, the file, its source and licence; the owner approves before files are added. `InstitutionLogo`; the account form's picker.
-- [ ] U3.7 Today's transaction rows lead with the category icon (transfers keep theirs); account lists and selects show the logo.
+- [x] U3.5 Category style: migration, Drizzle schema, Zod (`icon`, `color` on create and update), seed values, `suggestCategoryStyle` with tests, `CategoryIcon`, the pickers in the category dialog; the backup carries the new columns.
+- [x] U3.6 The registry and `resolveInstitution` with tests (every `BANK_ALIASES` key resolves; `.bank.in` domains; "HDFC Bank Ltd" → hdfc; an unknown name → null). 🙋 The agent proposes the institutions and, for each, the file, its source and licence; the owner approves before files are added. `InstitutionLogo`; the account form's picker. *(Built in Session C without logo files: the owner will provide the images at the end of Milestone F (2026-12-21); monograms until then; `assets/institutions/SOURCES.md` says how to add one.)*
+- [x] U3.7 Today's transaction rows lead with the category icon (transfers keep theirs); account lists and selects show the logo. *(Lists only, as the owner chose: native selects can't show images; U7's account sheet and U10's cards bring logos to pickers.)*
 - [x] U3.8 The gallery route.
 - [x] U3.9 `pnpm screens` with the axe check; the agent reviews the screenshots.
 - [ ] U3.10 DESIGN.md new §24 (tokens, components, registry, logos and their sources, gallery, screens), §3 categories, §10 dependencies; README (`pnpm screens`); completion record; 🙋 backup, production migration and deploy with approval (R6, R7).
@@ -664,7 +669,7 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 - Progress (2026-12-21), in three sessions as the owner chose:
   - **Session A** (done): U3.1, U3.2, U3.8, U3.9.
   - **Session B** (done): U3.3, U3.4 (its 🙋 iPhone trial waits for the deploy).
-  - **Session C** next: U3.5–U3.7, U3.10, with the 🙋 stops.
+  - **Session C** (in progress): U3.5–U3.7 built; U3.10 docs written; E2E, `pnpm screens` and the 🙋 production deploy still to run.
 - Completed on:
 - What was built (key files), so far:
   - `index.css`: tokens with light and dark values and the `dark:` variant on `data-theme`. Dark values sit on `:root[data-theme='dark']`, replacing the old media query.
@@ -687,7 +692,15 @@ The building blocks every redesigned page will use: colours, type sizes and spac
     - `states.tsx`: `RowSkeleton`, `CardSkeleton`, `LoadingList` built from them, `EmptyState` restyled (same props).
   - Session B, logic in `lib/` with tests: `money-input.ts` (grouping on blur), `money-display.ts` (`isLongMoney`), `budget-bar.ts` (`barGeometry`), `currency-search.ts`. `data/local-prefs.ts`: `getRecentCurrencies`, `pushRecentCurrency` (`mm.recentCurrencies`). `lib/format.ts`: `useCompactMoney`, `useGrouping` exported.
   - Session B, tests: E2E in `e2e/20-design-foundation.spec.ts` (Theme by arrow keys; on the phone a sheet that Back closes; Keep editing and Discard by Escape and by Back; a confirm inside a sheet; the desktop's centred dialog; Back after adding an instrument). `pnpm screens` also opens each panel over the gallery and the currency sheet (`?only=panels&open=…`).
-- New dependencies: `@axe-core/playwright` (root, dev); `@base-ui/react` 1.10.0 (web; Drawer, Dialog, AlertDialog, Menu).
+  - Session C, category style (SPEC v0.32):
+    - core `category-style.ts` (`CATEGORY_ICONS`: 69 lucide names; `CATEGORY_COLORS`; `suggestCategoryStyle`; `categoryStyle`), starter icons and colours in `categories.ts`, `icon`/`color` in the category schemas, `validate.ts` refuses a colour on a sub-category;
+    - migration `0011_ux_category_style.sql`; `seed.ts` also fills starter rows that have no style (never overwriting a pick); `routes/categories.ts` writes both;
+    - web `components/category-icon.tsx` (`CategoryIcon`), `lib/category-icons.ts`, `components/category-style-picker.tsx`; the Categories page shows icons, its dialogs have the Icon grid and (top-level only) Colour swatches; **Save** replaces **Save name** (toast "Saved").
+  - Session C, institutions: core `institutions.ts` (`INSTITUTIONS`, 37 entries; `normalizeInstitution`, `resolveInstitution`, `institutionForAccount`, `searchInstitutions`); web `lib/institution-logo.ts` (`accountLogo`, `institutionLogo`, `initials`), `components/institution-logo.tsx` (`InstitutionLogo`), `components/institution-input.tsx` (`InstitutionInput`, Base UI Autocomplete) in the account form; `assets/institutions/SOURCES.md`.
+  - Session C, rows: `transaction-row.tsx` leads with the category icon (transfers, investments, redemptions keep a type icon); the Accounts page and Home's account list lead with the logo.
+  - Session C, galleries: `category-icon.gallery.tsx`, `institution-logo.gallery.tsx`, both added to `pnpm screens`.
+  - Session C, tests: core `category-style.test.ts`, `institutions.test.ts`, new cases in `validate.test.ts`; parsers `test/institutions.test.ts` (every `BANK_ALIASES` key resolves to its entry); API `categories.test.ts` (styles, validation, seed fill) and the export columns in `reports.test.ts`; web `category-icons.test.ts`, `institution-logo.test.ts`; E2E `e2e/21-category-style-logos.spec.ts`; `e2e/03` uses **Save**.
+- New dependencies: `@axe-core/playwright` (root, dev); `@base-ui/react` 1.10.0 (web; Drawer, Dialog, AlertDialog, Menu; Autocomplete from Session C). Session C adds none.
 - Deviations from this plan (and SPEC updates), so far:
   - `text-income` is now `text-income-strong` at its ten uses. `--income` is the bright green for bars and dots, as §Design names them.
   - Contrast found by the gallery's axe check:
@@ -705,6 +718,11 @@ The building blocks every redesigned page will use: colours, type sizes and spac
   - Session B: to navigate after saving, a dialog navigates with `{ replace: true }` and doesn't close itself; the route change unmounts it (InstrumentDialog). The router navigates asynchronously, so closing first popped the panel's entry before the router replaced it.
   - Session B: `e2e/09-history-import` waits for the unlock dialog to finish closing before clicking Lock month (a panel stays in the DOM for its ≈ 250 ms exit; "Lock month" also matched the closing dialog's "Unlock month").
   - Session B: selected chips are solid teal (axe colour contrast: teal text on a teal tint failed in light).
+  - Session C, as the owner chose (2026-12-21): a category's colour is set on the top-level category and shared by its sub-categories (SPEC v0.32); native account selects stay text-only; no logo files yet (monograms), the owner provides the images later.
+  - Session C: the registry has no `logo` field; the web app knows which files exist from the folder. `resolveInstitution` keeps "bank" for word matches and makes it optional only for an exact match, so short common words need it ("Yes Bank Savings" → yes; "Yes I lent" → none). Keys match only exactly. Only the `.bank.in` domains the research confirmed are listed.
+  - Session C: the category dialog has no "back to suggested" choice; the API accepts `null` for it, which a later phase can offer.
+  - Session C: production already seeded starter rows get their style from `pnpm db:seed:remote` (the seed's fill-where-empty `UPDATE`), not from the migration, which stays schema-only.
+  - Session C: the local seed added "Value change" (SPEC v0.21), missing from the local database (51 → 52 categories).
 - Checks (Session A):
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
   - `pnpm test`: core 339, parsers 80, API 206, web 44, sms-sweep 27, import 24.

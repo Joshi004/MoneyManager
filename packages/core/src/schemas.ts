@@ -3,6 +3,7 @@
  * JSON field names are camelCase; database columns are snake_case (see apps/api/src/db/schema.ts).
  */
 import { z } from 'zod';
+import { CategoryColorSchema, CategoryIconSchema } from './category-style';
 import { MONTH_RE, isValidDate, isoUtcOffset } from './dates';
 import { FOLIO_STATUSES, INSTRUMENT_TYPES } from './investments';
 import { DEFAULT_DIGIT_GROUPING } from './money';
@@ -162,6 +163,10 @@ export const CategorySchema = z.object({
   isSystem: z.boolean(),
   archivedAt: z.string().nullable(),
   sortOrder: z.int(),
+  /** Null until the owner picks one: shown with `categoryStyle` (SPEC §6.2, v0.30, v0.32). */
+  icon: CategoryIconSchema.nullable(),
+  /** Null until picked; only a top-level category's colour is used (v0.32). */
+  color: CategoryColorSchema.nullable(),
   ...timestamps,
 });
 export type Category = z.infer<typeof CategorySchema>;
@@ -276,6 +281,9 @@ export const CategoryCreateSchema = z.object({
   /** A sub-category takes its parent's kind; `kind` is required for a top-level category. */
   parentId: IdSchema.nullish(),
   kind: z.enum(['expense', 'income']).optional(),
+  icon: CategoryIconSchema.nullish(),
+  /** Top-level categories only; a sub-category shares its parent's (v0.32). */
+  color: CategoryColorSchema.nullish(),
 });
 export type CategoryCreate = z.input<typeof CategoryCreateSchema>;
 
@@ -283,6 +291,9 @@ export const CategoryUpdateSchema = z.object({
   name: name(40).optional(),
   archived: z.boolean().optional(),
   sortOrder: z.int().optional(),
+  /** null goes back to the suggested icon or colour. */
+  icon: CategoryIconSchema.nullable().optional(),
+  color: CategoryColorSchema.nullable().optional(),
 });
 export type CategoryUpdate = z.input<typeof CategoryUpdateSchema>;
 

@@ -259,9 +259,14 @@ function validateTrade(draft: TxnDraft, account: RuleAccount, ctx: TxnRuleContex
 
 /** Rules for creating a category. Returns the kind the new category gets. */
 export function validateCategoryCreate(
-  input: { kind?: 'expense' | 'income' | undefined; parentId?: string | null | undefined },
+  input: {
+    kind?: 'expense' | 'income' | undefined;
+    parentId?: string | null | undefined;
+    color?: string | null | undefined;
+  },
   parent: RuleCategory | undefined,
 ): CategoryKind {
+  if (input.parentId && input.color) throw subCategoryColor();
   if (!input.parentId) {
     if (!input.kind) throw validationError('Choose expense or income', 'kind');
     return input.kind;
@@ -283,15 +288,27 @@ export function validateCategoryCreate(
   return parent.kind;
 }
 
-/** Rules for renaming or archiving a category. System categories can't be changed. */
+/**
+ * Rules for editing a category. System categories can't be renamed or archived, but their icon
+ * and colour can change (SPEC §6.2); a sub-category has no colour of its own (v0.32).
+ */
 export function validateCategoryUpdate(
   category: RuleCategory,
-  update: { name?: string | undefined; archived?: boolean | undefined },
+  update: {
+    name?: string | undefined;
+    archived?: boolean | undefined;
+    color?: string | null | undefined;
+  },
 ): void {
   if (category.isSystem && (update.name !== undefined || update.archived !== undefined)) {
     throw conflict(`${category.name} is a system category and can't be renamed or archived`);
   }
+  if (category.parentId !== null && update.color) throw subCategoryColor();
 }
+
+/** A sub-category shares its parent's colour (SPEC §6.2, v0.32); its icon can be its own. */
+const subCategoryColor = () =>
+  validationError('A sub-category uses its parent category’s colour', 'color');
 
 /** Rules for editing an account that may already have transactions. */
 export function validateAccountUpdate(

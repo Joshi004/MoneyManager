@@ -75,6 +75,10 @@ export const categories = sqliteTable(
     isSystem: integer('is_system', { mode: 'boolean' }).notNull().default(false),
     archivedAt: text('archived_at'),
     sortOrder: integer('sort_order').notNull().default(0),
+    // SPEC §6.2 (v0.30, v0.32; U3): keys from CATEGORY_ICONS / CATEGORY_COLORS, validated by Zod
+    // (no CHECK, so the curated lists can grow without a migration). Null = suggested at read time.
+    icon: text('icon'),
+    color: text('color'),
     ...timestamps,
   },
   (t) => [

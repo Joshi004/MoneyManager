@@ -1,14 +1,13 @@
-import { formatQuantity, isTradeType, type Category, type Transaction } from '@mm/core';
 import {
-  ArrowDownLeftIcon,
-  ArrowLeftRightIcon,
-  ArrowUpRightIcon,
-  CoinsIcon,
-  LockIcon,
-  TrendingUpIcon,
-  Undo2Icon,
-} from 'lucide-react';
+  UNCATEGORIZED_ID,
+  formatQuantity,
+  isTradeType,
+  type Category,
+  type Transaction,
+} from '@mm/core';
+import { ArrowLeftRightIcon, CoinsIcon, LockIcon, TrendingUpIcon } from 'lucide-react';
 import { Link } from 'react-router';
+import { CategoryIcon } from '@/components/category-icon';
 import { useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
 import { categoryPath } from '@/lib/categories';
 import { eventTime } from '@/lib/dates';
@@ -16,11 +15,12 @@ import { useMoney } from '@/lib/format';
 import { transferLabel } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
-const ICON = {
-  expense: ArrowUpRightIcon,
-  income: ArrowDownLeftIcon,
+/**
+ * Rows that move money between your own accounts or holdings keep a type icon; the others lead
+ * with their category's icon (UX_PLAN.md U3.7).
+ */
+const TYPE_ICON = {
   transfer: ArrowLeftRightIcon,
-  refund: Undo2Icon,
   investment: TrendingUpIcon,
   redemption: CoinsIcon,
 } as const;
@@ -38,7 +38,11 @@ export function TransactionRow({
   const locked = useLockedMonths()(txn.date);
   const account = accounts.find((a) => a.id === txn.accountId);
   const counter = accounts.find((a) => a.id === txn.counterAccountId);
-  const Icon = ICON[txn.type];
+  const TypeIcon =
+    txn.type === 'transfer' || txn.type === 'investment' || txn.type === 'redemption'
+      ? TYPE_ICON[txn.type]
+      : null;
+  const category = categories.find((c) => c.id === (txn.categoryId ?? UNCATEGORIZED_ID));
   const isTransfer = txn.type === 'transfer';
   const isTrade = isTradeType(txn.type);
   // Investments, redemptions and dividends name their instrument (SPEC §6.6).
@@ -89,15 +93,13 @@ export function TransactionRow({
       to={`/transactions/${txn.id}`}
       className="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 hover:bg-accent/60"
     >
-      <span
-        className={cn(
-          'flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary',
-          positive && 'bg-income/10 text-income-strong',
-          muted && 'text-muted-foreground',
-        )}
-      >
-        <Icon className="size-5" />
-      </span>
+      {TypeIcon ? (
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
+          <TypeIcon className="size-5" />
+        </span>
+      ) : (
+        <CategoryIcon category={category} all={categories} />
+      )}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1 truncate font-medium">
           <span className="truncate">{title}</span>

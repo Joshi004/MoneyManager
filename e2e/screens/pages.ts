@@ -30,5 +30,7 @@ export function screenPages(ids: { txn: string }): Array<{ name: string; path: s
       path: `/dev/gallery?only=panels&open=${open}`,
     })),
     { name: 'gallery-currency', path: '/dev/gallery?only=money-input&open=currency' },
+    { name: 'gallery-category-icon', path: '/dev/gallery?only=category-icon' },
+    { name: 'gallery-institution-logo', path: '/dev/gallery?only=institution-logo' },
   ];
 }

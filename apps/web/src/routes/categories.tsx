@@ -1,7 +1,16 @@
-import type { Category } from '@mm/core';
+import {
+  categoryStyle,
+  suggestCategoryStyle,
+  type Category,
+  type CategoryColor,
+  type CategoryIcon as CategoryIconKey,
+  type CategoryUpdate,
+} from '@mm/core';
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { CategoryIcon } from '@/components/category-icon';
+import { CategoryStylePicker } from '@/components/category-style-picker';
 import { PageHeader } from '@/components/page-header';
 import { ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -23,7 +32,10 @@ import { cn } from '@/lib/utils';
 
 type Kind = 'expense' | 'income';
 
-/** Add, rename and archive categories (PLAN 1.23). Nothing is ever deleted. */
+/**
+ * Add, rename, restyle (icon and colour, U3.5) and archive categories (PLAN 1.23). Nothing is
+ * ever deleted.
+ */
 export function CategoriesPage() {
   const categories = useCategories();
   const [params, update] = useUrlParams();
@@ -42,10 +54,11 @@ export function CategoriesPage() {
       type="button"
       onClick={() => setSelected(c)}
       className={cn(
-        'flex min-h-12 w-full cursor-pointer items-center gap-2 px-4 py-2 text-left hover:bg-accent/60',
+        'flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left hover:bg-accent/60',
         indent && 'pl-10 text-sm',
       )}
     >
+      <CategoryIcon category={c} all={all} size={indent ? 24 : 32} />
       <span className="flex-1 truncate">{c.name}</span>
       {c.isSystem ? <Badge>System</Badge> : null}
       <ChevronRightIcon className="size-4 text-muted-foreground" />
@@ -129,6 +142,7 @@ export function CategoriesPage() {
         kind={kind}
         initialParentId={adding?.parentId ?? null}
         parents={activeTree.map((g) => g.parent).filter((p) => !p.isSystem)}
+        all={all}
         onClose={() => setAdding(null)}
       />
     </div>
@@ -148,24 +162,38 @@ function CategoryDialog({
 }) {
   const update = useUpdateCategory();
   const [name, setName] = useState(category?.name ?? '');
+  // What the category is shown with now: its own icon and colour, or the suggested ones.
+  const [initial] = useState(() =>
+    category ? categoryStyle(category, all) : suggestCategoryStyle(''),
+  );
+  const [icon, setIcon] = useState<CategoryIconKey>(initial.icon);
+  const [color, setColor] = useState<CategoryColor>(initial.color);
   const [error, setError] = useState<string>();
   const [confirmArchive, setConfirmArchive] = useState(false);
-  const dirty = useDirty(name);
+  const dirty = useDirty({ name, icon, color });
   const parent = category?.parentId ? all.find((c) => c.id === category.parentId) : undefined;
+  const isSub = category?.parentId != null;
+  const changes: CategoryUpdate = {
+    ...(category && !category.isSystem && name.trim() !== category.name ? { name } : {}),
+    ...(icon !== initial.icon ? { icon } : {}),
+    // A sub-category shares its parent's colour (SPEC §6.2, v0.32).
+    ...(!isSub && color !== initial.color ? { color } : {}),
+  };
+  const hasChanges = Object.keys(changes).length > 0;
   const childCount = category
     ? all.filter((c) => c.parentId === category.id && !c.archivedAt).length
     : 0;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!category) return;
-    if (!name.trim()) {
+    if (!category || !hasChanges) return;
+    if (!category.isSystem && !name.trim()) {
       setError('Name is required');
       return;
     }
     try {
-      await update.mutateAsync({ id: category.id, name });
-      toast.success('Renamed');
+      await update.mutateAsync({ id: category.id, ...changes });
+      toast.success('Saved');
       onClose();
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
@@ -192,7 +220,7 @@ function CategoryDialog({
           <DialogTitle>{category?.name}</DialogTitle>
           <DialogDescription>
             {category?.isSystem
-              ? 'A system category used by the app. It can’t be renamed or archived.'
+              ? 'A system category used by the app. It can’t be renamed or archived; its icon and colour can change.'
               : parent
                 ? `Sub-category of ${parent.name}`
                 : category?.kind === 'income'
@@ -200,30 +228,39 @@ function CategoryDialog({
                   : 'Expense category'}
           </DialogDescription>
         </DialogHeader>
-        {category && !category.isSystem ? (
+        {category ? (
           <form onSubmit={save} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
-              <Label htmlFor="cat-name">Name</Label>
-              <Input
-                id="cat-name"
-                value={name}
-                maxLength={40}
-                aria-invalid={Boolean(error)}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError(undefined);
-                }}
-              />
-              <FieldError>{error}</FieldError>
-            </div>
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={update.isPending || name.trim() === category.name}
-            >
-              Save name
+            {category.isSystem ? null : (
+              <div className="space-y-1.5">
+                <Label htmlFor="cat-name">Name</Label>
+                <Input
+                  id="cat-name"
+                  value={name}
+                  maxLength={40}
+                  aria-invalid={Boolean(error)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setError(undefined);
+                  }}
+                />
+                <FieldError>{error}</FieldError>
+              </div>
+            )}
+            <CategoryStylePicker
+              icon={icon}
+              onIconChange={setIcon}
+              color={isSub ? undefined : color}
+              onColorChange={isSub ? undefined : setColor}
+              tileColor={isSub ? initial.color : color}
+            />
+            {isSub && parent ? (
+              <p className="text-sm text-muted-foreground">Uses the colour of {parent.name}.</p>
+            ) : null}
+            {category.isSystem ? <FieldError>{error}</FieldError> : null}
+            <Button type="submit" className="w-full" disabled={update.isPending || !hasChanges}>
+              Save
             </Button>
-            {category.archivedAt ? (
+            {category.isSystem ? null : category.archivedAt ? (
               <Button
                 type="button"
                 variant="outline"
@@ -281,19 +318,32 @@ function AddCategoryDialog({
   kind,
   initialParentId,
   parents,
+  all,
   onClose,
 }: {
   open: boolean;
   kind: Kind;
   initialParentId: string | null;
   parents: Category[];
+  all: readonly Category[];
   onClose: () => void;
 }) {
   const create = useCreateCategory();
   const [name, setName] = useState('');
   const [parentId, setParentId] = useState(initialParentId ?? '');
-  const dirty = name.trim() !== '';
+  // Until the owner picks, the icon and colour follow the name ("Pets" → dog).
+  const [pickedIcon, setPickedIcon] = useState<CategoryIconKey>();
+  const [pickedColor, setPickedColor] = useState<CategoryColor>();
+  const dirty = name.trim() !== '' || pickedIcon !== undefined || pickedColor !== undefined;
   const [error, setError] = useState<string>();
+  const parent = parentId ? all.find((c) => c.id === parentId) : undefined;
+  // What the new category would be shown with if nothing is picked (a sub-category: a keyword
+  // icon, else its parent's; its parent's colour).
+  const suggested = categoryStyle(
+    { id: '', name, parentId: parent?.id ?? null, icon: null, color: null },
+    all,
+  );
+  const parentColor = parent ? categoryStyle(parent, all).color : undefined;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -302,7 +352,11 @@ function AddCategoryDialog({
       return;
     }
     try {
-      await create.mutateAsync(parentId ? { name, parentId } : { name, kind });
+      const style = {
+        ...(pickedIcon ? { icon: pickedIcon } : {}),
+        ...(pickedColor && !parentId ? { color: pickedColor } : {}),
+      };
+      await create.mutateAsync(parentId ? { name, parentId, ...style } : { name, kind, ...style });
       toast.success(`${name.trim()} added`);
       onClose();
     } catch (err) {
@@ -348,6 +402,13 @@ function AddCategoryDialog({
               ))}
             </NativeSelect>
           </div>
+          <CategoryStylePicker
+            icon={pickedIcon ?? suggested.icon}
+            onIconChange={setPickedIcon}
+            color={parentColor ? undefined : (pickedColor ?? suggested.color)}
+            onColorChange={parentColor ? undefined : setPickedColor}
+            tileColor={parentColor ?? pickedColor ?? suggested.color}
+          />
           <Button type="submit" className="w-full" disabled={create.isPending}>
             Add category
           </Button>

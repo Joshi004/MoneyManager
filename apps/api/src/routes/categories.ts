@@ -92,6 +92,8 @@ categoriesRoute.post('/', validate('json', CategoryCreateSchema), async (c) => {
       isSystem: false,
       archivedAt: null,
       sortOrder: (last?.value ?? -1) + 1,
+      icon: input.icon ?? null,
+      color: input.color ?? null,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -100,7 +102,10 @@ categoriesRoute.post('/', validate('json', CategoryCreateSchema), async (c) => {
   return c.json(row!, 201);
 });
 
-/** Rename, archive / unarchive or reorder. Archiving a parent archives its sub-categories too. */
+/**
+ * Rename, restyle (icon, colour; null goes back to the suggestion), archive / unarchive or reorder.
+ * Archiving a parent archives its sub-categories too.
+ */
 categoriesRoute.patch('/:id', validate('json', CategoryUpdateSchema), async (c) => {
   const input = c.req.valid('json');
   const db = getDb(c.env.DB);
@@ -126,6 +131,8 @@ categoriesRoute.patch('/:id', validate('json', CategoryUpdateSchema), async (c) 
     .set({
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      ...(input.icon !== undefined ? { icon: input.icon } : {}),
+      ...(input.color !== undefined ? { color: input.color } : {}),
       archivedAt,
       updatedAt: now,
     })

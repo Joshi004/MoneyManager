@@ -336,6 +336,20 @@ describe('category rules', () => {
       validateCategoryUpdate(category(), { name: 'Eating out', archived: true }),
     ).not.toThrow();
   });
+  it("lets a system category's icon and colour change (SPEC §6.2)", () => {
+    const system = category({ name: 'Unaccounted', isSystem: true });
+    expect(() => validateCategoryUpdate(system, { color: 'c3' })).not.toThrow();
+  });
+
+  it('gives a sub-category no colour of its own (v0.32)', () => {
+    const sub = category({ id: 'fuel', name: 'Fuel', parentId: 'transport' });
+    expect(errorOf(() => validateCategoryUpdate(sub, { color: 'c3' })).field).toBe('color');
+    expect(() => validateCategoryUpdate(sub, { color: null })).not.toThrow();
+    expect(
+      errorOf(() => validateCategoryCreate({ parentId: 'food', color: 'c3' }, category())).field,
+    ).toBe('color');
+    expect(validateCategoryCreate({ kind: 'expense', color: 'c3' }, undefined)).toBe('expense');
+  });
 });
 
 describe('validateAccountUpdate', () => {

@@ -12,6 +12,8 @@ import { ChevronDownIcon, PlusIcon, WalletIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { SyncIndicator } from '@/components/app-status';
+import { InstitutionInput } from '@/components/institution-input';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -66,9 +68,10 @@ export function AccountsPage() {
       key={a.id}
       type="button"
       onClick={() => setEditing(a)}
-      className="flex min-h-16 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left hover:bg-accent/60"
+      className="flex min-h-16 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left hover:bg-accent/60"
     >
-      <span className="min-w-0">
+      <InstitutionLogo account={a} />
+      <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{a.name}</span>
         <span className="block truncate text-sm text-muted-foreground">
           {[
@@ -433,12 +436,12 @@ function AccountDialog({
               <Label htmlFor="acc-inst">
                 Institution <span className="font-normal text-muted-foreground">(optional)</span>
               </Label>
-              <Input
+              <InstitutionInput
                 id="acc-inst"
                 value={form.institution}
                 placeholder="e.g. HDFC"
                 maxLength={60}
-                onChange={(e) => set('institution', e.target.value)}
+                onChange={(v) => set('institution', v)}
               />
             </div>
             <div className="space-y-1.5">

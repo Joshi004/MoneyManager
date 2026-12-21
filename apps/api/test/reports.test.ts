@@ -400,6 +400,8 @@ describe('GET /api/export/:table and the backup', () => {
   it('pages by id, includes soft-deleted rows, and only serves the allowlist', async () => {
     const first = (await page('categories', '?limit=2')).body;
     expect(first.columns).toContain('parent_id');
+    // U3: a category's icon and colour travel with the backup (SPEC §6.2).
+    expect(first.columns).toEqual(expect.arrayContaining(['icon', 'color']));
     expect(first.rows.length).toBe(2);
     expect(first.next).not.toBeNull();
     const second = (await page('categories', `?limit=2&after=${first.next}`)).body;
