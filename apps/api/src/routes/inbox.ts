@@ -3,7 +3,8 @@
  * decision; the app parses, matches and groups them (packages/parsers), so no request does that
  * work (R19). A transaction is written only on Confirm, through the same code as Add.
  *
- * - POST /           store messages; the same text within 24 hours is stored once (v0.27)
+ * - POST /           store messages, as a list or one flat message (the Shortcut, v0.28); the same
+ *                    text within 24 hours is stored once (v0.27)
  * - GET  /           pending messages, those decided in the last 3 days (a late twin finds its
  *                    partner), and each payee's last confirmed category
  * - POST /confirm    create the transaction and mark its messages, in one batch

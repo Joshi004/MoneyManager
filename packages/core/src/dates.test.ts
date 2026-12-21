@@ -3,6 +3,7 @@ import {
   addMonths,
   currentMonth,
   isValidDate,
+  isoUtcOffset,
   lastDayOfMonth,
   monthLabel,
   monthOf,
@@ -34,5 +35,19 @@ describe('dates', () => {
     expect(lastDayOfMonth('2024-02')).toBe('2024-02-29');
     expect(lastDayOfMonth('2026-12')).toBe('2026-12-31');
     expect(monthLabel('2026-11')).toBe('November 2026');
+  });
+
+  it('reads the UTC offset an ISO time carries (v0.28)', () => {
+    expect(isoUtcOffset('2026-12-21T11:35:12+04:00')).toBe(240);
+    expect(isoUtcOffset('2026-12-21T11:35:12.250+05:30')).toBe(330);
+    expect(isoUtcOffset('2026-12-21T11:35:12-03:30')).toBe(-210);
+    expect(isoUtcOffset('2026-12-21T11:35:12+00:00')).toBe(0);
+    expect(isoUtcOffset('2026-12-21T11:35:12+14:00')).toBe(840);
+    expect(isoUtcOffset('2026-12-21T11:35:12-12:00')).toBe(-720);
+    // No offset: Z says nothing about the device, -00:00 means unknown, the rest is out of range.
+    expect(isoUtcOffset('2026-12-21T07:35:12.000Z')).toBeNull();
+    expect(isoUtcOffset('2026-12-21T07:35:12-00:00')).toBeNull();
+    expect(isoUtcOffset('2026-12-21T11:35:12+23:00')).toBeNull();
+    expect(isoUtcOffset('2026-12-21T11:35:12-13:00')).toBeNull();
   });
 });

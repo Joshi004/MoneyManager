@@ -67,6 +67,57 @@ describe('POST /api/inbox', () => {
   });
 });
 
+describe('POST /api/inbox: one message (the Shortcut, v0.28)', () => {
+  it('stores a flat message from the Shortcut, with the offset read from its time', async () => {
+    const body = 'Rs.12 spent on HDFC Bank Card x1111 at SHOP THREE on 2026-12-21:11:35:00';
+    // What a Shortcut's "Get Contents of URL" sends: one row per field, coordinates as text.
+    const shortcut = {
+      body,
+      sender: 'JM-HDFCBK-S',
+      receivedAt: '2026-12-21T11:35:12+04:00',
+      latitude: '25.2048',
+      longitude: '55.2708',
+    };
+    const res = await api('POST', '/inbox', shortcut);
+    expect(res).toEqual({ status: 201, body: { added: 1, duplicates: 0 } });
+    const stored = (await inbox()).messages.find((m) => m.body === body);
+    expect(stored).toMatchObject({
+      channel: 'shortcut',
+      sender: 'JM-HDFCBK-S',
+      receivedAt: '2026-12-21T07:35:12.000Z',
+      utcOffset: 240,
+      latitude: 25.2048,
+      longitude: 55.2708,
+      status: 'pending',
+    } satisfies Partial<RawMessage>);
+    // The same SMS again (the Mac sweep, minutes later) is a duplicate.
+    const again = await api('POST', '/inbox', {
+      ...shortcut,
+      receivedAt: '2026-12-21T11:40:00+04:00',
+    });
+    expect(again.body).toEqual({ added: 0, duplicates: 1 });
+  });
+
+  it('stores it without a place when the location is empty', async () => {
+    const body = 'Rs.13 spent on HDFC Bank Card x1111 at SHOP FOUR on 2026-12-21:11:36:00';
+    const res = await api('POST', '/inbox', { body, latitude: '', longitude: '', receivedAt: '' });
+    expect(res.status).toBe(201);
+    const stored = (await inbox()).messages.find((m) => m.body === body);
+    expect(stored).toMatchObject({
+      channel: 'shortcut',
+      latitude: null,
+      longitude: null,
+      utcOffset: null,
+    });
+  });
+
+  it('refuses a flat message without text', async () => {
+    const res = await api<Err>('POST', '/inbox', { sender: 'JM-HDFCBK-S', receivedAt: '' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Body is required' });
+  });
+});
+
 describe('deciding messages', () => {
   it('confirms: the transaction is written with its time and place, and the message is marked', async () => {
     const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });

@@ -60,3 +60,18 @@ export function monthLabel(month: string): string {
 export function nowIso(now: Date = new Date()): string {
   return now.toISOString();
 }
+
+/**
+ * The UTC offset an ISO 8601 time carries, in minutes east of UTC (SPEC §6.7, v0.28):
+ * `…+05:30` → 330, `…-03:30` → -210, `…+00:00` → 0. `null` when it carries none: a trailing `Z`
+ * (the time is in UTC, which says nothing about where the device was), `-00:00` (RFC 3339's
+ * "offset unknown"), or an offset outside -12:00…+14:00.
+ */
+export function isoUtcOffset(iso: string): number | null {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(iso);
+  if (!m) return null;
+  const [, sign, hh = '', mm = ''] = m;
+  if (sign === '-' && hh === '00' && mm === '00') return null;
+  const minutes = (sign === '-' ? -1 : 1) * (Number(hh) * 60 + Number(mm));
+  return minutes >= -720 && minutes <= 840 ? minutes : null;
+}

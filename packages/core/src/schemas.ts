@@ -3,7 +3,7 @@
  * JSON field names are camelCase; database columns are snake_case (see apps/api/src/db/schema.ts).
  */
 import { z } from 'zod';
-import { MONTH_RE, isValidDate } from './dates';
+import { MONTH_RE, isValidDate, isoUtcOffset } from './dates';
 import { FOLIO_STATUSES, INSTRUMENT_TYPES } from './investments';
 
 // ---------- Primitives ----------
@@ -46,10 +46,10 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((s) => (s ? s : null));
 
+/** An ISO date and time with a trailing Z or an offset, kept as sent. */
+const IsoDateTimeSchema = z.iso.datetime({ offset: true, message: 'Use an ISO date and time' });
 /** A UTC moment as an ISO string (a trailing Z or an offset; stored as UTC). */
-const OccurredAtSchema = z.iso
-  .datetime({ offset: true, message: 'Use an ISO date and time' })
-  .transform((s) => new Date(s).toISOString());
+const OccurredAtSchema = IsoDateTimeSchema.transform((s) => new Date(s).toISOString());
 /** Minutes east of UTC, e.g. 330 for India. */
 const UtcOffsetSchema = z.int().min(-720).max(840);
 const LatitudeSchema = z.number().min(-90).max(90);
@@ -662,31 +662,79 @@ export type InboxChannel = z.infer<typeof InboxChannelSchema>;
 export const InboxStatusSchema = z.enum(['pending', 'confirmed', 'merged', 'ignored']);
 export type InboxStatus = z.infer<typeof InboxStatusSchema>;
 
-/** One captured message as a channel sends it. */
-export const InboxMessageInSchema = z.object({
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+function isBlank(v: unknown): boolean {
+  return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+}
+
+/**
+ * The forms a Shortcut field produces (v0.28): an empty string is a field left out, and the
+ * coordinates may come as numeric text. A 400 in a background automation loses the SMS unseen.
+ */
+function forgivingMessage(v: unknown): unknown {
+  if (!isPlainObject(v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(v)) {
+    if (key !== 'body' && typeof value === 'string' && value.trim() === '') continue;
+    const numeric =
+      (key === 'latitude' || key === 'longitude') &&
+      typeof value === 'string' &&
+      Number.isFinite(Number(value));
+    out[key] = numeric ? Number(value) : value;
+  }
+  return out;
+}
+
+const InboxMessageFieldsSchema = z.object({
   body: z
     .string()
     .trim()
     .min(1, { message: 'The message is empty' })
     .max(2000, { message: 'At most 2,000 characters' }),
   sender: optionalText(40),
-  /** When it arrived; a paste uses the time it was pasted. */
-  receivedAt: OccurredAtSchema.nullish(),
+  /** When it arrived; a paste uses the time it was pasted. Its offset is kept until the end. */
+  receivedAt: IsoDateTimeSchema.nullish(),
   utcOffset: UtcOffsetSchema.nullish(),
   latitude: LatitudeSchema.nullish(),
   longitude: LongitudeSchema.nullish(),
   channel: InboxChannelSchema.default('paste'),
 });
-export type InboxMessageIn = z.input<typeof InboxMessageInSchema>;
 
-/** POST /api/inbox: at most 100 messages per request (the app sends a long paste in parts). */
-export const InboxPostSchema = z.object({
+/**
+ * One captured message as a channel sends it. `receivedAt` is stored in UTC, and the UTC offset
+ * is read from it when none is sent (`+04:00` → 240; `Z` leaves it empty: SPEC §6.7, v0.28).
+ */
+export const InboxMessageInSchema = z
+  .preprocess(forgivingMessage, InboxMessageFieldsSchema)
+  .transform(({ receivedAt, utcOffset, ...m }) => ({
+    ...m,
+    receivedAt: receivedAt ? new Date(receivedAt).toISOString() : receivedAt,
+    utcOffset: utcOffset ?? (receivedAt ? isoUtcOffset(receivedAt) : null),
+  }));
+export type InboxMessageIn = z.input<typeof InboxMessageFieldsSchema>;
+
+/** A list of messages: at most 100 per request (the app sends a long paste in parts). */
+const InboxListSchema = z.object({
   messages: z
     .array(InboxMessageInSchema)
     .min(1, { message: 'Add at least one message' })
     .max(100, { message: 'At most 100 messages at a time' }),
 });
-export type InboxPost = z.input<typeof InboxPostSchema>;
+
+/**
+ * POST /api/inbox (v0.28): `{ messages: [ … ] }` (paste, the Mac sweep), or one message as a flat
+ * object (the iPhone Shortcut), whose channel is `shortcut` unless it says otherwise.
+ */
+export const InboxPostSchema = z.preprocess(
+  (v) =>
+    isPlainObject(v) && !('messages' in v)
+      ? { messages: [{ ...v, channel: isBlank(v.channel) ? 'shortcut' : v.channel }] }
+      : v,
+  InboxListSchema,
+);
+export type InboxPost = z.input<typeof InboxListSchema> | InboxMessageIn;
 
 export interface InboxPostResult {
   added: number;

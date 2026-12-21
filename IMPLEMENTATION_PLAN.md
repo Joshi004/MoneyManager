@@ -38,7 +38,7 @@ It has two readers:
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
-| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b 🔍, 9c ⬜ | |
+| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
 | 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
@@ -1096,7 +1096,7 @@ Before the app reads your SMS, each account needs the digits and names the banks
 
 ## Phase 9b: Inbox and SMS parsing
 
-**Status:** 🔍 built, awaiting deploy and your verification · **Depends on:** Phase 9a · **Planned in:** SPEC v0.23, v0.26, v0.27
+**Status:** ✅ done (2026-12-21) · **Depends on:** Phase 9a · **Planned in:** SPEC v0.23, v0.26, v0.27
 
 ### In plain words
 The app learns to read your bank SMS. In this phase you paste messages in, one or many at a time.
@@ -1130,7 +1130,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 - [x] 9.5 Web: `data/inbox.ts`; the Inbox tab with a badge (Accounts moves to More and the desktop sidebar); `/inbox` (items with Confirm, Edit, Merge, Ignore with Undo, inline pickers for what's missing; flags; Other messages with Add as transaction and Ignore all); `/inbox/paste`; the transaction form opened from an item; the time on transactions.
 - [x] 9.6 Tests: masked fixtures, one per template (`packages/parsers/test/fixtures.json`, made by `scripts/sms/make-fixtures.ts` and checked by hand for private data); matching, grouping and items; API; E2E `18-inbox.spec.ts`. `scripts/sms/parse-report.ts` on the real history (local only) still parses 1,576 of 1,576 with no false matches.
 - [x] 9.7 DESIGN.md (§3 tables, migration 0009, §6 API, §7 tab bar, §8 decisions, §9 tests, §22 the Inbox), README (The Inbox, `pnpm sms:report`), completion record, status 🔍.
-- [ ] 9.8 🙋 Production migration (`pnpm db:migrate:remote`, which backs up first) and deploy (`pnpm run deploy`), with your approval.
+- [x] 9.8 🙋 Production migration (`pnpm db:migrate:remote`, which backs up first) and deploy (`pnpm run deploy`), with your approval.
 
 ### 🧪 How you verify
 1. Paste 10 real bank SMS → each becomes an item with the right account, amount, type, merchant and time.
@@ -1142,7 +1142,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
 7. Paste a bank SMS for an account that isn't in the app (e.g. India Post ·· 4533) → it's flagged **Not your account**, Ignore is suggested, and Confirm stays off until you pick an account.
 
 ### Completion record
-- Completed on: 2026-12-21 (built and tested locally; production migration and deploy wait for approval, 9.8).
+- Completed on: 2026-12-21. Committed by the owner (16ee6db); migration 0009 applied to production and deployed by the owner on 2026-12-21 (04:29 UTC).
 - What was built (key files):
   - `packages/parsers/` (new workspace package `@mm/parsers`): `templates.ts`, `parse.ts`, `group.ts`, `suggest.ts` (typed ports of the prototype), `match.ts` (`matchAccount`, `BANK_ALIASES`), `items.ts` (`buildInbox`, `missingFields`, `mergeCandidates`, `localDate`); `test/fixtures.json` (57 masked fixtures), `test/fixtures.test.ts`, `test/items.test.ts`.
   - `scripts/sms/parse-report.ts` (`pnpm sms:report`, adds `--accounts`) and `scripts/sms/make-fixtures.ts`; the `.mjs` prototype under `scripts/sms/parser/` and `parse-report.mjs` are removed.
@@ -1163,7 +1163,7 @@ Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.
   - A pasted message takes the browser's offset at paste time, not the phone's when the SMS arrived; old messages pasted while travelling get today's offset (Phase 10's channels send the real one).
   - The badge counts items plus Other messages, rebuilding the Inbox on each change of its queries.
 - Notes for the next phase: 9c adds owner templates to the same engine (`matchAll(message, templates)` already takes a template list). Phase 10a's channels post to `POST /api/inbox` with `channel`, `sender`, `receivedAt`, `utcOffset` and coordinates; only the service-token access is new.
-- Owner verified on:
+- Owner verified on: 2026-12-21 (🧪 1–7; Mashreq card 3164 marked closed).
 
 ---
 
@@ -1221,13 +1221,13 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 ### 🤖 Agent checklist
 
 **10a. iPhone Shortcut**
-- [ ] 10a.1 Machine access: a separate Access application for `/api/inbox` that accepts the service token. The Worker accepts service-token identities **only** on `POST /api/inbox`. Tests.
-- [ ] 10a.2 `docs/setup/iphone-shortcut.md` with exact, current steps:
+- [ ] 10a.1 Machine access (SPEC v0.28): 🙋 the owner creates a service token and adds a **Service Auth** policy for it to the existing Access application, following the agent's steps. The Worker accepts a JWT whose `common_name` is that token's Client ID (a new secret, `INBOX_CLIENT_ID`) **only** on `POST /api/inbox`; every other route still needs the owner's email. Tests.
+- [x] 10a.2 `POST /api/inbox` also takes one message as a flat object (`body`, `sender`, `receivedAt`, `latitude`, `longitude`, `channel`), and reads `utcOffset` from the offset in `receivedAt` when none is given (SPEC v0.28). Tests. *(Done 2026-12-21: a flat message defaults to `shortcut`; `Z` leaves the offset empty; empty strings and numeric-text coordinates are accepted. `isoUtcOffset` in `packages/core/src/dates.ts`, `InboxPostSchema` in `schemas.ts`; tests in `dates.test.ts`, `schemas.test.ts`, `apps/api/test/inbox.test.ts`.)*
+- [ ] 10a.3 `docs/setup/iphone-shortcut.md`, with exact steps checked against the current iOS:
   - The automation: "When I receive a message containing" a single space, Run Immediately.
-  - The actions: Shortcut Input → Match Text with `scripts/sms/shortcut-filter.regex` → If it has any value → Get Current Location → Current Date as ISO 8601 → Get Contents of URL (POST JSON with text, sender, sent_at, latitude, longitude and the token headers).
-  - Note anything that changed in the current iOS version.
-- [ ] 10a.3 Accept `sent_at` (ISO 8601 with the UTC offset), `latitude` and `longitude` on `/api/inbox`.
-- [ ] 10a.4 Tests. 🙋 Deploy with approval.
+  - The actions: Shortcut Input → Match Text with `scripts/sms/shortcut-filter.regex` → If it has any value → Get Current Location → Current Date as ISO 8601 → Get Contents of URL (POST, JSON body with the six fields, the two token headers).
+  - How to test it, and what to check when nothing arrives.
+- [ ] 10a.4 DESIGN.md, completion line. 🙋 Deploy with approval; build the Shortcut; 🧪 10a.
 
 **10b. Mac Messages sweep**
 - [ ] 10b.1 `scripts/mac/sms-sweep`, built from `scripts/sms/export-messages.mjs`: reads new messages from `~/Library/Messages/chat.db` since the last processed row; applies the Shortcut's filter regex; decodes the text from `attributedBody` when the `text` column is empty (recent macOS); posts batches to `/api/inbox` with the service token.
