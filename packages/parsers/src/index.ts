@@ -3,6 +3,7 @@
  * grouping, suggestions and inbox items. Pure TypeScript: runs in the browser, the Worker and Node.
  */
 export * from './templates';
+export * from './templates-version';
 export * from './parse';
 export * from './group';
 export * from './suggest';

@@ -2,7 +2,13 @@
  * The Inbox (SPEC §6.7, Phase 9b): each card is one money movement built from captured bank
  * messages. Nothing reaches the ledger until the owner confirms it.
  */
-import { todayLocal, type Category, type RawMessage, type TransactionCreate } from '@mm/core';
+import {
+  todayLocal,
+  type Category,
+  type MessageEventIn,
+  type RawMessage,
+  type TransactionCreate,
+} from '@mm/core';
 import {
   localDate,
   mergeCandidates,
@@ -35,6 +41,7 @@ import {
 import type { InboxFormState } from '@/routes/transaction-form';
 import { categoriesForPicker, categoryPath } from '@/lib/categories';
 import { dayLabel, eventTime } from '@/lib/dates';
+import { itemEvent, undoEvent, unparsedEvent } from '@/lib/inbox';
 import { useMoney } from '@/lib/format';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -143,22 +150,25 @@ function toCreate(d: InboxDraft): TransactionCreate {
   };
 }
 
-/** Ignore with Undo in the toast. */
+/** Ignore with Undo in the toast; both are recorded in the decision log (U2). */
 function useIgnoreWithUndo() {
   const ignore = useIgnoreInbox();
   const restore = useRestoreInbox();
   return {
     pending: ignore.isPending,
-    run: async (ids: string[], what = 'Ignored') => {
+    run: async (ids: string[], event: MessageEventIn, what = 'Ignored') => {
       try {
-        await ignore.mutateAsync(ids);
+        await ignore.mutateAsync({ messageIds: ids, event });
         toast.success(what, {
           action: {
             label: 'Undo',
             onClick: () =>
-              restore.mutate(ids, {
-                onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not undo'),
-              }),
+              restore.mutate(
+                { messageIds: ids, event: undoEvent(event) },
+                {
+                  onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not undo'),
+                },
+              ),
           },
         });
       } catch (e) {
@@ -208,7 +218,11 @@ function ItemCard({
 
   async function doConfirm() {
     try {
-      await confirm.mutateAsync({ messageIds: item.messageIds, transaction: toCreate(draft) });
+      await confirm.mutateAsync({
+        messageIds: item.messageIds,
+        transaction: toCreate(draft),
+        event: itemEvent(item),
+      });
       toast.success('Confirmed');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not confirm');
@@ -223,6 +237,7 @@ function ItemCard({
         utcOffset: draft.utcOffset,
         latitude: draft.latitude,
         longitude: draft.longitude,
+        event: itemEvent(item),
       });
       toast.success('Merged');
     } catch (e) {
@@ -230,7 +245,10 @@ function ItemCard({
     }
   }
   function edit() {
-    const state: InboxFormState = { inbox: { messageIds: item.messageIds, draft, text } };
+    // The form starts from the card's picks; the event keeps the item's own proposal.
+    const state: InboxFormState = {
+      inbox: { messageIds: item.messageIds, draft, text, event: itemEvent(item) },
+    };
     navigate('/add', { state });
   }
 
@@ -348,7 +366,7 @@ function ItemCard({
         ))}
         <Button
           variant={item.suggestIgnore ? 'default' : 'ghost'}
-          onClick={() => ignore.run(item.messageIds)}
+          onClick={() => ignore.run(item.messageIds, itemEvent(item))}
           disabled={busy}
         >
           Ignore
@@ -431,7 +449,7 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
             variant="ghost"
             size="sm"
             disabled={ignore.pending}
-            onClick={() => ignore.run(ids, `${ids.length} ignored`)}
+            onClick={() => ignore.run(ids, unparsedEvent(ids), `${ids.length} ignored`)}
           >
             Ignore all
           </Button>
@@ -457,8 +475,14 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
                   size="sm"
                   className="h-11"
                   onClick={() => {
+                    const draft = blankDraft(m);
                     const state: InboxFormState = {
-                      inbox: { messageIds: [m.id], draft: blankDraft(m), text: m.body },
+                      inbox: {
+                        messageIds: [m.id],
+                        draft,
+                        text: m.body,
+                        event: unparsedEvent([m.id], draft),
+                      },
                     };
                     navigate('/add', { state });
                   }}
@@ -470,7 +494,7 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
                   size="sm"
                   className="h-11"
                   disabled={ignore.pending}
-                  onClick={() => ignore.run([m.id])}
+                  onClick={() => ignore.run([m.id], unparsedEvent([m.id]))}
                 >
                   Ignore
                 </Button>

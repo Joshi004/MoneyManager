@@ -3,7 +3,17 @@
 // with a draft transaction. Nothing here writes anything: the owner confirms, edits, merges or
 // ignores every item, and the server creates the transaction only on Confirm.
 
-import type { Account, Category, PayeeCategory, RawMessage, Transaction, TxnType } from '@mm/core';
+import type {
+  Account,
+  Category,
+  InboxDraft,
+  MessageGroupKind,
+  PayeeCategory,
+  RawMessage,
+  Span,
+  Transaction,
+  TxnType,
+} from '@mm/core';
 import { eventTime, group, side, type Group, type Row } from './group';
 import { matchAccount, type MatchAccount, type MatchFlag } from './match';
 import { OFFSET_MIN, parse, type Parsed } from './parse';
@@ -28,29 +38,8 @@ export interface BuildInput {
   folios?: readonly InboxFolio[];
 }
 
-/** A transaction as the item suggests it; null fields are for the owner to fill in. */
-export interface InboxDraft {
-  type: TxnType;
-  accountId: string | null;
-  counterAccountId: string | null;
-  /** In the account's currency; null when only a foreign amount is known (the form estimates). */
-  amount: number | null;
-  currency: string;
-  originalAmount: number | null;
-  originalCurrency: string | null;
-  categoryId: string | null;
-  merchant: string | null;
-  note: string | null;
-  refNo: string | null;
-  date: string;
-  occurredAt: string | null;
-  utcOffset: number | null;
-  latitude: number | null;
-  longitude: number | null;
-  folioId: string | null;
-  /** Units × 1000 from a fund's message. */
-  quantity: number | null;
-}
+/** A transaction as the item suggests it (the shape lives in core: the decision log stores it). */
+export type { InboxDraft } from '@mm/core';
 
 /** What an item still needs before Confirm; `form` means it has to open the full form. */
 export type Missing = 'account' | 'counterAccount' | 'category' | 'folio' | 'form';
@@ -74,6 +63,12 @@ export interface InboxItem {
   recordedAs: string | null;
   /** When it happened (ms), for sorting newest first. */
   time: number;
+  /** For the decision log (U2), one per entry of `messageIds`: the template that read it… */
+  templateIds: string[];
+  /** …and where it found each field in that message's text. */
+  spans: Span[][];
+  /** How the messages were grouped. */
+  groupKind: MessageGroupKind;
 }
 
 export interface InboxView {
@@ -327,6 +322,21 @@ export function buildInbox(input: BuildInput): InboxView {
       draft,
       recordedAs,
       time: eventTime(first),
+      templateIds: pending.map((r) => r.p.template),
+      spans: pending.map((r) => r.p.spans),
+      groupKind: g.pair
+        ? type === 'investment' || type === 'redemption'
+          ? 'investment'
+          : 'transfer'
+        : g.paidFor
+          ? 'fastag'
+          : g.reverses
+            ? 'refund'
+            : g.rows.length > 1
+              ? new Set(g.rows.map((r) => r.p.template)).size > 1
+                ? 'twins'
+                : 'resent'
+              : 'single',
     });
   }
   items.sort((a, b) => b.time - a.time);

@@ -782,11 +782,120 @@ export const InboxIdsSchema = z.object({
 });
 export type InboxIds = z.input<typeof InboxIdsSchema>;
 
-export const InboxConfirmSchema = InboxIdsSchema.extend({ transaction: TransactionCreateSchema });
+// ---------- Message decision log (SPEC §6.7, v0.30–0.31, UX_PLAN U2) ----------
+
+/** The largest JSON text of one column of `message_events`. */
+export const MESSAGE_EVENT_JSON_MAX = 16 * 1024;
+const jsonWithin = <T extends z.ZodType>(schema: T) =>
+  schema.refine((v) => JSON.stringify(v).length <= MESSAGE_EVENT_JSON_MAX, {
+    message: 'Too large to record',
+  });
+
+/**
+ * A transaction as an Inbox item suggests it (packages/parsers builds it); null fields are for
+ * the owner to fill in. Stored in the decision log as written, so it is checked for shape only.
+ */
+export const InboxDraftSchema = z.object({
+  type: TxnTypeSchema,
+  accountId: z.string().max(64).nullable(),
+  counterAccountId: z.string().max(64).nullable(),
+  /** In the account's currency; null when only a foreign amount is known (the form estimates). */
+  amount: z.int().nullable(),
+  currency: z.string().max(8),
+  originalAmount: z.int().nullable(),
+  originalCurrency: z.string().max(8).nullable(),
+  categoryId: z.string().max(64).nullable(),
+  merchant: z.string().max(200).nullable(),
+  note: z.string().max(1000).nullable(),
+  refNo: z.string().max(100).nullable(),
+  date: z.string().max(10),
+  occurredAt: z.string().max(40).nullable(),
+  utcOffset: z.int().nullable(),
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
+  folioId: z.string().max(64).nullable(),
+  /** Units × 1000 from a fund's message. */
+  quantity: z.int().nullable(),
+});
+export type InboxDraft = z.infer<typeof InboxDraftSchema>;
+
+/** Where a template found a field: offsets into the message's raw body, end exclusive. */
+export const SpanSchema = z.object({
+  field: z.string().max(20),
+  start: z.int().min(0),
+  end: z.int().min(0),
+});
+export type Span = z.infer<typeof SpanSchema>;
+
+export const MESSAGE_GROUP_KINDS = [
+  'single',
+  'twins',
+  'resent',
+  'transfer',
+  'investment',
+  'fastag',
+  'refund',
+  'unparsed',
+] as const;
+export const MessageGroupKindSchema = z.enum(MESSAGE_GROUP_KINDS);
+export type MessageGroupKind = z.infer<typeof MessageGroupKindSchema>;
+
+export const IGNORE_REASONS = ['not_transaction', 'duplicate', 'not_mine', 'other'] as const;
+export const IgnoreReasonSchema = z.enum(IGNORE_REASONS);
+export type IgnoreReason = z.infer<typeof IgnoreReasonSchema>;
+
+export const MESSAGE_EVENT_KINDS = [
+  'confirmed',
+  'merged',
+  'ignored',
+  'restored',
+  'unconfirmed',
+] as const;
+export type MessageEventKind = (typeof MESSAGE_EVENT_KINDS)[number];
+
+/** What the app proposed for an item, as the owner saw it before deciding. */
+export const MessageProposalSchema = z.object({
+  draft: InboxDraftSchema,
+  flag: z.string().max(40).nullable(),
+  why: z.string().max(500).nullable(),
+  suggestIgnore: z.boolean(),
+  recordedAs: z.string().max(64).nullable(),
+  /** What the item still needed (account, category, …). */
+  missing: z.array(z.string().max(20)).max(10),
+  /** Per message, in the order of `messageIds`: where each field was found. */
+  spans: z.array(z.array(SpanSchema).max(40)).max(90),
+});
+export type MessageProposal = z.infer<typeof MessageProposalSchema>;
+
+/**
+ * What the app sends with an Inbox action, for the decision log. Optional on every action: the
+ * server records the decision anyway (v0.31), so an older cached app still works.
+ */
+export const MessageEventInSchema = z.object({
+  groupKind: MessageGroupKindSchema.nullable(),
+  /** One per message in `messageIds`; null for a message no template read. */
+  templateIds: jsonWithin(z.array(z.string().max(60).nullable()).max(90)),
+  parserVersion: z.string().max(40),
+  /** Null for Undo (restored), which proposes nothing. */
+  proposal: jsonWithin(MessageProposalSchema).nullable(),
+  /** Confirmed from the form (true) or with one tap on the card (false). */
+  editorOpened: z.boolean().default(false),
+  ignoreReason: IgnoreReasonSchema.nullish(),
+});
+export type MessageEventIn = z.input<typeof MessageEventInSchema>;
+
+export const InboxActionSchema = InboxIdsSchema.extend({
+  event: MessageEventInSchema.optional(),
+});
+export type InboxAction = z.input<typeof InboxActionSchema>;
+
+export const InboxConfirmSchema = InboxActionSchema.extend({
+  transaction: TransactionCreateSchema,
+});
 export type InboxConfirm = z.input<typeof InboxConfirmSchema>;
 
 /** Merge into an existing transaction; its time and place are filled in where it has none. */
-export const InboxMergeSchema = InboxIdsSchema.extend({
+export const InboxMergeSchema = InboxActionSchema.extend({
   transactionId: IdSchema,
   occurredAt: OccurredAtSchema.nullish(),
   utcOffset: UtcOffsetSchema.nullish(),
@@ -794,3 +903,15 @@ export const InboxMergeSchema = InboxIdsSchema.extend({
   longitude: LongitudeSchema.nullish(),
 });
 export type InboxMerge = z.input<typeof InboxMergeSchema>;
+
+/** A message a transaction was confirmed from or merged with (GET /api/transactions/:id). */
+export interface SourceMessage {
+  id: string;
+  body: string;
+  sender: string | null;
+  channel: InboxChannel;
+  receivedAt: string;
+}
+
+/** One transaction as GET /api/transactions/:id returns it. */
+export type TransactionDetail = Transaction & { sourceMessages: SourceMessage[] };

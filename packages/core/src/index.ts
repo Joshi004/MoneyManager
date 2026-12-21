@@ -15,6 +15,7 @@ export * from './net-worth';
 export * from './portfolio-edit';
 export * from './prices';
 export * from './kite';
+export * from './message-events';
 export * from './reports';
 export * from './schemas';
 export * from './summary';

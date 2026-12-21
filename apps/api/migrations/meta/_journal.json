@@ -71,6 +71,13 @@
       "when": 1797804669866,
       "tag": "0009_phase9b_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797858916708,
+      "tag": "0010_ux_message_events",
+      "breakpoints": true
     }
   ]
 }

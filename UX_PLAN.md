@@ -4,7 +4,7 @@
 |---|---|
 | **What this is** | The plan to redesign how the app looks and works on the iPhone and on the Mac: what changes, in what order, and why. Each phase is sized for one agent session (S) or a few (M, L) |
 | **Read with** | [SPEC.md](SPEC.md) (behaviour, the source of truth) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (rules R1–R24 in §3, Definition of Done in §4, phase template in §6) · [DESIGN.md](DESIGN.md) (how it's built) · research notes in [docs/ux/research/](docs/ux/research/) |
-| **Status** | Proposed 2026-12-21. The owner accepted every decision in §7 as recommended (2026-12-21); SPEC.md v0.30 records them (Phase U0 🔍). Nothing else is built yet |
+| **Status** | Proposed 2026-12-21. The owner accepted every decision in §7 as recommended (2026-12-21); SPEC.md v0.30 records them (Phase U0 🔍). U1 and U2 are built and wait for the owner's review (🔍) |
 | **Sources** | The owner's review of the app on 2026-12-21 (§2); an audit of the code and of screenshots at 430 × 932 (iPhone 15 Pro Max) and 1440 × 900 (§3); web research per area, December 2026 ([docs/ux/research/](docs/ux/research/), summarised in each phase) |
 
 ## How to use this plan
@@ -30,7 +30,7 @@
 |---|---|---|---|---|---|
 | U0 | Decisions and spec | S | — | 🔍 | |
 | U1 | Indian number format everywhere | S | U0 | 🔍 | |
-| U2 | Message decision log (data for a future model) | M | U0 | ⬜ | |
+| U2 | Message decision log (data for a future model) | M | U0 | 🔍 | |
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | ⬜ | |
 | U4 | App shell and navigation | M | U3 | ⬜ | |
 | U5 | Budgets: monthly limits per category | M | U4 | ⬜ | |
@@ -464,7 +464,7 @@ Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, �
 
 ## Phase U2: Message decision log (data for a future model)
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U0 · **Feedback:** FB7 · **Research:** [02 §4](docs/ux/research/02-add-inbox-dataset.md#4-data-for-a-future-local-model) · **Decisions:** D10
+**Status:** 🔍 · **Size:** M · **Depends on:** U0 · **Feedback:** FB7 · **Research:** [02 §4](docs/ux/research/02-add-inbox-dataset.md#4-data-for-a-future-local-model) · **Decisions:** D10
 
 ### In plain words
 From now on the app keeps, for every bank message, **what it proposed** (type, amount, account, category, merchant, date and time, and where in the text each value was found) and **what you did**: confirmed it unchanged, changed some fields and confirmed (which ones), merged it, ignored it (optionally why), or undid that. A transaction made from a message shows the message. Backup & export gains **Message dataset**, one file with all of it, for training a small model on your Mac later. Nothing leaves your devices and no model reads anything now (SPEC v0.23).
@@ -496,7 +496,7 @@ From now on the app keeps, for every bank message, **what it proposed** (type, a
 | message_ids_json | text | The raw message ids of the item (1–90) |
 | group_kind | text? | How the parsers grouped them (single, twins, re-sent, own-account transfer, investment pair, FASTag, refund link) |
 | template_ids_json | text? | One template id per message, `null` for a message no template read |
-| parser_version | text | `TEMPLATES_VERSION` (below) |
+| parser_version | text? | `TEMPLATES_VERSION` (below); null when the request came without `event` (an older cached app: the server still logs the decision, SPEC v0.31) |
 | proposal_json | text? | The draft, the flag, `why`, `suggestIgnore`, `recordedAs`, the missing fields and, per message, the spans `[{ field, start, end }]`. Null for `restored` and `unconfirmed` |
 | result_json | text? | What was saved: the `TransactionCreate` body (confirmed) or `{ transactionId }` (merged). Null otherwise |
 | changed_fields_json | text? | The draft fields the owner changed (core computes it from proposal and result) |
@@ -519,20 +519,20 @@ Indexes: `transaction_id`, `created_at`. Each JSON column is capped by its Zod s
   "result": { … },
   "current": { … } }
 ```
-`current` is the transaction as it is today (it may have been edited after the decision). Messages decided before U2 have no event: they are exported with `proposal: null`, their status, and the linked transaction as `result` and `current`.
+`current` is the transaction as it is today (it may have been edited after the decision). A group decided more than once is one line: `decision` is its latest event and `"history": [ … ]` lists the earlier ones, oldest first (SPEC v0.31). Unparsed messages ignored together ("Ignore all") are one line each. Messages decided before U2 have no event: they are exported with `proposal: null`, their status, and the linked transaction as `result` and `current`.
 
 ### Scope
 **In:** the table, events on every Inbox decision, spans and `TEMPLATES_VERSION`, source messages on a transaction, the dataset export.
 **Out:** any model or training (later, local only); the Ignore-reason menu and bulk confirm (U8); a re-styled form (U7).
 
 ### 🤖 Agent checklist
-- [ ] U2.1 Migration `0010_ux_message_events.sql` (drizzle-kit, additive); Drizzle schema; `message_events` in `EXPORT_TABLES` and the backup's table order.
-- [ ] U2.2 Core: `MessageEventInSchema` (with the size caps), `changedFields(proposal, result)`, `buildMessageDataset(messages, events, transactions)`; unit tests (unchanged confirm, changed category, merge, ignore then restore, a pre-U2 message, a transaction edited after confirm).
-- [ ] U2.3 Parsers: compile templates with the `d` flag; `Parsed.spans`; `TEMPLATES_VERSION` and its hash test. `pnpm sms:report` on the real history (local only) still reads 1,576 of 1,576 with no overlaps, and takes about as long.
-- [ ] U2.4 API: confirm, merge, ignore and restore accept an optional `event` and write it in the same D1 batch as the decision (a rule error writes neither); a request without `event` still works (an older cached app). `GET /api/transactions/:id` returns `sourceMessages`. Tests.
-- [ ] U2.5 Web: the Inbox sends the event for every action (`editorOpened: false`); the form in inbox mode sends it with `editorOpened: true`; "Add as transaction" sends template ids of `null`; the edit form shows **From message**; Backup & export gets **Message dataset**.
-- [ ] U2.6 E2E: change a pasted message's category in the form and confirm → the transaction shows its message, and the downloaded dataset has the proposal, the result and `changedFields: ["categoryId"]`; ignore and Undo → two events.
-- [ ] U2.7 DESIGN.md (§3 table and migration, §6 API, §17 export, §22 Inbox), README (the dataset), completion record. 🙋 Backup, production migration and deploy with approval (R6, R7).
+- [x] U2.1 Migration `0010_ux_message_events.sql` (drizzle-kit, additive); Drizzle schema; `message_events` in `EXPORT_TABLES` and the backup's table order.
+- [x] U2.2 Core: `MessageEventInSchema` (with the size caps), `changedFields(proposal, result)`, `buildMessageDataset(messages, events, transactions)`; unit tests (unchanged confirm, changed category, merge, ignore then restore, a pre-U2 message, a transaction edited after confirm).
+- [x] U2.3 Parsers: compile templates with the `d` flag; `Parsed.spans`; `TEMPLATES_VERSION` and its hash test. `pnpm sms:report` on the real history (local only) still reads 1,576 of 1,576 with no overlaps, and takes about as long.
+- [x] U2.4 API: confirm, merge, ignore and restore accept an optional `event` and write it in the same D1 batch as the decision (a rule error writes neither); a request without `event` still works (an older cached app). `GET /api/transactions/:id` returns `sourceMessages`. Tests.
+- [x] U2.5 Web: the Inbox sends the event for every action (`editorOpened: false`); the form in inbox mode sends it with `editorOpened: true`; "Add as transaction" sends template ids of `null`; the edit form shows **From message**; Backup & export gets **Message dataset**.
+- [x] U2.6 E2E: change a pasted message's category in the form and confirm → the transaction shows its message, and the downloaded dataset has the proposal, the result and `changedFields: ["categoryId"]`; ignore and Undo → two events.
+- [x] U2.7 DESIGN.md (§3 table and migration, §6 API, §17 export, §22 Inbox), README (the dataset), completion record. 🙋 Backup, production migration and deploy with approval (R6, R7).
 
 ### 🧪 How you verify
 1. Paste a bank SMS, open it, change its category and confirm → open the transaction: **From message** shows the SMS.
@@ -540,12 +540,48 @@ Indexes: `transaction_id`, `created_at`. Each JSON column is capped by its Zod s
 3. Ignore a message, then Undo → the file shows both events.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-21 (not deployed: waiting for approval of the backup, the production migration and the deploy)
 - What was built (key files):
-- New dependencies:
+  - SPEC v0.31 (§6.7, §6.10, changelog, decision log): every decision logged even without the app's proposal; one dataset line per message group with history (owner's decisions in the U2 planning session).
+  - `apps/api/migrations/0010_ux_message_events.sql` (drizzle-kit, additive) and `messageEvents` in `apps/api/src/db/schema.ts`; `message_events` in `EXPORT_TABLES` after `raw_messages`.
+  - `packages/core/src/schemas.ts`: `InboxDraftSchema` (moved from parsers; parsers re-exports the type), `SpanSchema`, `MessageProposalSchema`, `MessageEventInSchema` (16 KB cap per JSON part), `InboxActionSchema`; confirm and merge take `event?`; `SourceMessage`, `TransactionDetail`.
+  - `packages/core/src/message-events.ts`: `changedFields`, `tableObjects`, `buildMessageDataset`, `datasetJsonl`. 17 tests in `message-events.test.ts`.
+  - `packages/parsers`:
+    - `parse.ts`: templates compiled with `sd`; `normalize` (collapsed text plus raw index per character); `Parsed.spans` as raw-body offsets;
+    - `items.ts`: `templateIds`, `spans`, `groupKind` on each item;
+    - `templates-version.ts`: `TEMPLATES_VERSION = '2026-12-21.1'`;
+    - tests: `spans.test.ts`, `templates-version.test.ts` (cyrb53 hash of TEMPLATES and TWINS against a version table), and `items.test.ts` (group kinds).
+  - `apps/api/src/routes/inbox.ts`: `eventInsert` in the same batch as confirm (via `createTransaction` extras), merge, ignore and restore. The server computes `changedFields` and stores the validated body as the result. `routes/transactions.ts`: `GET /:id` returns `sourceMessages`. 7 new tests in `apps/api/test/inbox.test.ts`.
+  - Web:
+    - `lib/inbox.ts`: `itemEvent`, `unparsedEvent`, `undoEvent`, with tests;
+    - `data/inbox.ts`: the mutations take `event`;
+    - `routes/inbox.tsx`: every action sends its event, including the Undo;
+    - `routes/transaction-form.tsx`: the inbox form sends `editorOpened: true`; **From message** on the edit form;
+    - `data/export.ts`: `fetchTable` and `fetchMessageDataset`;
+    - `routes/backup.tsx`: **Message dataset**;
+    - `lib/download.ts`: `JSONL_TYPE`.
+  - E2E `e2e/19-message-log.spec.ts`: the form changes the category and confirms; the transaction shows its message; the dataset has the proposal, the result and `changedFields: ["categoryId"]`. A separate test covers Ignore and Undo: one line, with `restored` as the decision and `ignored` in its history.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - `parser_version` is nullable, and the server logs a decision even when the request has no `event` (proposal null). SPEC v0.31, owner's choice.
+  - Dataset lines: one per message group (events joined by shared messages). `decision` is the latest event and `history` holds the earlier ones. "Ignore all" on unparsed messages gives one line per message. `current` is set only when the decision is confirmed or merged. SPEC v0.31, owner's choice.
+  - The app sends only the proposal; the server computes `changedFields` and the result, rather than taking them from the client.
+  - `group_kind` adds `unparsed` (Other messages) to the plan's list and is not a CHECK, so the list can grow.
+  - Spans are offsets into the raw body, mapped back from the collapsed text the templates run on.
+  - The version test uses a plain-TS hash (cyrb53), since the parsers package has no Node types.
+  - DESIGN §17's backup table order was stale (it lacked `raw_messages` and `month_prices`) and is now current.
+- Checks:
+  - `pnpm lint` and `pnpm typecheck` clean. `pnpm test`: core 339, parsers 80, API 206, web 42, sms-sweep 27, import 24, all passing.
+  - `pnpm test:e2e`: 82 passed. In an earlier run, the date-dependent `18-inbox` failure (below) failed and skipped the 2 tests after it.
+  - `pnpm sms:report` on the real history: 1,576 of 1,576 parsed, 0 overlaps. Output identical to HEAD's parser, same run time (≈0.53 s).
+  - Screens checked at 430 × 932 and 1440 × 900, light and dark: the edit form with **From message** open, and Backup & export.
 - Known issues / follow-ups:
+  - The `18-inbox` "HDFC NEFT twins…" failure that predates U2 is flaky: two "Groceries" chips depending on recent categories (U1 record). The new spec clicks `.last()` to avoid it; U7 redesigns the picker.
+  - Run `pnpm db:migrate:local` on any other local database. The dev database already has 0010 (8 accounts, 1,559 transactions and 4 messages before and after, same amount total).
 - Notes for the next phase:
+  - U8 builds on `itemEvent(item)` for each card action. The Ignore-reason menu sets `event.ignoreReason`. Bulk Undo uses kind `unconfirmed`, which is already in the CHECK but has no endpoint yet.
+  - U7 restyles `FromMessage` in `routes/transaction-form.tsx`. `useTransaction` returns `TransactionDetail`, and `sourceMessages` is optional in cached data.
+  - Changing TEMPLATES or TWINS needs a new `TEMPLATES_VERSION` and its hash in `test/templates-version.test.ts`.
 - Owner verified on:
 
 ---

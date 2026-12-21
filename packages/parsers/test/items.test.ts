@@ -184,6 +184,10 @@ describe('buildInbox', () => {
       longitude: 77.59,
     });
     expect(missingFields(draft)).toEqual([]);
+    // For the decision log: one template id and one span list per pending message.
+    expect(items[0]).toMatchObject({ groupKind: 'single', templateIds: ['hdfc-card-spent'] });
+    expect(items[0]!.spans).toHaveLength(1);
+    expect(items[0]!.spans[0]!.map((s) => s.field)).toContain('amount');
   });
 
   it("uses the payee's last confirmed category before the keyword rules", () => {
@@ -241,6 +245,9 @@ describe('buildInbox', () => {
       amount: 500000,
     });
     expect(missingFields(items[0]!.draft)).toEqual([]);
+    expect(items[0]!.groupKind).toBe('transfer');
+    expect(items[0]!.templateIds).toHaveLength(2);
+    expect(items[0]!.spans).toHaveLength(2);
   });
 
   it("merges a bank's twin messages, and offers a late twin for merging", () => {
@@ -249,6 +256,7 @@ describe('buildInbox', () => {
     const update =
       'UPDATE: INR 1,000.00 debited from HDFC Bank XX2222 on 19-DEC-26. Info: NEFT. Avl bal:INR 5,000.00';
     expect(build([msg(neft), msg(update)]).items).toHaveLength(1);
+    expect(build([msg(neft), msg(update)]).items[0]!.groupKind).toBe('twins');
 
     // The NEFT text has no digits: with two HDFC bank accounts the debit alert's ··2222 decides.
     const second = account({
@@ -264,6 +272,9 @@ describe('buildInbox', () => {
     const late = msg(update);
     const item = build([confirmed, late]).items[0]!;
     expect(item).toMatchObject({ recordedAs: 'txn-1', messageIds: [late.id] });
+    // Aligned with the pending messages only.
+    expect(item.templateIds).toEqual([parse({ text: update })!.template]);
+    expect(item.spans).toHaveLength(1);
   });
 
   it('suggests Ignore for a toll paid from the FASTag balance', () => {
@@ -274,6 +285,13 @@ describe('buildInbox', () => {
     ]).items[0]!;
     expect(item.suggestIgnore).toBe(true);
     expect(item.draft.categoryId).toBe('tolls');
+    expect(item.groupKind).toBe('single');
+  });
+
+  it('marks a re-sent alert as resent', () => {
+    const item = build([msg(SPEND), msg(SPEND)]).items[0]!;
+    expect(item.groupKind).toBe('resent');
+    expect(item.templateIds).toEqual(['hdfc-card-spent', 'hdfc-card-spent']);
   });
 
   it('leaves a foreign amount for the form to convert', () => {

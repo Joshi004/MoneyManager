@@ -22,6 +22,7 @@ export const EXPORT_TABLES = [
   'trades',
   'transaction_labels',
   'raw_messages',
+  'message_events',
   'account_snapshots',
   'month_closes',
   'month_rates',

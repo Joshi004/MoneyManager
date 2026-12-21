@@ -1,9 +1,10 @@
 /**
  * More → Backup & export (SPEC §6.10, Phase 6): a full backup file built in the browser from
- * paged API reads, and CSV exports of every transaction and of the monthly summaries.
+ * paged API reads, CSV exports of every transaction and of the monthly summaries, and the
+ * Message dataset (U2).
  */
 import { backupSql, currentMonth, nowIso, todayLocal } from '@mm/core';
-import { ArchiveIcon, DownloadIcon, Loader2Icon } from 'lucide-react';
+import { ArchiveIcon, DownloadIcon, Loader2Icon, MessageSquareTextIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/misc';
 import {
   fetchBackupTables,
+  fetchMessageDataset,
   fetchReport,
   fetchTransactionsForExport,
   rangeToNow,
@@ -19,10 +21,10 @@ import {
   useInstruments,
   useSettings,
 } from '@/data';
-import { CSV_TYPE, SQL_TYPE, saveFile } from '@/lib/download';
+import { CSV_TYPE, JSONL_TYPE, SQL_TYPE, saveFile } from '@/lib/download';
 import { monthsCsv, transactionsCsv } from '@/lib/csv';
 
-type Job = 'backup' | 'transactions' | 'months';
+type Job = 'backup' | 'transactions' | 'months' | 'messages';
 
 export function BackupPage() {
   const [busy, setBusy] = useState<Job | null>(null);
@@ -87,6 +89,15 @@ export function BackupPage() {
       toast.success(`${report.months.length} months exported`);
     });
 
+  const messages = () =>
+    run('messages', async () => {
+      const { jsonl, lines } = await fetchMessageDataset((table, rows) =>
+        setProgress(`${table}: ${rows} rows`),
+      );
+      await saveFile(`money-manager-messages-${todayLocal()}.jsonl`, jsonl, JSONL_TYPE);
+      toast.success(`Message dataset saved: ${lines} message group${lines === 1 ? '' : 's'}`);
+    });
+
   const items: { job: Job; title: string; hint: string; action: () => Promise<void> }[] = [
     {
       job: 'backup',
@@ -106,6 +117,12 @@ export function BackupPage() {
       hint: 'Income, spending, savings, Unaccounted and Total Cash per month.',
       action: months,
     },
+    {
+      job: 'messages',
+      title: 'Message dataset',
+      hint: 'Every bank message, what the app proposed and what you did, as JSON Lines. Save it under data/ on the Mac.',
+      action: messages,
+    },
   ];
 
   return (
@@ -116,6 +133,8 @@ export function BackupPage() {
           <div key={i.job} className="flex items-center gap-3 px-4 py-3">
             {i.job === 'backup' ? (
               <ArchiveIcon className="size-5 shrink-0 text-muted-foreground" />
+            ) : i.job === 'messages' ? (
+              <MessageSquareTextIcon className="size-5 shrink-0 text-muted-foreground" />
             ) : (
               <DownloadIcon className="size-5 shrink-0 text-muted-foreground" />
             )}

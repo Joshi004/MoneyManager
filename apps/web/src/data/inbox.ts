@@ -6,6 +6,7 @@ import type {
   InboxMessageIn,
   InboxPostResult,
   InboxResponse,
+  MessageEventIn,
   Transaction,
   TransactionCreate,
 } from '@mm/core';
@@ -78,7 +79,12 @@ export function useConfirmInbox() {
   const invalidate = useInvalidateInbox();
   const ledger = useInvalidateLedger();
   return useMutation({
-    mutationFn: (input: { messageIds: string[]; transaction: TransactionCreate }) =>
+    mutationFn: (input: {
+      messageIds: string[];
+      transaction: TransactionCreate;
+      /** For the decision log (U2). */
+      event?: MessageEventIn;
+    }) =>
       request<Transaction>('POST', '/inbox/confirm', { body: input }),
     onSuccess: () => Promise.all([invalidate(), ledger()]),
   });
@@ -95,6 +101,7 @@ export function useMergeInbox() {
       utcOffset?: number | null;
       latitude?: number | null;
       longitude?: number | null;
+      event?: MessageEventIn;
     }) => request<Transaction>('POST', '/inbox/merge', { body: input }),
     onSuccess: () => Promise.all([invalidate(), ledger()]),
   });
@@ -103,8 +110,8 @@ export function useMergeInbox() {
 export function useIgnoreInbox() {
   const invalidate = useInvalidateInbox();
   return useMutation({
-    mutationFn: (messageIds: string[]) =>
-      request<{ ignored: number }>('POST', '/inbox/ignore', { body: { messageIds } }),
+    mutationFn: (input: { messageIds: string[]; event?: MessageEventIn }) =>
+      request<{ ignored: number }>('POST', '/inbox/ignore', { body: input }),
     onSuccess: invalidate,
   });
 }
@@ -112,8 +119,8 @@ export function useIgnoreInbox() {
 export function useRestoreInbox() {
   const invalidate = useInvalidateInbox();
   return useMutation({
-    mutationFn: (messageIds: string[]) =>
-      request<{ restored: number }>('POST', '/inbox/restore', { body: { messageIds } }),
+    mutationFn: (input: { messageIds: string[]; event?: MessageEventIn }) =>
+      request<{ restored: number }>('POST', '/inbox/restore', { body: input }),
     onSuccess: invalidate,
   });
 }

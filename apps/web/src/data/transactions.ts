@@ -1,4 +1,10 @@
-import type { Transaction, TransactionCreate, TransactionQuery, TransactionUpdate } from '@mm/core';
+import type {
+  Transaction,
+  TransactionCreate,
+  TransactionDetail,
+  TransactionQuery,
+  TransactionUpdate,
+} from '@mm/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from './api';
 import { keys } from './keys';
@@ -15,7 +21,8 @@ export function useTransactions(filters: TransactionQuery, options: { enabled?: 
 export function useTransaction(id: string | undefined) {
   return useQuery({
     queryKey: keys.transaction(id ?? ''),
-    queryFn: () => request<Transaction>('GET', `/transactions/${id}`),
+    // With the messages it came from (U2); a cache from before U2 may lack them.
+    queryFn: () => request<TransactionDetail>('GET', `/transactions/${id}`),
     enabled: Boolean(id),
   });
 }

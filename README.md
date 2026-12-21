@@ -71,6 +71,12 @@ Each card is one money movement: a bank's two messages for one NEFT, or a debit 
 
 Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
 
+### Message decision log and dataset (Phase U2)
+
+Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
+
+More → Backup & export → **Message dataset** saves `money-manager-messages-<date>.jsonl`: one line per message group, with the messages, the proposal, your latest decision and the earlier ones, what was saved and the transaction as it is today. It is for training a small model on the Mac later. **Save it under `data/`** (git-ignored); never commit or upload it (R10). Format: DESIGN.md §17.
+
 ### Mac SMS sweep (Phase 10b)
 
 The iPhone Shortcut sends bank SMS as they arrive ([guide](docs/setup/iphone-shortcut.md)). For the ones it missed, run `pnpm sms:sweep` on the Mac whenever you like and type how many days back to look. It reads those days from the Messages database, applies the Shortcut's filter, shows how many it found (and lists them if you ask), and after you confirm, sends them to the Inbox. The server skips every message it already has, so scanning the same days twice is safe. The service token is kept in your login Keychain (menu option 2).

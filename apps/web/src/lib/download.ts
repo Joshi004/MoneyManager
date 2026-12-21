@@ -1,5 +1,5 @@
 /**
- * Save a generated file (CSV, SQL backup). A Blob link with `download` works on the Mac and on
+ * Save a generated file (CSV, SQL backup, JSON Lines). A Blob link with `download` works on the Mac and on
  * iOS Safari 13+; where a browser can't download (some installed iOS web apps), the share sheet
  * is offered instead, which can save to Files.
  */
@@ -29,3 +29,4 @@ export async function saveFile(name: string, content: string, type: string): Pro
 
 export const CSV_TYPE = 'text/csv;charset=utf-8';
 export const SQL_TYPE = 'application/sql';
+export const JSONL_TYPE = 'application/jsonl';

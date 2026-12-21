@@ -2,7 +2,14 @@
  * The Inbox API (SPEC §6.7, Phase 9b): storing messages with the 24-hour duplicate rule, the
  * inbox list, and confirm, merge, ignore and restore.
  */
-import type { InboxResponse, RawMessage, Transaction } from '@mm/core';
+import {
+  tableObjects,
+  type ExportPage,
+  type InboxResponse,
+  type RawMessage,
+  type Transaction,
+  type TransactionDetail,
+} from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import { DAY, api, categoryId, createAccount, createTxn } from './helpers';
 
@@ -17,6 +24,77 @@ async function paste(bodies: string[], over: Record<string, unknown> = {}) {
 async function inbox() {
   return (await api<InboxResponse>('GET', '/inbox')).body;
 }
+/** The decision log rows that name any of these messages, oldest first (read via the export). */
+async function eventsFor(ids: readonly string[]) {
+  const rows: ReturnType<typeof tableObjects> = [];
+  let after: string | undefined;
+  for (;;) {
+    const q = after ? `?limit=2&after=${after}` : '?limit=2';
+    const page = (await api<ExportPage>('GET', `/export/message_events${q}`)).body;
+    rows.push(...tableObjects(page));
+    if (!page.next) break;
+    after = page.next;
+  }
+  return rows
+    .filter((r) =>
+      (JSON.parse(String(r.messageIdsJson)) as string[]).some((id) => ids.includes(id)),
+    )
+    .map((r) => ({
+      ...r,
+      kind: r.kind,
+      ignoreReason: r.ignoreReason,
+      messageIds: JSON.parse(String(r.messageIdsJson)) as string[],
+      proposal: r.proposalJson
+        ? (JSON.parse(String(r.proposalJson)) as Record<string, unknown>)
+        : null,
+      result: r.resultJson ? (JSON.parse(String(r.resultJson)) as Record<string, unknown>) : null,
+      changedFields: r.changedFieldsJson
+        ? (JSON.parse(String(r.changedFieldsJson)) as string[])
+        : null,
+      templateIds: r.templateIdsJson ? (JSON.parse(String(r.templateIdsJson)) as unknown[]) : null,
+    }));
+}
+
+/** An `event` as the app sends it, for a proposal with this draft. */
+function appEvent(draft: Record<string, unknown>, over: Record<string, unknown> = {}) {
+  return {
+    groupKind: 'single',
+    templateIds: ['hdfc-card-spent'],
+    parserVersion: 'test-1',
+    proposal: {
+      draft: {
+        type: 'expense',
+        accountId: null,
+        counterAccountId: null,
+        amount: 45000,
+        currency: 'INR',
+        originalAmount: null,
+        originalCurrency: null,
+        categoryId: null,
+        merchant: 'SWIGGY',
+        note: null,
+        refNo: null,
+        date: DAY,
+        occurredAt: '2026-12-10T07:35:00.000Z',
+        utcOffset: 330,
+        latitude: null,
+        longitude: null,
+        folioId: null,
+        quantity: null,
+        ...draft,
+      },
+      flag: null,
+      why: null,
+      suggestIgnore: false,
+      recordedAs: null,
+      missing: [],
+      spans: [[{ field: 'amount', start: 9, end: 12 }]],
+    },
+    editorOpened: false,
+    ...over,
+  };
+}
+
 async function pendingIds(body: string): Promise<string[]> {
   return (await inbox()).messages
     .filter((m) => m.body === body && m.status === 'pending')
@@ -248,6 +326,173 @@ describe('deciding messages', () => {
       messageIds: ['019b0000-0000-7000-8000-000000000001'],
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('the message decision log (U2)', () => {
+  it('a confirm from the form records the proposal, the result and the changed fields', async () => {
+    const card = await createAccount({ name: 'Log Card', type: 'credit_card', last4: '4321' });
+    const body = 'Spent Rs.450 On HDFC Bank Card 4321 At SWIGGY On 2026-12-10:13:05:00';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    const transaction = {
+      date: DAY,
+      type: 'expense',
+      accountId: card.id,
+      amount: 45000,
+      categoryId: categoryId('Groceries'),
+      merchant: 'SWIGGY',
+      occurredAt: '2026-12-10T07:35:00.000Z',
+      utcOffset: 330,
+    };
+    const event = appEvent(
+      { accountId: card.id, categoryId: categoryId('Food delivery') },
+      { editorOpened: true },
+    );
+    const res = await api<Transaction>('POST', '/inbox/confirm', {
+      messageIds: ids,
+      transaction,
+      event,
+    });
+    expect(res.status).toBe(201);
+    const [e, ...more] = await eventsFor(ids);
+    expect(more).toEqual([]);
+    expect(e).toMatchObject({
+      kind: 'confirmed',
+      messageIds: ids,
+      groupKind: 'single',
+      templateIds: ['hdfc-card-spent'],
+      parserVersion: 'test-1',
+      editorOpened: 1,
+      ignoreReason: null,
+      transactionId: res.body.id,
+      changedFields: ['categoryId'],
+      deletedAt: null,
+    });
+    expect(e!.proposal).toEqual(event.proposal);
+    expect(e!.result).toMatchObject({ ...transaction, id: res.body.id, source: 'sms' });
+
+    // The transaction shows its message.
+    const detail = await api<TransactionDetail>('GET', `/transactions/${res.body.id}`);
+    expect(detail.body.sourceMessages).toEqual([
+      { id: ids[0], body, sender: null, channel: 'paste', receivedAt: expect.any(String) },
+    ]);
+  });
+
+  it('a confirm that breaks a rule writes no event', async () => {
+    const body = 'Rs.14 spent on HDFC Bank Card x1111 at SHOP LOG on 2026-12-10:10:00:00';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    const res = await api('POST', '/inbox/confirm', {
+      messageIds: ids,
+      transaction: {
+        date: DAY,
+        type: 'expense',
+        accountId: '019b0000-0000-7000-8000-000000000000',
+        amount: 1400,
+      },
+      event: appEvent({}),
+    });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await eventsFor(ids)).toEqual([]);
+  });
+
+  it('a request without an event (an older app) is still recorded, with no proposal', async () => {
+    const body = 'Rs.15 spent on HDFC Bank Card x1111 at SHOP OLD on 2026-12-10:10:00:00';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    expect((await api('POST', '/inbox/ignore', { messageIds: ids })).status).toBe(200);
+    expect(await eventsFor(ids)).toMatchObject([
+      { kind: 'ignored', proposal: null, parserVersion: null, groupKind: null, editorOpened: 0 },
+    ]);
+  });
+
+  it('ignore then Undo: two events, the Undo without a proposal', async () => {
+    const body = 'Rs.16 spent on HDFC Bank Card x1111 at SHOP UNDO on 2026-12-10:10:00:00';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    const ignore = await api('POST', '/inbox/ignore', {
+      messageIds: ids,
+      event: appEvent({}, { ignoreReason: 'not_mine' }),
+    });
+    expect(ignore.status).toBe(200);
+    const restore = await api('POST', '/inbox/restore', {
+      messageIds: ids,
+      event: {
+        groupKind: 'single',
+        templateIds: ['hdfc-card-spent'],
+        parserVersion: 'test-1',
+        proposal: null,
+      },
+    });
+    expect(restore.status).toBe(200);
+    const events = await eventsFor(ids);
+    expect(events.map((e) => [e.kind, e.ignoreReason, e.proposal === null])).toEqual([
+      ['ignored', 'not_mine', false],
+      ['restored', null, true],
+    ]);
+  });
+
+  it('a merge records the transaction it went into, and the transaction shows the message', async () => {
+    const bank = await createAccount({ name: 'Log Savings' });
+    const existing = await createTxn({
+      type: 'expense',
+      accountId: bank.id,
+      amount: 88800,
+      categoryId: categoryId('Groceries'),
+    });
+    const body =
+      'UPDATE: INR 888.00 debited from HDFC Bank XX2222 on 10-DEC-26. Info: LOGGROCER. Avl';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    const res = await api('POST', '/inbox/merge', {
+      messageIds: ids,
+      transactionId: existing.body.id,
+      event: appEvent({ amount: 88800 }, { templateIds: ['hdfc-ac-debited'] }),
+    });
+    expect(res.status).toBe(200);
+    expect(await eventsFor(ids)).toMatchObject([
+      {
+        kind: 'merged',
+        transactionId: existing.body.id,
+        result: { transactionId: existing.body.id },
+        changedFields: null,
+      },
+    ]);
+    const detail = await api<TransactionDetail>('GET', `/transactions/${existing.body.id}`);
+    expect(detail.body.sourceMessages.map((m) => m.id)).toEqual(ids);
+  });
+
+  it('refuses an oversized proposal and writes nothing', async () => {
+    const body = 'Rs.17 spent on HDFC Bank Card x1111 at SHOP BIG on 2026-12-10:10:00:00';
+    await paste([body]);
+    const ids = await pendingIds(body);
+    const spans = Array.from({ length: 90 }, () =>
+      Array.from({ length: 40 }, (_, i) => ({
+        field: 'merchant',
+        start: i * 1000,
+        end: i * 1000 + 999,
+      })),
+    );
+    const res = await api<Err>('POST', '/inbox/ignore', {
+      messageIds: ids,
+      event: { ...appEvent({}), proposal: { ...appEvent({}).proposal, spans } },
+    });
+    expect(res.status).toBe(400);
+    expect(await pendingIds(body)).toEqual(ids);
+    expect(await eventsFor(ids)).toEqual([]);
+  });
+
+  it('a transaction added by hand has no source messages', async () => {
+    const bank = await createAccount({ name: 'Hand Bank' });
+    const t = await createTxn({
+      type: 'expense',
+      accountId: bank.id,
+      amount: 100,
+      categoryId: categoryId('Groceries'),
+    });
+    const detail = await api<TransactionDetail>('GET', `/transactions/${t.body.id}`);
+    expect(detail.body.sourceMessages).toEqual([]);
   });
 });
 

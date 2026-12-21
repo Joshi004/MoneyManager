@@ -197,6 +197,52 @@ export const rawMessages = sqliteTable(
 );
 
 /**
+ * The message decision log (SPEC §6.7, v0.30–0.31, UX_PLAN U2): one row per Inbox decision,
+ * appended and never rewritten. The JSON columns hold what the app proposed and what was saved,
+ * for the Message dataset (§6.10). `unconfirmed` is for U8's bulk Undo: it is in the CHECK now
+ * because SQLite can't alter a CHECK without rebuilding the table.
+ */
+export const messageEvents = sqliteTable(
+  'message_events',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', {
+      enum: ['confirmed', 'merged', 'ignored', 'restored', 'unconfirmed'],
+    }).notNull(),
+    /** The raw message ids the decision applied to (1–90). */
+    messageIdsJson: text('message_ids_json').notNull(),
+    /** How the parsers grouped them: single, twins, resent, transfer, investment, … */
+    groupKind: text('group_kind'),
+    /** One template id per message, null for a message no template read. */
+    templateIdsJson: text('template_ids_json'),
+    /** TEMPLATES_VERSION; null when an older app sent no event (v0.31). */
+    parserVersion: text('parser_version'),
+    proposalJson: text('proposal_json'),
+    resultJson: text('result_json'),
+    changedFieldsJson: text('changed_fields_json'),
+    /** Confirmed from the form (1) or with one tap on the card (0). */
+    editorOpened: integer('editor_opened', { mode: 'boolean' }).notNull().default(false),
+    ignoreReason: text('ignore_reason', {
+      enum: ['not_transaction', 'duplicate', 'not_mine', 'other'],
+    }),
+    transactionId: text('transaction_id').references(() => transactions.id),
+    ...timestamps,
+  },
+  (t) => [
+    index('message_events_transaction_idx').on(t.transactionId),
+    index('message_events_created_idx').on(t.createdAt),
+    check(
+      'message_events_kind_check',
+      sql`${t.kind} IN ('confirmed','merged','ignored','restored','unconfirmed')`,
+    ),
+    check(
+      'message_events_ignore_reason_check',
+      sql`${t.ignoreReason} IN ('not_transaction','duplicate','not_mine','other')`,
+    ),
+  ],
+);
+
+/**
  * Current exchange rates, one row per currency (no history; SPEC v0.5): units of `currency` per
  * 1 USD × 10¹⁰ (packages/core fx.ts), as published on `rate_date`. Updated in place by the daily
  * job. USD is implicit and never stored.
@@ -612,6 +658,7 @@ export type AccountRow = typeof accounts.$inferSelect;
 export type CategoryRow = typeof categories.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type RawMessageRow = typeof rawMessages.$inferSelect;
+export type MessageEventRow = typeof messageEvents.$inferSelect;
 export type SettingRow = typeof settings.$inferSelect;
 export type FxRateRow = typeof fxRates.$inferSelect;
 export type JobRunRow = typeof jobRuns.$inferSelect;

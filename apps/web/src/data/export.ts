@@ -5,9 +5,12 @@
  */
 import {
   EXPORT_TABLES,
+  buildMessageDataset,
+  datasetJsonl,
   lastDayOfMonth,
   monthsBetween,
   type ExportPage,
+  type ExportTable,
   type ExportedTable,
   type Transaction,
   type TransactionQuery,
@@ -68,25 +71,45 @@ export function rangeToNow(from: string, current: string): { from: string; to: s
   return { from: `${first}-01`, to: lastDayOfMonth(current) };
 }
 
-/** Every table, page by page (soft-deleted rows included), for the backup file. */
+/** One table, page by page (soft-deleted rows included). */
+export async function fetchTable(
+  table: ExportTable,
+  onProgress?: (table: string, rows: number) => void,
+): Promise<ExportedTable> {
+  const t: ExportedTable = { table, columns: [], rows: [] };
+  let after = '';
+  for (;;) {
+    const page = await request<ExportPage>('GET', `/export/${table}`, {
+      query: { after: after || undefined },
+    });
+    t.columns = page.columns;
+    t.rows.push(...page.rows);
+    onProgress?.(table, t.rows.length);
+    if (!page.next) break;
+    after = page.next;
+  }
+  return t;
+}
+
+/** Every table, for the backup file. */
 export async function fetchBackupTables(
   onProgress?: (table: string, rows: number) => void,
 ): Promise<ExportedTable[]> {
   const tables: ExportedTable[] = [];
-  for (const table of EXPORT_TABLES) {
-    const t: ExportedTable = { table, columns: [], rows: [] };
-    let after = '';
-    for (;;) {
-      const page = await request<ExportPage>('GET', `/export/${table}`, {
-        query: { after: after || undefined },
-      });
-      t.columns = page.columns;
-      t.rows.push(...page.rows);
-      onProgress?.(table, t.rows.length);
-      if (!page.next) break;
-      after = page.next;
-    }
-    tables.push(t);
-  }
+  for (const table of EXPORT_TABLES) tables.push(await fetchTable(table, onProgress));
   return tables;
+}
+
+/**
+ * The Message dataset (SPEC §6.10, U2): the messages, the decision log and the transactions,
+ * joined in the browser into JSON Lines, one line per message group.
+ */
+export async function fetchMessageDataset(
+  onProgress?: (table: string, rows: number) => void,
+): Promise<{ jsonl: string; lines: number }> {
+  const messages = await fetchTable('raw_messages', onProgress);
+  const events = await fetchTable('message_events', onProgress);
+  const transactions = await fetchTable('transactions', onProgress);
+  const lines = buildMessageDataset({ messages, events, transactions });
+  return { jsonl: datasetJsonl(lines), lines: lines.length };
 }

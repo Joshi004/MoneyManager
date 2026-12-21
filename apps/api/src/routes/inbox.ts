@@ -10,24 +10,31 @@
  * - POST /confirm    create the transaction and mark its messages, in one batch
  * - POST /merge      link messages to an existing transaction (fills its time and place)
  * - POST /ignore     ignore messages; POST /restore undoes it
+ *
+ * Every decision also appends a `message_events` row in the same batch (the message decision log,
+ * U2): what the app proposed, sent as an optional `event`, and what was saved (v0.30–0.31).
  */
 import {
+  InboxActionSchema,
   InboxConfirmSchema,
-  InboxIdsSchema,
   InboxMergeSchema,
   InboxPostSchema,
+  changedFields,
   conflict,
   newId,
   notFound,
   nowIso,
   type InboxPostResult,
+  type MessageEventInSchema,
+  type MessageEventKind,
   type InboxResponse,
   type PayeeCategory,
   type RawMessage,
 } from '@mm/core';
 import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { rawMessages, transactions } from '../db/schema';
+import type { z } from 'zod';
+import { messageEvents, rawMessages, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { loadTransaction } from '../lib/labels';
@@ -77,6 +84,43 @@ async function pendingMessages(db: Db, ids: readonly string[]) {
     throw conflict('These messages were already handled: refresh the Inbox');
   }
   return unique;
+}
+
+/**
+ * The decision log row for one action. Without the app's `event` (an older cached app) the
+ * decision is still recorded, with no proposal and no parser version (v0.31).
+ */
+function eventInsert(
+  db: Db,
+  input: {
+    kind: MessageEventKind;
+    messageIds: readonly string[];
+    event: z.output<typeof MessageEventInSchema> | undefined;
+    transactionId?: string | null;
+    result?: unknown;
+    changed?: string[] | null;
+    at: string;
+  },
+) {
+  const { event } = input;
+  const json = (v: unknown) => (v === undefined || v === null ? null : JSON.stringify(v));
+  return db.insert(messageEvents).values({
+    id: newId(),
+    kind: input.kind,
+    messageIdsJson: JSON.stringify(input.messageIds),
+    groupKind: event?.groupKind ?? null,
+    templateIdsJson: json(event?.templateIds),
+    parserVersion: event?.parserVersion ?? null,
+    proposalJson: json(event?.proposal),
+    resultJson: json(input.result),
+    changedFieldsJson: json(input.changed),
+    editorOpened: event?.editorOpened ?? false,
+    ignoreReason: input.kind === 'ignored' ? (event?.ignoreReason ?? null) : null,
+    transactionId: input.transactionId ?? null,
+    createdAt: input.at,
+    updatedAt: input.at,
+    deletedAt: null,
+  });
 }
 
 inboxRoute.post('/', validate('json', InboxPostSchema), async (c) => {
@@ -158,22 +202,33 @@ inboxRoute.get('/', async (c) => {
 });
 
 inboxRoute.post('/confirm', validate('json', InboxConfirmSchema), async (c) => {
-  const { messageIds, transaction } = c.req.valid('json');
+  const { messageIds, transaction, event } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const ids = await pendingMessages(db, messageIds);
   const id = transaction.id ?? newId();
   const now = nowIso();
-  await createTransaction(db, c.env, { ...transaction, id, source: 'sms', status: 'confirmed' }, [
+  const saved = { ...transaction, id, source: 'sms' as const, status: 'confirmed' as const };
+  // A rule error throws before the batch: then neither the transaction nor the event is written.
+  await createTransaction(db, c.env, saved, [
     db
       .update(rawMessages)
       .set({ status: 'confirmed', transactionId: id, decidedAt: now, updatedAt: now })
       .where(and(inArray(rawMessages.id, ids), eq(rawMessages.status, 'pending'))),
+    eventInsert(db, {
+      kind: 'confirmed',
+      messageIds,
+      event,
+      transactionId: id,
+      result: saved,
+      changed: event?.proposal ? changedFields(event.proposal.draft, saved) : null,
+      at: now,
+    }),
   ]);
   return c.json(await loadTransaction(db, id), 201);
 });
 
 inboxRoute.post('/merge', validate('json', InboxMergeSchema), async (c) => {
-  const { messageIds, transactionId, ...place } = c.req.valid('json');
+  const { messageIds, transactionId, event, ...place } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const ids = await pendingMessages(db, messageIds);
   const target = await db.query.transactions.findFirst({
@@ -199,34 +254,50 @@ inboxRoute.post('/merge', validate('json', InboxMergeSchema), async (c) => {
       .update(transactions)
       .set({ ...fill, updatedAt: now })
       .where(eq(transactions.id, transactionId)),
+    eventInsert(db, {
+      kind: 'merged',
+      messageIds,
+      event,
+      transactionId,
+      result: { transactionId },
+      at: now,
+    }),
   ]);
   return c.json(await loadTransaction(db, transactionId));
 });
 
-inboxRoute.post('/ignore', validate('json', InboxIdsSchema), async (c) => {
+inboxRoute.post('/ignore', validate('json', InboxActionSchema), async (c) => {
+  const { messageIds, event } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const ids = await pendingMessages(db, c.req.valid('json').messageIds);
+  const ids = await pendingMessages(db, messageIds);
   const now = nowIso();
-  await db
-    .update(rawMessages)
-    .set({ status: 'ignored', decidedAt: now, updatedAt: now })
-    .where(and(inArray(rawMessages.id, ids), eq(rawMessages.status, 'pending')));
+  await db.batch([
+    db
+      .update(rawMessages)
+      .set({ status: 'ignored', decidedAt: now, updatedAt: now })
+      .where(and(inArray(rawMessages.id, ids), eq(rawMessages.status, 'pending'))),
+    eventInsert(db, { kind: 'ignored', messageIds, event, at: now }),
+  ]);
   return c.json({ ignored: ids.length });
 });
 
 /** Undo Ignore: only ignored messages go back to the Inbox. */
-inboxRoute.post('/restore', validate('json', InboxIdsSchema), async (c) => {
+inboxRoute.post('/restore', validate('json', InboxActionSchema), async (c) => {
+  const { messageIds, event } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const ids = [...new Set(c.req.valid('json').messageIds)];
+  const ids = [...new Set(messageIds)];
   const found = await findMessages(db, ids);
   if (found.length !== ids.length) throw notFound('Message not found');
   if (found.some((m) => m.status !== 'ignored')) {
     throw conflict('Only ignored messages can be brought back');
   }
   const now = nowIso();
-  await db
-    .update(rawMessages)
-    .set({ status: 'pending', decidedAt: null, updatedAt: now })
-    .where(inArray(rawMessages.id, ids));
+  await db.batch([
+    db
+      .update(rawMessages)
+      .set({ status: 'pending', decidedAt: null, updatedAt: now })
+      .where(inArray(rawMessages.id, ids)),
+    eventInsert(db, { kind: 'restored', messageIds, event, at: now }),
+  ]);
   return c.json({ restored: ids.length });
 });

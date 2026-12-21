@@ -8,6 +8,8 @@ import {
   notFound,
   nowIso,
   validationError,
+  type SourceMessage,
+  type TransactionDetail,
 } from '@mm/core';
 import {
   and,
@@ -24,7 +26,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { categories, transactions } from '../db/schema';
+import { categories, rawMessages, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import {
@@ -108,9 +110,31 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
   return c.json(rows.map(withLabels));
 });
 
+/** One transaction with the messages it was confirmed from or merged with (U2). */
 transactionsRoute.get('/:id', async (c) => {
   const db = getDb(c.env.DB);
-  return c.json(await respond(db, c.req.param('id')));
+  const id = c.req.param('id');
+  const [row, sourceMessages] = await Promise.all([
+    respond(db, id),
+    db
+      .select({
+        id: rawMessages.id,
+        body: rawMessages.body,
+        sender: rawMessages.sender,
+        channel: rawMessages.channel,
+        receivedAt: rawMessages.receivedAt,
+      })
+      .from(rawMessages)
+      .where(
+        and(
+          eq(rawMessages.transactionId, id),
+          inArray(rawMessages.status, ['confirmed', 'merged']),
+          isNull(rawMessages.deletedAt),
+        ),
+      )
+      .orderBy(rawMessages.receivedAt) satisfies Promise<SourceMessage[]>,
+  ]);
+  return c.json({ ...row, sourceMessages } satisfies TransactionDetail);
 });
 
 transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c) => {

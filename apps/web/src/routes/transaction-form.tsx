@@ -16,6 +16,8 @@ import {
   todayLocal,
   TXN_TYPES,
   type Category,
+  type MessageEventIn,
+  type SourceMessage,
   type TransactionCreate,
   type InstrumentWithFolios,
   type Transaction,
@@ -57,7 +59,7 @@ import {
 import { categoriesForPicker } from '@/lib/categories';
 import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES, TXN_TYPE_LABEL } from '@/lib/labels';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
-import { eventTime, monthLabel } from '@/lib/dates';
+import { eventTime, formatDateTime, monthLabel } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
 /**
@@ -65,7 +67,13 @@ import { cn } from '@/lib/utils';
  * text. Saving confirms the messages into the new transaction.
  */
 export interface InboxFormState {
-  inbox: { messageIds: string[]; draft: InboxDraft; text: string };
+  inbox: {
+    messageIds: string[];
+    draft: InboxDraft;
+    text: string;
+    /** What the app proposed, for the decision log (U2); sent with `editorOpened: true`. */
+    event?: MessageEventIn;
+  };
 }
 
 function inboxState(state: unknown): InboxFormState['inbox'] | undefined {
@@ -127,6 +135,7 @@ export function TransactionFormPage() {
       key={existing.data?.id ?? inbox?.messageIds.join() ?? 'new'}
       title={title}
       existing={existing.data}
+      sourceMessages={existing.data?.sourceMessages ?? []}
       inbox={id ? undefined : inbox}
       accounts={accounts.data ?? []}
       categories={categories.data ?? []}
@@ -178,6 +187,7 @@ type Errors = Partial<Record<keyof FormState, string>>;
 function TransactionForm({
   title,
   existing,
+  sourceMessages,
   inbox,
   accounts,
   categories,
@@ -186,6 +196,8 @@ function TransactionForm({
 }: {
   title: string;
   existing: Transaction | undefined;
+  /** The bank messages it was confirmed from or merged with (U2). */
+  sourceMessages: SourceMessage[];
   inbox?: InboxFormState['inbox'];
   accounts: AccountWithBalance[];
   categories: Category[];
@@ -471,7 +483,11 @@ function TransactionForm({
           latitude: d.latitude,
           longitude: d.longitude,
         };
-        await confirmInbox.mutateAsync({ messageIds: inbox.messageIds, transaction });
+        await confirmInbox.mutateAsync({
+          messageIds: inbox.messageIds,
+          transaction,
+          ...(inbox.event ? { event: { ...inbox.event, editorOpened: true } } : {}),
+        });
       } else await create.mutateAsync(body);
       // Remember the account for next time (but not Lent or a card as a transfer source).
       if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
@@ -539,6 +555,7 @@ function TransactionForm({
       />
 
       {locked && existing ? <LockedMonthBanner month={monthOf(existing.date)} /> : null}
+      {existing && sourceMessages.length > 0 ? <FromMessage messages={sourceMessages} /> : null}
       {inbox ? (
         <blockquote
           data-testid="inbox-text"
@@ -981,6 +998,35 @@ function currencyOptions(accountCurrency: string, current: string): string[] {
   return current && !list.includes(current) && current !== accountCurrency
     ? [current, ...list]
     : list;
+}
+
+const CHANNEL_LABEL: Record<SourceMessage['channel'], string> = {
+  paste: 'Pasted',
+  shortcut: 'iPhone Shortcut',
+  mac: 'Mac sweep',
+};
+
+/** The bank messages a transaction came from, collapsed (U2; U7 restyles it). */
+function FromMessage({ messages }: { messages: SourceMessage[] }) {
+  return (
+    <details className="mb-4 rounded-lg border bg-muted/50" data-testid="from-message">
+      <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
+        From message{messages.length > 1 ? `s (${messages.length})` : ''}
+      </summary>
+      <div className="divide-y border-t">
+        {messages.map((m) => (
+          <div key={m.id} className="space-y-1 p-3">
+            <p className="text-sm whitespace-pre-wrap text-muted-foreground">{m.body}</p>
+            <p className="text-xs text-muted-foreground">
+              {[m.sender, CHANNEL_LABEL[m.channel], formatDateTime(m.receivedAt)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 /** The form filled from an Inbox item's draft; what the draft lacks keeps the usual default. */

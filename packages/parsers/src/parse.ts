@@ -1,6 +1,7 @@
 // Parse one SMS with the templates (SPEC §6.7): amount in minor units, currency, account digits,
 // merchant, and the time the bank printed, read in the bank's time zone.
 
+import type { Span } from '@mm/core';
 import {
   TEMPLATES,
   type Hint,
@@ -68,6 +69,8 @@ export interface Parsed {
   tz: TimeZoneKey;
   /** Account, amount and printed time to the second identify one event: banks re-send alerts. */
   fingerprint: string | null;
+  /** Where each named group was found, as offsets into the raw text (the decision log, U2). */
+  spans: Span[];
 }
 
 /** DLT sender IDs carry a route prefix and a type suffix: JM-HDFCBK-S → HDFCBK. */
@@ -148,28 +151,66 @@ export function cleanMerchant(text: string | undefined): string | null {
   return clean || null;
 }
 
+// `d` gives each named group's start and end (match.indices.groups; Safari 15+).
 const compiled = new Map<string, RegExp>();
 const regexOf = (tpl: Template) => {
   let re = compiled.get(tpl.id);
   if (!re) {
-    re = new RegExp(tpl.re, 's');
+    re = new RegExp(tpl.re, 'sd');
     compiled.set(tpl.id, re);
   }
   return re;
 };
 
+/**
+ * The text the templates run on (whitespace collapsed to single spaces, trimmed) and, for each
+ * of its characters, the index of that character in the raw text.
+ */
+export function normalize(raw: string): { text: string; at: number[] } {
+  let text = '';
+  const at: number[] = [];
+  let pendingSpace = -1;
+  for (let i = 0; i < raw.length; i++) {
+    if (/\s/.test(raw[i]!)) {
+      if (pendingSpace < 0) pendingSpace = i;
+      continue;
+    }
+    if (pendingSpace >= 0 && text.length > 0) {
+      text += ' ';
+      at.push(pendingSpace);
+    }
+    pendingSpace = -1;
+    text += raw[i];
+    at.push(i);
+  }
+  return { text, at };
+}
+
+/** Named-group offsets in the normalized text → spans in the raw text (end exclusive). */
+function spansOf(
+  indices: Record<string, [number, number] | undefined> | undefined,
+  at: readonly number[],
+): Span[] {
+  const spans: Span[] = [];
+  for (const [field, range] of Object.entries(indices ?? {})) {
+    if (!range || range[1] <= range[0]) continue;
+    spans.push({ field, start: at[range[0]]!, end: at[range[1] - 1]! + 1 });
+  }
+  return spans.sort((a, b) => a.start - b.start || a.field.localeCompare(b.field));
+}
+
 /** Every template that matches; more than one means the templates overlap. */
 export function matchAll(
   message: MessageInput,
   templates: readonly Template[] = TEMPLATES,
-): { tpl: Template; g: Record<string, string | undefined> }[] {
-  const text = message.text.replace(/\s+/g, ' ').trim();
+): { tpl: Template; g: Record<string, string | undefined>; spans: Span[] }[] {
+  const { text, at } = normalize(message.text);
   const sender = senderCore(message.sender);
   const hits = [];
   for (const tpl of templates) {
     if (sender && !tpl.sender.test(sender)) continue;
-    const m = text.match(regexOf(tpl));
-    if (m) hits.push({ tpl, g: { ...m.groups } });
+    const m = regexOf(tpl).exec(text);
+    if (m) hits.push({ tpl, g: { ...m.groups }, spans: spansOf(m.indices?.groups, at) });
   }
   return hits;
 }
@@ -182,7 +223,7 @@ export function parse(
   const hits = matchAll(message, templates);
   const hit = hits[0];
   if (!hit) return null;
-  const { tpl, g } = hit;
+  const { tpl, g, spans } = hit;
   const currency = currencyCode(g.cur, tpl.cur);
   const kind: MessageKind =
     tpl.kind === 'bank' ? (g.dir === 'CREDIT' ? 'bank_credit' : 'bank_debit') : tpl.kind;
@@ -214,5 +255,6 @@ export function parse(
       when?.instant && g.when && /\d:\d{2}:\d{2}/.test(g.when)
         ? `${institution}|${g.last4 ?? ''}|${amount}|${when.instant}`
         : null,
+    spans,
   };
 }
