@@ -109,6 +109,12 @@ export const transactions = sqliteTable(
     note: text('note'),
     refNo: text('ref_no'),
     location: text('location'),
+    // From an SMS (SPEC v0.23, Phase 9b): when it happened (UTC ISO), the UTC offset there in
+    // minutes, and where the phone was. Null on manual and imported rows.
+    occurredAt: text('occurred_at'),
+    utcOffset: integer('utc_offset'),
+    latitude: real('latitude'),
+    longitude: real('longitude'),
     // Multi-currency (SPEC §6.3, Phase 3). base_rate: the rate used for the foreign side
     // ("1 foreign = x base" × 10¹⁰), stored on the row; no link to fx_rates. fx_rate (REAL, from
     // Phase 1) is unused and always null (R13).
@@ -148,6 +154,44 @@ export const transactions = sqliteTable(
     check(
       'transactions_source_check',
       sql`${t.source} IN ('manual','sms','email','statement','import')`,
+    ),
+  ],
+);
+
+/**
+ * Every captured SMS as received (SPEC §6.7, Phase 9b). The app parses them; the server only
+ * stores them and the owner's decision. `body_hash` is the SHA-256 of the text with whitespace
+ * collapsed: the same text within 24 hours is stored once (v0.27).
+ */
+export const rawMessages = sqliteTable(
+  'raw_messages',
+  {
+    id: text('id').primaryKey(),
+    channel: text('channel', { enum: ['paste', 'shortcut', 'mac'] }).notNull(),
+    sender: text('sender'),
+    body: text('body').notNull(),
+    bodyHash: text('body_hash').notNull(),
+    /** When it arrived (UTC ISO); a paste's is the time it was pasted. */
+    receivedAt: text('received_at').notNull(),
+    utcOffset: integer('utc_offset'),
+    latitude: real('latitude'),
+    longitude: real('longitude'),
+    status: text('status', { enum: ['pending', 'confirmed', 'merged', 'ignored'] })
+      .notNull()
+      .default('pending'),
+    /** The transaction it was confirmed as or merged into. */
+    transactionId: text('transaction_id').references(() => transactions.id),
+    decidedAt: text('decided_at'),
+    ...timestamps,
+  },
+  (t) => [
+    index('raw_messages_hash_idx').on(t.bodyHash),
+    index('raw_messages_status_idx').on(t.status),
+    index('raw_messages_transaction_idx').on(t.transactionId),
+    check('raw_messages_channel_check', sql`${t.channel} IN ('paste','shortcut','mac')`),
+    check(
+      'raw_messages_status_check',
+      sql`${t.status} IN ('pending','confirmed','merged','ignored')`,
     ),
   ],
 );
@@ -567,6 +611,7 @@ export const settings = sqliteTable('settings', {
 export type AccountRow = typeof accounts.$inferSelect;
 export type CategoryRow = typeof categories.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
+export type RawMessageRow = typeof rawMessages.$inferSelect;
 export type SettingRow = typeof settings.$inferSelect;
 export type FxRateRow = typeof fxRates.$inferSelect;
 export type JobRunRow = typeof jobRuns.$inferSelect;

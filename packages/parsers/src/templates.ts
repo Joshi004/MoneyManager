@@ -1,10 +1,11 @@
-// SMS templates: one regex per bank message format, with named groups for the fields.
-// A prototype for Phase 9 (packages/parsers); scripts/sms/parse-report.mjs measures it.
+// Built-in SMS templates (SPEC §6.7): one regex per bank message format, with named groups for
+// the fields. Ported from the Phase 9 prototype; `scripts/sms/parse-report.ts` measures them on
+// the owner's history (local only).
 //
 // Fields of a template:
-//   id      unique; the part before the first "-" is the institution
+//   id      unique; the part before the first "-" is the institution (a key of BANK_ALIASES)
 //   sender  regex for the sender's core ID (JM-HDFCBK-S → HDFCBK); only a safety net, since the
-//           texts are specific enough to match without it
+//           texts are specific enough to match without it (a paste has no sender)
 //   kind    what happened, from the named account's point of view:
 //           card_spend, card_refund, card_credit (cashback), card_payment (bill payment received
 //           by the card), card_to_bank, bank_debit, bank_credit, bank (direction in the text),
@@ -17,14 +18,47 @@
 //           party (the other person), info (the bank's note), when (date and maybe time),
 //           ref, balance, fund, units, nav, folio, vehicle, dir (CREDIT/DEBIT)
 
+export type TemplateKind =
+  | 'card_spend'
+  | 'card_refund'
+  | 'card_credit'
+  | 'card_payment'
+  | 'card_to_bank'
+  | 'bank_debit'
+  | 'bank_credit'
+  | 'bank'
+  | 'wallet_spend'
+  | 'wallet_topup'
+  | 'mf_buy'
+  | 'mf_sell';
+
+/** A parsed message's kind: `bank` is resolved into a debit or a credit. */
+export type MessageKind = Exclude<TemplateKind, 'bank'>;
+
+export type TimeZoneKey = 'IST' | 'GST';
+export type Hint = 'atm' | 'fees' | 'insurance' | 'toll' | 'cashback';
+
+export interface Template {
+  id: string;
+  sender: RegExp;
+  kind: TemplateKind;
+  tz: TimeZoneKey;
+  cur?: string;
+  hint?: Hint;
+  re: string;
+}
+
 const AMT = String.raw`(?<amount>\d[\d,]*(?:\.\d+)?|\.\d+)`; // "Rs..91" is ₹0.91
 const ACCT = String.raw`[Xx*]*\d*?(?<last4>\d{3,4})(?!\d)`; // XX1146, XXXXX666548, **4562, XX146
 const BAL = String.raw`(?<balance>-?\d[\d,]*(?:\.\d+)?)`;
-const t = (strings) =>
-  String.raw(strings).replaceAll('{AMT}', AMT).replaceAll('{ACCT}', ACCT).replaceAll('{BAL}', BAL);
+const t = (strings: TemplateStringsArray) =>
+  String.raw({ raw: strings.raw })
+    .replaceAll('{AMT}', AMT)
+    .replaceAll('{ACCT}', ACCT)
+    .replaceAll('{BAL}', BAL);
 
-const IST = 'IST';
-const GST = 'GST';
+const IST = 'IST' as const;
+const GST = 'GST' as const;
 const HDFC = /HDFCB[KN]/;
 const PNB = /PNBSMS/;
 const SBI = /CBSSBI|SBIPSG/;
@@ -34,7 +68,7 @@ const MASHREQ = /Mashreq/i;
 
 // Pairs of templates a bank sends for one event: merged into one item when the amounts match
 // within 3 days. Other look-alikes are only flagged for the owner.
-export const TWINS = [
+export const TWINS: readonly (readonly [string, string])[] = [
   ['hdfc-card-payment', 'hdfc-card-payment-2'],
   ['hdfc-card-bill-paid', 'hdfc-card-smartpay'],
   ['hdfc-card-bill-paid', 'hdfc-card-spent'],
@@ -43,7 +77,7 @@ export const TWINS = [
   ['sbi-debited', 'sbi-si-executed'],
 ];
 
-export const TEMPLATES = [
+export const TEMPLATES: readonly Template[] = [
   // HDFC Bank: credit cards. Spends abroad are printed already converted to rupees.
   {
     id: 'hdfc-card-spent',

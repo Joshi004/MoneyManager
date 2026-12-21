@@ -14,6 +14,7 @@ export const keys = {
   transaction: (id: string) => ['transactions', 'one', id] as const,
   fxRate: (from: string, to: string) => ['fx', from, to] as const,
   jobs: ['jobs'] as const,
+  inbox: ['inbox'] as const,
   months: ['months', 'list'] as const,
   month: (month: string) => ['months', 'one', month] as const,
   report: (query: ReportQuery) => ['reports', query] as const,

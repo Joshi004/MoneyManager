@@ -3,6 +3,7 @@ export * from './api';
 export * from './categories';
 export * from './export';
 export * from './fx';
+export * from './inbox';
 export * from './instruments';
 export * from './jobs';
 export * from './kite';

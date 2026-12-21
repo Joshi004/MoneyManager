@@ -21,7 +21,7 @@ export function useTransaction(id: string | undefined) {
 }
 
 /** Any transaction change can move balances, summaries and lists. */
-function useInvalidateLedger() {
+export function useInvalidateLedger() {
   const qc = useQueryClient();
   return () =>
     Promise.all([

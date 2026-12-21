@@ -1,9 +1,30 @@
-// Suggest a transaction type and category for one inbox item. Deterministic rules only: the
-// owner confirms or edits every suggestion. In the app, the category confirmed the last time
-// the same payee appeared ("merchant memory") comes first; these keyword rules are the fallback
-// for payees never seen before. Category names are the starter categories (core/categories.ts).
+// Suggest a transaction type and category for one inbox item (SPEC §6.7). Deterministic rules
+// only: the owner confirms or edits every suggestion. The category confirmed the last time the
+// same payee appeared ("merchant memory", items.ts) comes first; these keyword rules are the
+// fallback for payees never seen before. Category names are the starter categories as
+// "Parent › Child" paths (core/categories.ts).
 
-const EXPENSE_RULES = [
+import type { Parsed } from './parse';
+import type { Hint } from './templates';
+
+export type SuggestedType =
+  'expense' | 'income' | 'transfer' | 'refund' | 'investment' | 'redemption' | 'ignore';
+
+export interface Suggestion {
+  type: SuggestedType;
+  /** A category path, e.g. "Food › Food delivery". */
+  category?: string | null;
+  why?: string;
+}
+
+export interface SuggestContext {
+  /** The names on the owner's accounts (SPEC §6.1). */
+  ownerNames: readonly string[];
+  /** The owner's account and card digits. */
+  own4: ReadonlySet<string>;
+}
+
+const EXPENSE_RULES: readonly (readonly [RegExp, string])[] = [
   [
     /instamart|blinkit|blink ?comme|zepto|bigbasket|carrefour|lulu|spinneys|lotus'?s|7-eleven|grocer|supermarket|hypermarket|d ?mart/i,
     'Groceries',
@@ -51,35 +72,37 @@ const EXPENSE_RULES = [
   [/cbdt|income ?tax|\btds\b/i, 'Taxes'],
   [/charges|\bvat\b|fall below|\bfees?\b|penalty/i, 'Fees & Charges › Bank fees'],
 ];
-const INCOME_RULES = [
+const INCOME_RULES: readonly (readonly [RegExp, string])[] = [
   [/payroll|salary/i, 'Salary'],
   [/interest/i, 'Interest'],
   [/cashback|reward/i, 'Cashback & rewards'],
   [/dividend/i, 'Dividend'],
 ];
-const HINT_CATEGORY = {
+const HINT_CATEGORY: Partial<Record<Hint, string>> = {
   fees: 'Fees & Charges › Bank fees',
   insurance: 'Insurance',
   toll: 'Transport › Parking & tolls',
   cashback: 'Cashback & rewards',
 };
 
-const letters = (text) => (text ?? '').toLowerCase().replace(/[^a-z]/g, '');
+const letters = (text: string | null | undefined) =>
+  (text ?? '').toLowerCase().replace(/[^a-z]/g, '');
 
-/**
- * p: a parsed message (parse.mjs). ctx: { ownerNames: names on the owner's accounts,
- * own4: Set of the owner's account last digits } → { type, category, why }.
- */
-export function suggest(p, ctx) {
-  const ownName = (text) =>
-    Boolean(text) && ctx.ownerNames.some((n) => letters(text).includes(letters(n)));
-  const ownAccount = (d) => Boolean(d) && [...ctx.own4].some((o) => o.endsWith(d) || d.endsWith(o));
+/** The type, category and a reason for one parsed message (the item's first message). */
+export function suggest(p: Parsed, ctx: SuggestContext): Suggestion {
+  const ownName = (text: string | null) =>
+    Boolean(text) &&
+    ctx.ownerNames.some((n) => letters(n).length >= 3 && letters(text).includes(letters(n)));
+  const ownAccount = (d: string | null) =>
+    Boolean(d) && [...ctx.own4].some((o) => o.endsWith(d!) || d!.endsWith(o));
   const text = [p.merchant, p.info, p.party].filter(Boolean).join(' ');
-  const rule = (rules) => rules.find(([re]) => re.test(text))?.[1] ?? null;
+  const rule = (rules: readonly (readonly [RegExp, string])[]) =>
+    rules.find(([re]) => re.test(text))?.[1] ?? null;
+  const hinted = p.hint ? (HINT_CATEGORY[p.hint] ?? null) : null;
 
   switch (p.kind) {
     case 'card_spend':
-      return { type: 'expense', category: HINT_CATEGORY[p.hint] ?? rule(EXPENSE_RULES) };
+      return { type: 'expense', category: hinted ?? rule(EXPENSE_RULES) };
     case 'wallet_spend':
       return { type: 'ignore', why: 'paid from the FASTag balance; the top-up was the expense' };
     case 'wallet_topup':
@@ -91,7 +114,7 @@ export function suggest(p, ctx) {
     case 'card_refund':
       return { type: 'refund', category: rule(EXPENSE_RULES) };
     case 'card_credit':
-      return { type: 'income', category: HINT_CATEGORY[p.hint] ?? rule(INCOME_RULES) };
+      return { type: 'income', category: hinted ?? rule(INCOME_RULES) };
     case 'card_payment':
       return { type: 'transfer', why: 'card bill payment; pick the account it came from' };
     case 'card_to_bank':
@@ -111,7 +134,7 @@ export function suggest(p, ctx) {
   if (/loan a\/c/i.test(text)) return { type: 'transfer', why: 'loan payment' };
   return {
     type: debit ? 'expense' : 'income',
-    category: HINT_CATEGORY[p.hint] ?? rule(debit ? EXPENSE_RULES : INCOME_RULES),
+    category: hinted ?? rule(debit ? EXPENSE_RULES : INCOME_RULES),
     why: debit && !p.merchant && !p.party && !p.info ? 'no payee in the SMS' : undefined,
   };
 }

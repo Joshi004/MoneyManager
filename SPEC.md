@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.26 (Phase 7 built; Phase 8 in progress) |
+| **Status** | Draft v0.27 (Phase 7 built; Phase 8 in progress) |
 | **Last updated** | 2026-12-21 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -358,15 +358,19 @@ Rewritten in v0.23 from the owner's SMS history: 4,611 messages received since M
 
 It checks no sender, bank name, amount or currency, so a new bank, card, format or currency (e.g. JPY) still arrives as long as the message uses a money word. On the history: 2,531 sent, 2,080 dropped (among them all 46 login and password-reset alerts), and none of the 1,576 transactions dropped. "Card", "a/c" and "executed" are needed: some card-spend and standing-instruction alerts use no other money word. Personal chats with a money word (3 in the history) reach the server too, where they land among the unparsed messages.
 
-**Parsing (server side, deterministic):**
-1. **Per-bank regex templates**, stored as data. Each covers one message format, with:
+**Where the work runs** (v0.27): the server stores each raw message and the owner's decisions, and writes a transaction only on Confirm. Parsing, account matching, grouping and suggestions run **in the app** (`packages/parsers`, pure TypeScript) over the stored messages, so a paste of hundreds of messages never meets the Worker's CPU limit (R19), and a new account or a card closed later changes what the Inbox shows without re-processing anything. Inbox items are groups of raw messages, not pending ledger rows.
+
+**Parsing (deterministic):**
+1. **Per-bank regex templates**, stored as data: the built-in ones ship with the app, the owner's own ones come from *Make template* (Phase 9c). Each covers one message format, with:
    - named fields: amount, currency, account or card digits (matched against each account's last 4 and its cards, §6.1), the other own account's digits, merchant, payee, the bank's note, date and time, reference, balance, fund, units and NAV;
    - the time zone the bank prints in.
 
    Amounts become minor units with the currency's own decimals (JPY 0, INR and AED 2).
-2. **No template matches**: the message goes to **Other messages** with its raw text. The owner adds a transaction from it, ignores it, or uses *"Make template from this"*, so each new format is fixed once.
+2. **No template matches**: the message goes to **Other messages** with its raw text. The owner adds a transaction from it (the form opens with the text shown above it) or ignores it. From Phase 9c, *"Make template from this"* fixes each new format once.
 
-A prototype (`scripts/sms/parser/`, measured by `scripts/sms/parse-report.mjs`) parses all 1,576 transactions with 57 templates and matches none of the other 3,035 messages.
+**Account matching** (v0.27): a message's digits are compared with every active account's last 4 and its cards (§6.1), trailing digits only, since some banks print 3. The bank names the owner types ("State Bank Of India") don't have to match the templates' banks: built-in bank aliases only break a tie between accounts with the same digits, and place a message without digits when the owner has exactly one account of that bank and kind (bank or card). No match gives **Not your account**; a closed card gives **Card is closed** (below).
+
+The 57 built-in templates (`packages/parsers`, measured by `pnpm sms:report` on the owner's history, local only) parse all 1,576 transactions and match none of the other 3,035 messages.
 
 **Time and place** (v0.23):
 - **Time:**
@@ -404,12 +408,13 @@ A prototype (`scripts/sms/parser/`, measured by `scripts/sms/parse-report.mjs`) 
   On the history, rules alone suggest a category for 40% of items, and 60% with the first step. 14% of messages name no payee at all.
 
 **Deduplication**
-- **Raw level:** messages are hashed (sender + body + timestamp), so the same SMS arriving through the Shortcut, the Mac sweep and a paste is stored once.
+- **Raw level** (v0.27): the same text (whitespace collapsed) received within **24 hours** is stored once, so an SMS arriving through the Shortcut, the Mac sweep and a paste is kept once. Text alone isn't enough: identical texts recur for different events (a monthly cashback, a monthly remittance of the same amount), 6 days or more apart in the history.
 - **Transaction level:** an item that matches an existing transaction is shown with **Merge** suggested. A match is the same **reference number** where present, otherwise the same account and amount with a date within ±2 days. It merges only when the owner confirms, and keeps links to all its sources.
 
 **Inbox (the confirmation step)**
 - Nothing auto-captured reaches the ledger without the owner (v0.23). Every parsed item lands as `pending`, with a badge in the app.
-- Actions: **Confirm**, **Edit & confirm**, **Merge with an existing transaction**, **Ignore**, **Make template**.
+- The Inbox is a bottom tab with a count badge, in place of Accounts (v0.27); Accounts is reached from Home's account list and from More.
+- Actions: **Confirm** (when the item is complete: an account, a category or the other account), **Edit & confirm** (the transaction form, filled in), **Merge with an existing transaction**, **Ignore** (undone from its toast, v0.27). *Make template* comes in Phase 9c.
 - **Not your account** (v0.26): an item whose account or card digits match none of the owner's accounts (a family member's account whose alerts reach the owner's phone, an account the owner doesn't track) is flagged **Not your account ·· 4533**. No account is filled in, **Ignore** is suggested, and Confirm needs an account picked by hand, so it can't be added by accident. Nothing is set up per such account: the flag comes from the digits alone. An item with no digits (some NEFT, fund and FASTag messages) isn't flagged.
 - **Closed card** (v0.26): an item paid with a card marked closed still matches its account, and is flagged **Card ·· 3164 is closed**.
 - **Other messages:** everything no template parsed, collapsed below the items, with **Add as transaction**, **Ignore** and **Ignore all**.
@@ -607,8 +612,8 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `account` | Bank, card, wallet, cash, lent | type, currency, last4, cards (debit, add-on or replaced; v0.24), names on the account (v0.23), status, opened/closed dates |
 | `category` | Two-level expense and income categories | parent, name, kind, archived, system flag |
 | `transaction` | Every money movement | type, date, time (v0.23), account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, latitude/longitude (v0.23), source, status, is_adjustment |
-| `raw_message` | Every captured SMS, as received | channel, sender, body, received_at (with the phone's UTC offset), latitude/longitude, hash, parse_result, transaction_id |
-| `sms_template` | Per-bank regex parsing rules | institution, pattern, field mapping, the bank's time zone, twin templates, active |
+| `raw_message` | Every captured SMS, as received | channel, sender, body, received_at and the phone's UTC offset, latitude/longitude, text hash, status (pending / confirmed / merged / ignored, v0.27), transaction_id. Parsed in the app, not stored parsed |
+| `sms_template` | The owner's own regex parsing rules (Phase 9c); the built-in ones ship with the app | institution, pattern, field mapping, the bank's time zone, twin templates, active |
 | `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
 | `label` | Free-text label for trips and events (v0.7) | name; linked to transactions many-to-many |
 | `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), combined with the next month (imported months), totals, legacy metrics (including the sheet's Invested, Extracted and Counted Expense for imported months), notes |
@@ -648,7 +653,7 @@ The step-by-step plan, with checklists, owner actions and a verification test fo
 | **A. Use it every day** | 1 Local MVP (accounts, categories, expenses on the Mac) · 2 Go live (Cloudflare, Google login, iPhone app, backups) | Real expenses recorded daily on Mac and iPhone |
 | **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
 | **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired |
-| **D. Automatic capture** | 9 Inbox & SMS parsing (9a accounts ready for SMS: cards, grouping; 9b the Inbox) · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
+| **D. Automatic capture** | 9 Inbox & SMS parsing (9a accounts ready for SMS: cards, grouping; 9b the Inbox; 9c Make template) · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
 | **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
 
 The MVP is built and tested locally first (Phase 1) and deployed second (Phase 2). Each phase is small enough for an AI agent to complete, and is verified by the owner before the next one starts.
@@ -777,6 +782,9 @@ Placed in `data/` (never committed):
 | 2026-12-20 | **Accounts are grouped by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets) on the Accounts screen, Home and every account picker** (v0.24) | Owner: find accounts easily once each card is its own account. Grouping by type needs no new field |
 | 2026-12-21 | **The phone filter also requires a money word (debit, credit, paid, sent, received, card, account and others, §6.7); it still checks no sender, bank name, amount or currency** (v0.25; narrows the v0.23 filter row) | Owner: a bank login alert reached the server. The words stay generic so a new bank or wording still passes. Checked against the history: 2,531 sent instead of 3,659, no transaction lost, and every login or password-reset alert dropped |
 | 2026-12-21 | **A card is closed, not removed, when it is blocked or replaced; an inbox item whose digits match none of the owner's accounts is flagged "Not your account" and needs an account picked by hand to be confirmed** (v0.26) | Owner: a blocked card must stay so older records still refer to it, while cards closed before the app aren't worth adding. Some alerts on the phone belong to accounts that aren't the owner's or aren't tracked; the owner handles them by hand in review, wants them flagged so they aren't added by accident, and wants no per-account setup for them |
+| 2026-12-21 | **Parsing, matching and grouping run in the app over stored raw messages; the server stores messages and decisions and writes a transaction only on Confirm; accounts are matched by digits first, with bank aliases** (v0.27) | The Worker's CPU limit (R19) rules out grouping hundreds of messages per request; nothing needs re-processing when accounts change; no pending rows enter the ledger, whose queries already count only confirmed rows. The owner's institution names don't match the templates' bank keys |
+| 2026-12-21 | **The Inbox replaces Accounts in the bottom bar; Make template and the Templates screen move to Phase 9c** (v0.27) | Owner's choice: the Inbox is a daily queue, Accounts is opened rarely. The 57 built-in templates read every transaction in the history, so the Inbox ships sooner without them |
+| 2026-12-21 | **The same SMS text within 24 hours is one message** (v0.27; replaces "sender + body + timestamp") | Channels report different times for one SMS and a paste has none; identical texts recur for different events days apart (monthly cashback, remittances) |
 | 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
@@ -825,6 +833,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-21 | v0.27 | §6.7 where the work runs (the app parses, the server stores), account matching by digits with bank aliases, raw duplicates within 24 hours, Ignore with Undo, the Inbox tab in place of Accounts, Make template moved to Phase 9c; §8 `raw_message` status, `sms_template` for the owner's own templates; §10 9c. |
 | 2026-12-21 | v0.26 | §6.1 closing a card (kept on the account, open cards counted, closed cards still count for shared digits); §6.7 Inbox flags "Not your account" and "Card is closed", and the notification counts flagged items. |
 | 2026-12-21 | v0.25 | §6.7 phone filter: a message is sent only if it also contains a money word (generic: no bank, sender or currency); §6.7 channel 1, §12 filter risk. |
 | 2026-12-20 | v0.24 | §6.1: cards on an account (a bank account's debit cards, a credit card's add-on or replaced cards), no shared digits within an institution, accounts grouped by type. §6.7 digits matched against cards; §8 `account`. The names on the account are built with the cards in Phase 9a. |

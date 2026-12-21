@@ -3,6 +3,8 @@ import { AppShell } from '@/components/app-shell';
 import { AccountsPage } from '@/routes/accounts';
 import { CategoriesPage } from '@/routes/categories';
 import { HomePage } from '@/routes/home';
+import { InboxPage } from '@/routes/inbox';
+import { InboxPastePage } from '@/routes/inbox-paste';
 import { CloseLastMonthRedirect, MonthClosePage } from '@/routes/month-close';
 import { MonthPage, MonthsPage } from '@/routes/months';
 import { MorePage } from '@/routes/more';
@@ -21,6 +23,8 @@ export const router = createBrowserRouter([
       { path: 'transactions/:id', element: <TransactionFormPage /> },
       { path: 'add', element: <TransactionFormPage /> },
       { path: 'accounts', element: <AccountsPage /> },
+      { path: 'inbox', element: <InboxPage /> },
+      { path: 'inbox/paste', element: <InboxPastePage /> },
       { path: 'months', element: <MonthsPage /> },
       { path: 'months/close', element: <CloseLastMonthRedirect /> },
       { path: 'months/:month', element: <MonthPage /> },

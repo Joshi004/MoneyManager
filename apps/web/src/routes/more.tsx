@@ -7,12 +7,19 @@ import {
   ChevronRightIcon,
   SettingsIcon,
   TagsIcon,
+  WalletIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '@/components/page-header';
 import { Card } from '@/components/ui/misc';
 
 const ITEMS = [
+  {
+    to: '/accounts',
+    label: 'Accounts',
+    hint: 'Balances, cards, close an account',
+    icon: WalletIcon,
+  },
   {
     to: '/portfolio',
     label: 'Portfolio',

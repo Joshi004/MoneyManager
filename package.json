@@ -23,6 +23,7 @@
     "deploy": "pnpm --filter @mm/api run deploy",
     "import:history": "pnpm --filter @mm/import start",
     "import:portfolio": "pnpm --filter @mm/import portfolio",
+    "sms:report": "pnpm --filter @mm/parsers report",
     "logs": "pnpm --filter @mm/api logs",
     "wrangler": "pnpm --filter @mm/api exec wrangler",
     "test:e2e": "playwright test",

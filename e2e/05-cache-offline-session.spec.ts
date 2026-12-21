@@ -62,9 +62,9 @@ test.describe('on a phone', () => {
       // Cached screens still open (client-side navigation; no server needed).
       await page
         .getByRole('navigation', { name: 'Main' })
-        .getByRole('link', { name: 'Accounts' })
+        .getByRole('link', { name: 'Transactions' })
         .click();
-      await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
       await expect(page.getByTestId('sync-status')).toHaveText(/^Offline/);
 
       await page

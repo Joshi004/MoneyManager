@@ -4,16 +4,10 @@ import {
   TransactionQuerySchema,
   TransactionUnitsSchema,
   TransactionUpdateSchema,
-  counterAmountFor,
-  foreignSide,
-  isTradeType,
-  newId,
   normalizeTxnDraft,
   notFound,
   nowIso,
-  validateTransaction,
   validationError,
-  type TxnDraft,
 } from '@mm/core';
 import {
   and,
@@ -30,17 +24,9 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { Hono } from 'hono';
-import {
-  accounts,
-  categories,
-  folios,
-  instruments,
-  transactions,
-  type TransactionRow,
-} from '../db/schema';
+import { categories, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
-import { resolveBase } from '../lib/fx';
 import {
   hasLabel,
   loadTransaction,
@@ -49,8 +35,8 @@ import {
   withLabels,
 } from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
+import { checkRules, createTransaction, derivedAmounts } from '../lib/transactions';
 import { notValueChange } from '../lib/queries';
-import { readSettings } from '../lib/settings';
 import { liveTradeOf, tradeStatements } from '../lib/trades';
 import { validate } from '../lib/validator';
 
@@ -69,76 +55,6 @@ async function respond(db: Db, id: string) {
   const row = await loadTransaction(db, id);
   if (!row) throw notFound('Transaction not found');
   return row;
-}
-
-/**
- * Load what the business rules need and run them (packages/core validate.ts). An investment or
- * redemption takes its instrument from its folio: `draft.instrumentId` is set here.
- */
-async function checkRules(db: Db, draft: TxnDraft, previous?: TxnDraft) {
-  const folio = draft.folioId
-    ? await db.query.folios.findFirst({ where: eq(folios.id, draft.folioId) })
-    : undefined;
-  if (isTradeType(draft.type)) draft.instrumentId = folio?.instrumentId ?? null;
-  const [account, counterAccount, category, instrument] = await Promise.all([
-    db.query.accounts.findFirst({ where: eq(accounts.id, draft.accountId) }),
-    draft.counterAccountId
-      ? db.query.accounts.findFirst({ where: eq(accounts.id, draft.counterAccountId) })
-      : undefined,
-    draft.categoryId
-      ? db.query.categories.findFirst({ where: eq(categories.id, draft.categoryId) })
-      : undefined,
-    draft.instrumentId
-      ? db.query.instruments.findFirst({ where: eq(instruments.id, draft.instrumentId) })
-      : undefined,
-  ]);
-  validateTransaction(draft, { account, counterAccount, category, instrument, folio, previous });
-  // validateTransaction throws when the account is missing.
-  return { account: account!, counterAccount };
-}
-
-/**
- * The derived amounts stored with a transaction: the account's currency, the received amount
- * for transfers, the rate for its foreign side and the base amounts (SPEC §6.3, v0.5).
- * `previous` is the row being edited: its stored rate is kept while its foreign currency is the
- * same and no new rate is given.
- */
-async function derivedAmounts(
-  db: Db,
-  env: AppEnv['Bindings'],
-  draft: TxnDraft,
-  rules: Awaited<ReturnType<typeof checkRules>>,
-  givenRate: number | null | undefined,
-  previous?: TransactionRow,
-) {
-  const { account, counterAccount } = rules;
-  const counterAmount = counterAmountFor(draft, account.currency, counterAccount?.currency);
-  const { baseCurrency } = await readSettings(db);
-  let stored: number | null = null;
-  if (previous?.baseRate != null) {
-    const previousCounter = previous.counterAccountId
-      ? (await db.query.accounts.findFirst({ where: eq(accounts.id, previous.counterAccountId) }))
-          ?.currency
-      : null;
-    const sameForeign =
-      foreignSide(previous.currency, previousCounter, baseCurrency) ===
-      foreignSide(account.currency, counterAccount?.currency, baseCurrency);
-    if (sameForeign) stored = previous.baseRate;
-  }
-  const base = await resolveBase(
-    db,
-    env,
-    baseCurrency,
-    {
-      currency: account.currency,
-      amount: draft.amount,
-      counterCurrency: draft.type === 'transfer' ? counterAccount?.currency : null,
-      counterAmount,
-    },
-    // `null` from the client means "no rate given": use the stored or the current one.
-    { given: givenRate ?? null, stored },
-  );
-  return { currency: account.currency, counterAmount, ...base };
 }
 
 /** Escape LIKE wildcards so a search for "50%" means the literal text. */
@@ -198,52 +114,8 @@ transactionsRoute.get('/:id', async (c) => {
 });
 
 transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c) => {
-  const { labelIds, ...input } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const draft = normalizeTxnDraft({
-    ...input,
-    counterAccountId: input.counterAccountId ?? null,
-    counterAmount: input.counterAmount ?? null,
-    categoryId: input.categoryId ?? null,
-    originalAmount: input.originalAmount ?? null,
-    originalCurrency: input.originalCurrency ?? null,
-    instrumentId: input.instrumentId ?? null,
-    folioId: input.folioId ?? null,
-    quantity: input.quantity ?? null,
-    charges: input.charges ?? null,
-  });
-  await assertMonthsOpen(db, [draft.date]);
-  const derived = await derivedAmounts(
-    db,
-    c.env,
-    draft,
-    await checkRules(db, draft),
-    input.baseRate,
-  );
-  const now = nowIso();
-  const id = input.id ?? newId();
-  const { folioId, quantity, charges, ...row } = draft;
-  // The transaction and its trade are written together (D1 runs a batch as one transaction).
-  const trade = await tradeStatements(
-    db,
-    { ...draft, transactionId: id, currency: derived.currency, folioId, quantity, charges },
-    undefined,
-    now,
-  );
-  await db.batch([
-    db.insert(transactions).values({
-      ...row,
-      ...derived,
-      amountIsEstimate: draft.amountIsEstimate ?? false,
-      id,
-      isAdjustment: false,
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    }),
-    ...trade,
-  ]);
-  if (labelIds) await setTransactionLabels(db, id, labelIds);
+  const id = await createTransaction(db, c.env, c.req.valid('json'));
   return c.json(await respond(db, id), 201);
 });
 
@@ -303,6 +175,10 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
         note: draft.note,
         refNo: draft.refNo,
         location: draft.location,
+        occurredAt: draft.occurredAt,
+        utcOffset: draft.utcOffset,
+        latitude: draft.latitude,
+        longitude: draft.longitude,
         instrumentId: draft.instrumentId,
         updatedAt: now,
       })

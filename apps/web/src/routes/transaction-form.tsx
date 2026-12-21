@@ -16,13 +16,15 @@ import {
   todayLocal,
   TXN_TYPES,
   type Category,
+  type TransactionCreate,
   type InstrumentWithFolios,
   type Transaction,
   type TxnType,
 } from '@mm/core';
 import { HandCoinsIcon, CreditCardIcon, Trash2Icon, UndoIcon, WalletIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import type { InboxDraft } from '@mm/parsers';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { AccountOptions } from '@/components/account-options';
 import { LabelPicker } from '@/components/label-picker';
@@ -39,6 +41,7 @@ import {
   setLastAccountId,
   useAccounts,
   useCategories,
+  useConfirmInbox,
   useCreateTransaction,
   useDeleteTransaction,
   useFxRate,
@@ -54,12 +57,26 @@ import {
 import { categoriesForPicker } from '@/lib/categories';
 import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES, TXN_TYPE_LABEL } from '@/lib/labels';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
-import { monthLabel } from '@/lib/dates';
+import { eventTime, monthLabel } from '@/lib/dates';
 import { cn } from '@/lib/utils';
+
+/**
+ * Opened from the Inbox (Phase 9b) with router state: the item's messages, its draft and the SMS
+ * text. Saving confirms the messages into the new transaction.
+ */
+export interface InboxFormState {
+  inbox: { messageIds: string[]; draft: InboxDraft; text: string };
+}
+
+function inboxState(state: unknown): InboxFormState['inbox'] | undefined {
+  const inbox = (state as Partial<InboxFormState> | null)?.inbox;
+  return inbox && Array.isArray(inbox.messageIds) && inbox.draft ? inbox : undefined;
+}
 
 /** Add (/add) or edit (/transactions/:id) a transaction (PLAN 1.20). */
 export function TransactionFormPage() {
   const { id } = useParams();
+  const inbox = inboxState(useLocation().state);
   const existing = useTransaction(id);
   const accounts = useAccounts();
   const categories = useCategories();
@@ -67,7 +84,7 @@ export function TransactionFormPage() {
   const recent = useTransactions({ limit: 50 });
   const instruments = useInstruments();
 
-  const title = id ? 'Edit transaction' : 'Add transaction';
+  const title = id ? 'Edit transaction' : inbox ? 'Review message' : 'Add transaction';
   const queries = [accounts, categories, ...(id ? [existing] : [])];
   const failed = queries.find((q) => q.isLoadingError);
 
@@ -107,9 +124,10 @@ export function TransactionFormPage() {
   }
   return (
     <TransactionForm
-      key={existing.data?.id ?? 'new'}
+      key={existing.data?.id ?? inbox?.messageIds.join() ?? 'new'}
       title={title}
       existing={existing.data}
+      inbox={id ? undefined : inbox}
       accounts={accounts.data ?? []}
       categories={categories.data ?? []}
       instruments={instruments.data ?? []}
@@ -160,6 +178,7 @@ type Errors = Partial<Record<keyof FormState, string>>;
 function TransactionForm({
   title,
   existing,
+  inbox,
   accounts,
   categories,
   instruments,
@@ -167,6 +186,7 @@ function TransactionForm({
 }: {
   title: string;
   existing: Transaction | undefined;
+  inbox?: InboxFormState['inbox'];
   accounts: AccountWithBalance[];
   categories: Category[];
   instruments: InstrumentWithFolios[];
@@ -175,6 +195,7 @@ function TransactionForm({
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const create = useCreateTransaction();
+  const confirmInbox = useConfirmInbox();
   const update = useUpdateTransaction();
   const remove = useDeleteTransaction();
   const setLabels = useSetTransactionLabels();
@@ -185,7 +206,7 @@ function TransactionForm({
   // choice for new entries.
   const active = accounts.filter((a) => a.status === 'active' && !a.hideBalance);
   const [form, setForm] = useState<FormState>(() =>
-    initialState(existing, active, params, accounts),
+    inbox ? draftState(inbox.draft, active) : initialState(existing, active, params, accounts),
   );
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -361,7 +382,8 @@ function TransactionForm({
   const returnTo = params.get('returnTo');
 
   function goBack() {
-    if (returnTo?.startsWith('/')) navigate(returnTo, { replace: true });
+    if (inbox) navigate('/inbox', { replace: true });
+    else if (returnTo?.startsWith('/')) navigate(returnTo, { replace: true });
     else if (window.history.state?.idx > 0) navigate(-1);
     else navigate('/');
   }
@@ -438,12 +460,24 @@ function TransactionForm({
     };
     try {
       if (existing) await update.mutateAsync({ id: existing.id, ...body });
-      else await create.mutateAsync(body);
+      else if (inbox) {
+        // The time, place and reference come from the message (v0.27).
+        const d = inbox.draft;
+        const transaction: TransactionCreate = {
+          ...body,
+          refNo: d.refNo,
+          occurredAt: d.occurredAt,
+          utcOffset: d.utcOffset,
+          latitude: d.latitude,
+          longitude: d.longitude,
+        };
+        await confirmInbox.mutateAsync({ messageIds: inbox.messageIds, transaction });
+      } else await create.mutateAsync(body);
       // Remember the account for next time (but not Lent or a card as a transfer source).
       if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
         setLastAccountId(form.accountId);
       }
-      toast.success(existing ? 'Saved' : 'Added');
+      toast.success(existing ? 'Saved' : inbox ? 'Confirmed' : 'Added');
       goBack();
     } catch (err) {
       if (err instanceof ApiError && err.field && err.field in form) {
@@ -466,7 +500,10 @@ function TransactionForm({
     }
   }
 
-  const saving = create.isPending || update.isPending;
+  const saving = create.isPending || update.isPending || confirmInbox.isPending;
+  // The event's time, from the message or the saved transaction.
+  const occurredAt = inbox ? inbox.draft.occurredAt : (existing?.occurredAt ?? null);
+  const utcOffset = inbox ? inbox.draft.utcOffset : (existing?.utcOffset ?? null);
 
   /** In a locked month labels save at once: they never change totals (SPEC v0.9). */
   async function saveLockedLabels(labelIds: string[]) {
@@ -502,6 +539,14 @@ function TransactionForm({
       />
 
       {locked && existing ? <LockedMonthBanner month={monthOf(existing.date)} /> : null}
+      {inbox ? (
+        <blockquote
+          data-testid="inbox-text"
+          className="mb-4 rounded-lg border bg-muted/50 p-3 text-sm whitespace-pre-wrap text-muted-foreground"
+        >
+          {inbox.text}
+        </blockquote>
+      ) : null}
       <form onSubmit={submit} className="space-y-5" noValidate>
         <fieldset disabled={locked} className="contents">
           {/* Type */}
@@ -528,7 +573,7 @@ function TransactionForm({
           </div>
 
           {/* Shortcuts: card payments and lending are transfers (SPEC §6.2). */}
-          {existing ? null : (
+          {existing || inbox ? null : (
             <div className="flex gap-2 overflow-x-auto pb-1">
               <Chip onClick={() => applyShortcut('card')}>
                 <CreditCardIcon className="size-4" /> Pay card bill
@@ -841,6 +886,11 @@ function TransactionForm({
                 onChange={(e) => set('date', e.target.value)}
               />
               <FieldError>{errors.date}</FieldError>
+              {occurredAt ? (
+                <p className="text-sm text-muted-foreground" data-testid="event-time">
+                  at {eventTime(occurredAt, utcOffset)}
+                </p>
+              ) : null}
               {!locked && isLocked(form.date) ? (
                 <p className="text-sm text-muted-foreground">
                   {monthLabel(monthOf(form.date))} is locked: unlock it to save this.
@@ -896,7 +946,9 @@ function TransactionForm({
                   ? 'Saving…'
                   : existing
                     ? 'Save changes'
-                    : `Add ${SUBMIT_NOUN[form.type]}`}
+                    : inbox
+                      ? 'Confirm'
+                      : `Add ${SUBMIT_NOUN[form.type]}`}
             </Button>
           </div>
         </fieldset>
@@ -929,6 +981,32 @@ function currencyOptions(accountCurrency: string, current: string): string[] {
   return current && !list.includes(current) && current !== accountCurrency
     ? [current, ...list]
     : list;
+}
+
+/** The form filled from an Inbox item's draft; what the draft lacks keeps the usual default. */
+function draftState(d: InboxDraft, active: AccountWithBalance[]): FormState {
+  const blank = initialState(undefined, active, new URLSearchParams(), active);
+  const account = active.find((a) => a.id === d.accountId);
+  const currency = account?.currency ?? d.currency;
+  const foreign = d.originalAmount !== null && d.originalCurrency !== null;
+  return {
+    ...blank,
+    type: d.type,
+    // Unmatched: the owner picks the account (no silent default).
+    accountId: account?.id ?? '',
+    counterAccountId: d.counterAccountId ?? '',
+    amount: d.amount !== null ? toDecimalString(d.amount, currency) : '',
+    categoryId: d.categoryId,
+    date: d.date,
+    merchant: d.merchant ?? '',
+    note: d.note ?? '',
+    paidOther: foreign,
+    originalCurrency: foreign ? d.originalCurrency! : blank.originalCurrency,
+    originalAmount: foreign ? toDecimalString(d.originalAmount!, d.originalCurrency!) : '',
+    amountMode: foreign && d.amount === null ? 'estimate' : 'actual',
+    folioId: d.folioId ?? '',
+    quantity: d.quantity !== null ? formatQuantity(d.quantity) : '',
+  };
 }
 
 function initialState(

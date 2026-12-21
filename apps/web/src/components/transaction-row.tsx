@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router';
 import { useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
 import { categoryPath } from '@/lib/categories';
+import { eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { transferLabel } from '@/lib/labels';
 import { cn } from '@/lib/utils';
@@ -109,6 +110,9 @@ export function TransactionRow({
           ) : null}
         </span>
         <span className="block truncate text-sm text-muted-foreground">
+          {txn.occurredAt ? (
+            <span data-testid="txn-time">{eventTime(txn.occurredAt, txn.utcOffset)} · </span>
+          ) : null}
           {subtitle}
           {txn.note ? ` · ${txn.note}` : ''}
         </span>

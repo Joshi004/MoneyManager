@@ -54,6 +54,21 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm import:history` | The same, then apply to the local database and read it back (`--persist-to <dir>` for another local database) |
 | `pnpm import:portfolio --dry-run` | Read the portfolio workbook, check every holding and total against the sheet, and write the report and SQL to `data/import/out/` without touching any database |
 | `pnpm import:portfolio` | The same, then apply to the local database and read it back (same flags as `import:history`) |
+| `pnpm sms:report` | Parse and group your exported SMS in `data/sms/` with the built-in templates and print counts only (`--accounts <file>` adds account matching from a `wrangler d1 execute --json` account list) |
+
+### The Inbox (Phase 9b)
+
+Bank SMS become transactions only when you confirm them. Copy one or more messages, open **Inbox → Paste**, leave a blank line between messages and add them. The same text within 24 hours is stored once, so pasting twice is safe.
+
+Each card is one money movement: a bank's two messages for one NEFT, or a debit and a credit between your own accounts, show as one card. The app reads the messages in the browser with the 57 built-in templates (`packages/parsers`); no server or AI reads them. A card shows the amount, account, time, the suggested category and the SMS text.
+
+- **Confirm** when nothing is missing; pick a missing account or category on the card.
+- **Edit** opens the form with the SMS above it; saving confirms.
+- **Merge** appears when the transaction is already recorded (same reference, or same account and amount within 2 days).
+- **Ignore** has Undo in its toast. Cards flagged **Not your account ··1234** (digits of no account) or **Card ··1234 is closed** suggest Ignore.
+- **Other messages** are those no template reads (promos, OTPs, new formats): **Add as transaction** or **Ignore all**. Making a template from one comes in Phase 9c.
+
+Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
 
 ### History import (Phase 5)
 
@@ -154,8 +169,11 @@ apps/api        Hono API on Cloudflare Workers + D1 database; also serves the we
 apps/web        React web app (Vite, Tailwind, shadcn/ui, TanStack Query)
 packages/core   Shared types, validation, money and exchange-rate maths, balances, summaries,
                 month-end tally, history-import rules (pure, tested)
+packages/parsers Bank SMS templates, parsing, account matching and Inbox items (pure, tested;
+                runs in the browser)
 scripts/import  The history and portfolio imports (`pnpm import:history`, `pnpm import:portfolio`):
                 .xlsx readers, SQL, checks, fixtures
+scripts/sms/    SMS tools: the phone filter, the parse report, fixture masking (local only)
 scripts/mac/    Weekly backup job (launchd)
 docs/setup/     One-time setup guides (Google, Cloudflare Access, iPhone)
 data/           Your private files: never committed (see data/README.md)

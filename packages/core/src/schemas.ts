@@ -46,6 +46,15 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((s) => (s ? s : null));
 
+/** A UTC moment as an ISO string (a trailing Z or an offset; stored as UTC). */
+const OccurredAtSchema = z.iso
+  .datetime({ offset: true, message: 'Use an ISO date and time' })
+  .transform((s) => new Date(s).toISOString());
+/** Minutes east of UTC, e.g. 330 for India. */
+const UtcOffsetSchema = z.int().min(-720).max(840);
+const LatitudeSchema = z.number().min(-90).max(90);
+const LongitudeSchema = z.number().min(-180).max(180);
+
 // ---------- Enums ----------
 
 export const ACCOUNT_TYPES = ['bank', 'credit_card', 'wallet', 'cash', 'lent', 'other'] as const;
@@ -173,6 +182,12 @@ export const TransactionSchema = z.object({
   note: z.string().nullable(),
   refNo: z.string().nullable(),
   location: z.string().nullable(),
+  /** When it happened (UTC ISO) and the UTC offset there, in minutes; from an SMS (v0.23). */
+  occurredAt: z.string().nullable(),
+  utcOffset: z.int().nullable(),
+  /** Where the phone was when the SMS arrived (v0.23); how it's shown is open (Q13). */
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
   // Multi-currency (SPEC §6.3). Original: what the merchant charged, if not in the account's
   // currency. Base: the amount in the base currency (null until a rate is found).
   originalAmount: MinorSchema.nullable(),
@@ -290,6 +305,10 @@ export const TransactionCreateSchema = z.object({
   note: optionalText(500),
   refNo: optionalText(60),
   location: optionalText(100),
+  occurredAt: OccurredAtSchema.nullish(),
+  utcOffset: UtcOffsetSchema.nullish(),
+  latitude: LatitudeSchema.nullish(),
+  longitude: LongitudeSchema.nullish(),
   status: TxnStatusSchema.default('confirmed'),
   source: TxnSourceSchema.default('manual'),
   /** A dividend's instrument (income only; investments and redemptions take it from the folio). */
@@ -635,3 +654,91 @@ export type PriceSet = z.input<typeof PriceSetSchema>;
 export const TransactionUnitsSchema = z.object({
   quantity: quantitySchema.positive({ message: 'Enter a quantity above zero' }),
 });
+
+// ---------- Inbox (SPEC §6.7, Phase 9b) ----------
+
+export const InboxChannelSchema = z.enum(['paste', 'shortcut', 'mac']);
+export type InboxChannel = z.infer<typeof InboxChannelSchema>;
+export const InboxStatusSchema = z.enum(['pending', 'confirmed', 'merged', 'ignored']);
+export type InboxStatus = z.infer<typeof InboxStatusSchema>;
+
+/** One captured message as a channel sends it. */
+export const InboxMessageInSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, { message: 'The message is empty' })
+    .max(2000, { message: 'At most 2,000 characters' }),
+  sender: optionalText(40),
+  /** When it arrived; a paste uses the time it was pasted. */
+  receivedAt: OccurredAtSchema.nullish(),
+  utcOffset: UtcOffsetSchema.nullish(),
+  latitude: LatitudeSchema.nullish(),
+  longitude: LongitudeSchema.nullish(),
+  channel: InboxChannelSchema.default('paste'),
+});
+export type InboxMessageIn = z.input<typeof InboxMessageInSchema>;
+
+/** POST /api/inbox: at most 100 messages per request (the app sends a long paste in parts). */
+export const InboxPostSchema = z.object({
+  messages: z
+    .array(InboxMessageInSchema)
+    .min(1, { message: 'Add at least one message' })
+    .max(100, { message: 'At most 100 messages at a time' }),
+});
+export type InboxPost = z.input<typeof InboxPostSchema>;
+
+export interface InboxPostResult {
+  added: number;
+  duplicates: number;
+}
+
+/** A stored message (`raw_messages`). */
+export const RawMessageSchema = z.object({
+  id: IdSchema,
+  channel: InboxChannelSchema,
+  sender: z.string().nullable(),
+  body: z.string(),
+  receivedAt: z.string(),
+  utcOffset: z.int().nullable(),
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
+  status: InboxStatusSchema,
+  transactionId: IdSchema.nullable(),
+  decidedAt: z.string().nullable(),
+});
+export type RawMessage = z.infer<typeof RawMessageSchema>;
+
+/** The last confirmed category of a payee (merchant compared trimmed, in lower case). */
+export interface PayeeCategory {
+  merchant: string;
+  categoryId: string;
+}
+
+/** GET /api/inbox: pending messages and those decided in the last 3 days. */
+export interface InboxResponse {
+  messages: RawMessage[];
+  payeeCategories: PayeeCategory[];
+}
+
+/** The messages an action applies to (at most 90: D1 binds at most 100 parameters). */
+export const InboxIdsSchema = z.object({
+  messageIds: z
+    .array(IdSchema)
+    .min(1, { message: 'Pick a message' })
+    .max(90, { message: 'At most 90 messages at a time' }),
+});
+export type InboxIds = z.input<typeof InboxIdsSchema>;
+
+export const InboxConfirmSchema = InboxIdsSchema.extend({ transaction: TransactionCreateSchema });
+export type InboxConfirm = z.input<typeof InboxConfirmSchema>;
+
+/** Merge into an existing transaction; its time and place are filled in where it has none. */
+export const InboxMergeSchema = InboxIdsSchema.extend({
+  transactionId: IdSchema,
+  occurredAt: OccurredAtSchema.nullish(),
+  utcOffset: UtcOffsetSchema.nullish(),
+  latitude: LatitudeSchema.nullish(),
+  longitude: LongitudeSchema.nullish(),
+});
+export type InboxMerge = z.input<typeof InboxMergeSchema>;

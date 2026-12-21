@@ -33,3 +33,20 @@ export function shortDate(date: string): string {
     year: 'numeric',
   });
 }
+
+/**
+ * The time of an event where it happened (v0.27): "13:05" at its UTC offset, with the offset
+ * when it differs from this device's ("13:05 UTC+4").
+ */
+export function eventTime(occurredAt: string, utcOffset: number | null): string {
+  const ms = Date.parse(occurredAt);
+  const here = -new Date(ms).getTimezoneOffset();
+  const offset = utcOffset ?? here;
+  const local = new Date(ms + offset * 60_000);
+  const hhmm = `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
+  if (offset === here) return hhmm;
+  const sign = offset < 0 ? '-' : '+';
+  const abs = Math.abs(offset);
+  const mins = abs % 60;
+  return `${hhmm} UTC${sign}${Math.floor(abs / 60)}${mins ? `:${String(mins).padStart(2, '0')}` : ''}`;
+}

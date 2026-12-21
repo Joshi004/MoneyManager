@@ -38,7 +38,7 @@ It has two readers:
 | 6 | Reports and trends | B | L | ✅ | 2026-12-18 |
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
-| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox) | D | M | 🟨 9a deployed, 🔍 | |
+| 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b 🔍, 9c ⬜ | |
 | 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
@@ -1037,7 +1037,7 @@ Prices are fetched for you, with no sheet to maintain: press **Update prices** o
 
 ## Phase 9a: Accounts ready for SMS (cards, names, grouping)
 
-**Status:** 🟨 deployed by the owner (migration 0008 on production, checked 2026-12-21); closing a card (9a.9, SPEC v0.26) built, its deploy waits for your approval · **Size:** S · **Planned in:** SPEC v0.24, v0.26
+**Status:** 🔍 deployed by the owner (migration 0008, then closing a card on 2026-12-21); waiting for your 🧪 verification · **Size:** S · **Planned in:** SPEC v0.24, v0.26
 
 ### In plain words
 Before the app reads your SMS, each account needs the digits and names the banks print.
@@ -1065,7 +1065,7 @@ Before the app reads your SMS, each account needs the digits and names the banks
 - [x] 9a.7 Tests: core (schema, rules, grouping), API, E2E `17-account-groups-cards.spec.ts`.
 - [x] 9a.8 DESIGN.md, completion record, status 🔍. 🙋 Backup, production migration and deploy with approval. *(The owner ran the migration and deploy; `wrangler d1 migrations list --remote` shows none pending, 2026-12-21.)*
 - [x] 9a.9 Closing a card (SPEC v0.26): `closed` on a card (no migration: cards are JSON); a **Closed** tick per card in the dialog; the row counts only open cards; closed cards still count for shared digits. Tests: core, web helper, API, E2E.
-- [ ] 9a.10 🙋 Deploy 9a.9 with approval (no migration).
+- [x] 9a.10 🙋 Deploy 9a.9 with approval (no migration). *(Deployed by the owner; `wrangler deployments list` shows 2026-12-20 21:57 UTC.)*
 
 ### 🧪 How you verify
 1. Accounts shows Bank accounts, Credit cards, Wallets, Lent and Other assets, each with a total.
@@ -1096,66 +1096,96 @@ Before the app reads your SMS, each account needs the digits and names the banks
 
 ## Phase 9b: Inbox and SMS parsing
 
-**Status:** ⬜ · **Depends on:** Phase 9a
+**Status:** 🔍 built, awaiting deploy and your verification · **Depends on:** Phase 9a · **Planned in:** SPEC v0.23, v0.26, v0.27
 
 ### In plain words
 The app learns to read your bank SMS. In this phase you paste messages in, one or many at a time.
 - The app reads the bank, account, amount, merchant, type and the time printed in each message.
 - It groups messages that describe one money movement: a bank's two messages for one event, a transfer between your own accounts, a SIP's debit and its units.
-- It suggests a category, and puts each movement as a **pending** item in a new **Inbox**, where you confirm, edit, merge or ignore it.
-- Messages it can't read are listed under **Other messages**, for you to add or ignore.
+- It suggests a category, and puts each movement in a new **Inbox** (a bottom tab, in place of Accounts), where you confirm, edit, merge or ignore it.
+- Messages it can't read are listed under **Other messages**, for you to add as a transaction or ignore.
 
-Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.23). Phase 10 makes messages arrive by themselves.
+Nothing reaches your ledger without you, and no AI reads your messages (SPEC v0.23). The server only stores the messages and your decisions; your phone or computer does the reading (SPEC v0.27). Phase 9c adds Make template; Phase 10 makes messages arrive by themselves.
 
 ### 🙋 Your actions
 - **Before:**
   - ✅ Message history exported from the Mac into `data/sms/` and reviewed; Mashreq samples pasted into `data/samples/sms/` (2026-12-20).
-  - Phase 9a done: your credit cards are accounts (SPEC Q1), and each account has its last 4 digits, its cards and the names on it, as the bank prints them.
-- **After:** run 🧪 with real messages.
+  - ✅ Phase 9a: your accounts have their last 4 digits, cards and names (2026-12-21).
+- **After:** approve the production migration and deploy; run 🧪 with real messages.
 
 ### Scope
 **In:**
-- `packages/parsers`: templates, grouping, suggestions.
-- Raw-message storage; account matching; dedup.
-- Data: a transaction's time and latitude/longitude (the names on an account and its cards come from 9a).
-- `POST /api/inbox`; the Inbox UI with Other messages; paste-in; "Make template".
+- `packages/parsers`: templates, parsing, account matching, grouping, suggestions, inbox items.
+- `raw_messages`; a transaction's time, UTC offset and latitude/longitude.
+- `POST /api/inbox` (paste), the inbox list, confirm, merge, ignore and restore.
+- The Inbox tab and screen with Other messages; the Paste screen; confirming through the transaction form.
 
-**Out:** automatic channels (10) · statements (11) · showing locations (SPEC Q13).
+**Out:** Make template and Settings › Templates (9c) · automatic channels (10) · notifications (10c) · statements (11) · showing locations (SPEC Q13).
 
 ### 🤖 Agent checklist
-- [ ] 9.1 Create `packages/parsers` (pure TS that runs in the browser, the Worker and Node), ported from the prototype in `scripts/sms/parser/`: 57 templates, twins, grouping and suggestions, measured by `scripts/sms/parse-report.mjs`.
-- [ ] 9.2 Schema:
-  - `raw_messages`: channel, sender, body, received_at with the phone's UTC offset, latitude, longitude, hash, parse status, result, transaction link.
-  - `sms_templates`: institution, pattern, field mapping, the bank's time zone, twin templates, priority, active, example messages. Seed it from the prototype.
-  - Transactions gain the time (UTC, with the UTC offset where it happened) and latitude/longitude.
-- [ ] 9.3 Template engine: regex templates stored as **data**.
-  - Named groups for amount, currency, account or card digits, the other own account's digits, merchant, payee, bank note, date and time, reference number, balance and fund units.
-  - Times read in the bank's time zone; amounts in minor units with the currency's own decimals.
-- [ ] 9.4 Account matching by institution plus last digits, against each account's last 4 **and its cards** (9a); the trailing digits must match, since some banks print only 3. A message whose digits match no account becomes a pending item flagged **Not your account ·· 4533**: account blank, Ignore suggested, Confirm needs an account picked by hand. A closed card still matches its account, flagged **Card ·· 3164 is closed** (SPEC v0.26). No per-account setup.
-- [ ] 9.5 Grouping and dedup (SPEC §6.7):
-  - raw hash; re-sent alerts; twins;
-  - transfers between own accounts (pairs, and the names on accounts); investment and redemption pairs;
-  - FASTag payments as expenses, with tolls suggested as Ignore; refunds linked to their spend;
-  - an item matching an existing transaction is offered for Merge, never merged by itself.
-- [ ] 9.6 Suggestions: the type; a category from the payee's last confirmed category, then keyword rules.
-- [ ] 9.7 `POST /api/inbox` (single message or a batch), an inbox list, and these actions: confirm, edit & confirm, merge with existing, ignore, and add a transaction from an unparsed message.
-- [ ] 9.8 Inbox UI:
-  - a badge with the pending count;
-  - a card per item showing the raw SMS beside the parsed fields, with quick confirm (not on an item flagged Not your account until an account is picked);
-  - Other messages, collapsed, with Ignore all;
-  - a "Paste messages" screen;
-  - Settings › Templates: list, enable/disable, test a template against text.
-- [ ] 9.9 "Make template from this": the owner marks the amount, merchant and account in the message text; the app builds a regex template, tests it on the message, and saves it.
-- [ ] 9.10 Tests: a masked fixture per template (committed), plus grouping and dedup. `scripts/sms/parse-report.mjs` on the real history (local only) must still parse 100% with no false matches. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [x] 9.1 `packages/parsers`, ported from `scripts/sms/parser/` to TypeScript: `templates.ts` (57 templates, twins), `parse.ts`, `group.ts`, `suggest.ts`; new `match.ts` (digits first against last 4 and cards, trailing digits; bank aliases for ties and messages without digits; flags Not your account and Card is closed) and `items.ts` (`buildInbox`: groups → items with a draft transaction). The prototype is removed; `scripts/sms/parse-report.ts` measures the package.
+- [x] 9.2 Migration `0009_phase9b_inbox.sql` (additive): `raw_messages` (channel, sender, body, body hash, received_at, UTC offset, latitude, longitude, status, transaction link, decided_at); `transactions.occurred_at`, `utc_offset`, `latitude`, `longitude`. `raw_messages` joins the backup.
+- [x] 9.3 Core schemas: inbox messages in (≤ 100 per request), confirm, merge, ids; the time and coordinates on transactions.
+- [x] 9.4 API: `POST /api/inbox` (same text within 24 hours is skipped), `GET /api/inbox` (pending messages, those decided in the last 3 days, payee → last category), `POST /api/inbox/confirm` (the transaction and the messages in one batch, through the same code as Add: `lib/transactions.ts`), `/merge` (fills the time and coordinates when empty), `/ignore`, `/restore`.
+- [x] 9.5 Web: `data/inbox.ts`; the Inbox tab with a badge (Accounts moves to More and the desktop sidebar); `/inbox` (items with Confirm, Edit, Merge, Ignore with Undo, inline pickers for what's missing; flags; Other messages with Add as transaction and Ignore all); `/inbox/paste`; the transaction form opened from an item; the time on transactions.
+- [x] 9.6 Tests: masked fixtures, one per template (`packages/parsers/test/fixtures.json`, made by `scripts/sms/make-fixtures.ts` and checked by hand for private data); matching, grouping and items; API; E2E `18-inbox.spec.ts`. `scripts/sms/parse-report.ts` on the real history (local only) still parses 1,576 of 1,576 with no false matches.
+- [x] 9.7 DESIGN.md (§3 tables, migration 0009, §6 API, §7 tab bar, §8 decisions, §9 tests, §22 the Inbox), README (The Inbox, `pnpm sms:report`), completion record, status 🔍.
+- [ ] 9.8 🙋 Production migration (`pnpm db:migrate:remote`, which backs up first) and deploy (`pnpm run deploy`), with your approval.
 
 ### 🧪 How you verify
-1. Paste 10 real bank SMS → each becomes a pending item with the right account, amount, type, merchant and time.
-2. Paste a promotional message → it's under Other messages, not a pending item; Ignore all clears it.
+1. Paste 10 real bank SMS → each becomes an item with the right account, amount, type, merchant and time.
+2. Paste a promotional message → it's under Other messages, not an item; Ignore all clears it.
 3. Paste the same SMS again → no duplicate appears. Paste both of HDFC's messages for one NEFT → one item.
 4. Paste the debit and the credit of a transfer between two of your accounts → one transfer.
-5. Confirm one → it appears in Transactions and balances update. Ignore one → it leaves the Inbox.
-6. Paste a message in a format the app doesn't know → it's under Other messages. Use "Make template", then paste a similar message → it's now parsed.
+5. Confirm one → it appears in Transactions and balances update. Ignore one → it leaves the Inbox, and Undo brings it back.
+6. Paste a message in a format the app doesn't know → it's under Other messages; Add as transaction opens the form with the text above it.
 7. Paste a bank SMS for an account that isn't in the app (e.g. India Post ·· 4533) → it's flagged **Not your account**, Ignore is suggested, and Confirm stays off until you pick an account.
+
+### Completion record
+- Completed on: 2026-12-21 (built and tested locally; production migration and deploy wait for approval, 9.8).
+- What was built (key files):
+  - `packages/parsers/` (new workspace package `@mm/parsers`): `templates.ts`, `parse.ts`, `group.ts`, `suggest.ts` (typed ports of the prototype), `match.ts` (`matchAccount`, `BANK_ALIASES`), `items.ts` (`buildInbox`, `missingFields`, `mergeCandidates`, `localDate`); `test/fixtures.json` (57 masked fixtures), `test/fixtures.test.ts`, `test/items.test.ts`.
+  - `scripts/sms/parse-report.ts` (`pnpm sms:report`, adds `--accounts`) and `scripts/sms/make-fixtures.ts`; the `.mjs` prototype under `scripts/sms/parser/` and `parse-report.mjs` are removed.
+  - `apps/api/migrations/0009_phase9b_inbox.sql`; `src/db/schema.ts` (`rawMessages`, four transaction columns); `src/lib/transactions.ts` (`createTransaction`, `checkRules`, `derivedAmounts`, moved out of the route); `src/routes/inbox.ts`; `src/routes/transactions.ts` (POST uses `createTransaction`; PATCH sets the new columns); `test/inbox.test.ts`.
+  - `packages/core`: `schemas.ts` (`OccurredAtSchema`, `UtcOffsetSchema`, latitude/longitude, the inbox schemas and types; the four fields on transactions), `backup.ts` (`raw_messages` in `EXPORT_TABLES`).
+  - `apps/web`: `data/inbox.ts` (`useInbox`, `useInboxItems`, `useInboxCount`, paste/confirm/merge/ignore/restore mutations), `routes/inbox.tsx`, `routes/inbox-paste.tsx`, `lib/inbox.ts` (`splitMessages`), `lib/dates.ts` (`eventTime`), `components/app-shell.tsx` (Inbox tab with badge; Accounts to the sidebar), `routes/more.tsx` (Accounts), `routes/transaction-form.tsx` (Inbox mode: draft, SMS text, Confirm; the event time), `components/transaction-row.tsx` (time).
+  - E2E: `e2e/18-inbox.spec.ts` (new); `04-phone.spec.ts` (Inbox tab, Accounts through More) and `05-cache-offline-session.spec.ts` (offline navigation uses Transactions) updated.
+- Checks: `pnpm typecheck`, `pnpm lint`, Prettier and `pnpm build` clean; `pnpm test`: core 302, parsers 74, api 183, import 24, web 38; `pnpm test:e2e`: 79 passed. `pnpm sms:report` on the real history (local only): 1,576 of 1,576 parsed, 0 matched by two templates, 1,429 items; with the production account list 1,400 of 1,576 messages matched an account. Local migration: 8 accounts and 1,559 transactions before and after, same amount total.
+- New dependencies: none from npm. `@mm/parsers` is a workspace package; it uses `vitest`, `tsx` and `@types/node` already in the repo.
+- Deviations from this plan (and SPEC updates):
+  - SPEC v0.27 (this phase): where the work runs, account matching, 24-hour raw dedupe, the Inbox tab, Make template moved to 9c.
+  - `buildItems` is called `buildInbox` and also returns Other messages.
+  - A group's account comes from whichever of its messages identifies one (found by the E2E test: HDFC's NEFT confirmation has no digits, its debit alert does).
+  - `POST /api/inbox/merge` also takes the item's time and place, to fill the transaction's empty ones.
+  - Confirm into a locked month is refused by the same month check as Add (`createTransaction`); it isn't tested separately in `inbox.test.ts`.
+- Known issues / follow-ups:
+  - The main web chunk is 763 kB (the existing Vite warning): the tab badge needs `@mm/parsers` on every screen. Route-level splitting is still open.
+  - A pasted message takes the browser's offset at paste time, not the phone's when the SMS arrived; old messages pasted while travelling get today's offset (Phase 10's channels send the real one).
+  - The badge counts items plus Other messages, rebuilding the Inbox on each change of its queries.
+- Notes for the next phase: 9c adds owner templates to the same engine (`matchAll(message, templates)` already takes a template list). Phase 10a's channels post to `POST /api/inbox` with `channel`, `sender`, `receivedAt`, `utcOffset` and coordinates; only the service-token access is new.
+- Owner verified on:
+
+---
+
+## Phase 9c: Make template and the Templates screen
+
+**Status:** ⬜ · **Depends on:** Phase 9b · **Planned in:** SPEC v0.27
+
+### In plain words
+When a bank starts sending a new message format, you teach the app once: in Other messages, **Make template** lets you mark the amount, merchant and account in the text; the app builds a template, tests it on the message and saves it. Similar messages are read from then on.
+
+### 🙋 Your actions
+- **After:** approve the deploy; make a template from a real message.
+
+### 🤖 Agent checklist
+- [ ] 9c.1 `sms_templates` table for the owner's own templates (institution, pattern, field mapping, the bank's time zone, active, example); they feed the same engine as the built-in ones.
+- [ ] 9c.2 "Make template from this": mark fields in the text; the app builds the regex, tests it on the message and saves it.
+- [ ] 9c.3 Settings › Templates: list (built-in and own), turn one off, test one against pasted text.
+- [ ] 9c.4 Tests, DESIGN.md, completion record. 🙋 Deploy with approval.
+
+### 🧪 How you verify
+1. Make a template from a message under Other messages → it becomes an item; a similar pasted message is read.
+2. Turn a template off → its messages go back to Other messages.
 
 ### Completion record
 - Completed on:

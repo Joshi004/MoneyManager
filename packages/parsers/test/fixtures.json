@@ -1,0 +1,971 @@
+[
+  {
+    "template": "hdfc-card-spent",
+    "sender": "HDFCBK",
+    "text": "Spent Rs.852 On HDFC Bank Card 8065 At SAMPLE SHOP On 2025-05-25:17:29:21",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 85200,
+      "last4": "8065",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-05-25",
+      "time": "17:29:21",
+      "instant": "2025-05-25T11:59:21.000Z"
+    }
+  },
+  {
+    "template": "hdfc-card-spent-2",
+    "sender": "HDFCBK",
+    "text": "Rs.787 spent on HDFC Bank Card x4047 at SAMPLE SHOP on 2026-07-12:10:18:51",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 78700,
+      "last4": "4047",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-07-12",
+      "time": "10:18:51",
+      "instant": "2026-07-12T04:48:51.000Z"
+    }
+  },
+  {
+    "template": "hdfc-card-no-otp",
+    "sender": "HDFCBK",
+    "text": "Rs.507 without OTP/PIN HDFC Bank Card x2581 At SAMPLE SHOP On 2025-06-10:14:31:39",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 50700,
+      "last4": "2581",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-06-10",
+      "time": "14:31:39",
+      "instant": "2025-06-10T09:01:39.000Z"
+    }
+  },
+  {
+    "template": "hdfc-card-amount-spent",
+    "sender": "HDFCBK",
+    "text": "Amount Spent: Rs.682.91 with HDFC Bank Credit Card 6839 at SAMPLE SHOP on 2026-10-03:20:24:58",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 68291,
+      "last4": "6839",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-10-03",
+      "time": "20:24:58",
+      "instant": "2026-10-03T14:54:58.000Z"
+    }
+  },
+  {
+    "template": "hdfc-card-reversed",
+    "sender": "HDFCBK",
+    "text": "Transaction Reversed!On HDFC Bank CREDIT Card xx2961 Amt: Rs.0589 By SAMPLE SHOP On 2025-10-15:18:45:28",
+    "expect": {
+      "kind": "card_refund",
+      "currency": "INR",
+      "amount": 58900,
+      "last4": "2961",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-10-15",
+      "time": "18:45:28",
+      "instant": "2025-10-15T13:15:28.000Z"
+    }
+  },
+  {
+    "template": "hdfc-card-refunded",
+    "sender": "HDFCBK",
+    "text": "Alert! Rs. 834 refunded by SAMPLE SHOP on 28/JUN/2025 & adjusted against HDFC Bank Credit Card 1332",
+    "expect": {
+      "kind": "card_refund",
+      "currency": "INR",
+      "amount": 83400,
+      "last4": "1332",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-06-28",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-card-payment",
+    "sender": "HDFCBK",
+    "text": "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 6509.62 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 3922 ON 31-5-2025",
+    "expect": {
+      "kind": "card_payment",
+      "currency": "INR",
+      "amount": 650962,
+      "last4": "3922",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-31",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-card-payment-2",
+    "sender": "HDFCBK",
+    "text": "HDFC Bank Cardmember, Payment of Rs 8621 was credited to your card ending 0877 on 01/JUN/2025",
+    "expect": {
+      "kind": "card_payment",
+      "currency": "INR",
+      "amount": 862100,
+      "last4": "0877",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-06-01",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-card-bill-paid",
+    "sender": "HDFCBK",
+    "text": "Bill Paid! SAMPLE SHOP Bill 68890431011 of Rs. 0154.85 paid on 01-Jun-2026 from HDFC Bank Credit Card 4565",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 15485,
+      "last4": "4565",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-06-01",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-card-smartpay",
+    "sender": "HDFCBK",
+    "text": "Dear Smart Pay Customer,We have successfully debited your HDFC Bank Credit card ending 8477 to pay your SAMPLE SHOP bill for the amount Rs 807",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 80700,
+      "last4": "8477",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-card-excess-refund",
+    "sender": "HDFCBK",
+    "text": "Excess Balance Refunded: Rs.10882.62 has been credited from your HDFC Bank Credit Card ending 5309 to your Bank A/c ending 7311 on 06/04/2026",
+    "expect": {
+      "kind": "card_to_bank",
+      "currency": "INR",
+      "amount": 1088262,
+      "last4": "5309",
+      "to4": "7311",
+      "merchant": null,
+      "party": null,
+      "date": "2026-04-06",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-debited",
+    "sender": "HDFCBK",
+    "text": "UPDATE: INR 62,455.72 debited from HDFC Bank XX4394 on 12-JUN-25. Info: SAMPLE NOTE. Avl bal:INR 08,12,242.17",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 6245572,
+      "last4": "4394",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-06-12",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-deducted",
+    "sender": "HDFCBK",
+    "text": "Amt Deducted! Rs.78837 from your HDFC Bank A/c XX5845 for SAMPLE NOTE via HDFC Bank Online Banking",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 7883700,
+      "last4": "5845",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-imps-sent",
+    "sender": "HDFCBK",
+    "text": "IMPS INR 89,999.03 sent from HDFC Bank A/c XX2668 on 08-08-25 To A/c xxxxxxxxxxxx0489 Ref-314013738638",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 8999903,
+      "last4": "2668",
+      "to4": "0489",
+      "merchant": null,
+      "party": null,
+      "date": "2025-08-08",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-neft-sent",
+    "sender": "HDFCBK",
+    "text": "HDFC Bank : NEFT money transfer Txn No HDFCN87829382445900561 for Rs INR 43,433.32 has been credited to A PAYEE on 08-06-2025 at 00:38:31",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 4343332,
+      "last4": null,
+      "to4": null,
+      "merchant": null,
+      "party": "A PAYEE",
+      "date": "2025-06-08",
+      "time": "00:38:31",
+      "instant": "2025-06-07T19:08:31.000Z"
+    }
+  },
+  {
+    "template": "hdfc-ac-paid",
+    "sender": "HDFCBK",
+    "text": "Alert! Paid Rs. 5659 For: SAMPLE NOTE From HDFC Bank A/c XX2815",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 565900,
+      "last4": "2815",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-payment-successful",
+    "sender": "HDFCBK",
+    "text": "Payment Successful! Rs. 023150 from A/c **********8883 to SAMPLESHOP via HDFC Bank NetBanking",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 2315000,
+      "last4": "8883",
+      "to4": null,
+      "merchant": "SAMPLESHOP",
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-deposited",
+    "sender": "HDFCBK",
+    "text": "Update! INR 53,56,987.89 deposited in HDFC Bank A/c XX0996 on 28-MAY-25 for SAMPLE NOTE.Avl bal INR 61,67,853.27",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 535698789,
+      "last4": "0996",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-28",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfc-ac-received",
+    "sender": "HDFCBK",
+    "text": "Received! INR 26.58 in HDFC Bank A/c xx7565 On 14-02-26 For SAMPLE NOTE Avl bal INR 53,78,362.46",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 2658,
+      "last4": "7565",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-02-14",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "pnb-upi-debit",
+    "sender": "PNBSMS",
+    "text": "A/c XX8233 debited INR 73768.46 Dt 08-06-25 16:04:35 thru UPI:024139634482.Bal INR 49197.71",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 7376846,
+      "last4": "8233",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-06-08",
+      "time": "16:04:35",
+      "instant": "2025-06-08T10:34:35.000Z"
+    }
+  },
+  {
+    "template": "pnb-debit",
+    "sender": "PNBSMS",
+    "text": "Ac XXXXXXXX33335876 Debited with Rs.85658.91, 15-06-2025 08:42:37. Aval Bal Rs.18306.25 CR",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 8565891,
+      "last4": "5876",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-06-15",
+      "time": "08:42:37",
+      "instant": "2025-06-15T03:12:37.000Z"
+    }
+  },
+  {
+    "template": "pnb-atm",
+    "sender": "PNBSMS",
+    "text": "A/c XX2853 debited with Rs.08864.34,21-12-2025 19:50:58,RRN905256459988 thru card XX7411 . Out of 8 free txn",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 886434,
+      "last4": "2853",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-12-21",
+      "time": "19:50:58",
+      "instant": "2025-12-21T14:20:58.000Z"
+    }
+  },
+  {
+    "template": "pnb-charges",
+    "sender": "PNBSMS",
+    "text": "Dear Customer,your A/c XXXX2692 debited with Rs.74.78 towards SAMPLE NOTE on 10-10-2025.Available balance: Rs.65068.19",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 7478,
+      "last4": "2692",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-10-10",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "pnb-nach-charges",
+    "sender": "PNBSMS",
+    "text": "NACH Returning charges of Rs.913.75 has been debited towards A/cXX9679",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 91375,
+      "last4": "9679",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "pnb-premium",
+    "sender": "PNBSMS",
+    "text": "Dear Customer, Renewal Premium of Rs. 087.42 deducted towards SAMPLESHOP URN No. SAMPLE-URN-0000 from A/c XXXXXXXX3955 dt 22-05-2026",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 8742,
+      "last4": "3955",
+      "to4": null,
+      "merchant": "SAMPLESHOP",
+      "party": null,
+      "date": "2026-05-22",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "pnb-neft-credit",
+    "sender": "PNBSMS",
+    "text": "Ac XX3159 Credited with Rs.34165.74,08-06-2025 00:00:12 thru SAMPLENOTE from HDFCN54775593435135661/APAYEE. Aval Bal 07546.32 CR",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 3416574,
+      "last4": "3159",
+      "to4": null,
+      "merchant": null,
+      "party": "APAYEE",
+      "date": "2025-06-08",
+      "time": "00:00:12",
+      "instant": "2025-06-07T18:30:12.000Z"
+    }
+  },
+  {
+    "template": "pnb-credit",
+    "sender": "PNBSMS",
+    "text": "Ac XX9793 Credited with Rs.95829.94,13-01-2026 02:03:11 . Aval Bal Rs 70347.51 CR",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 9582994,
+      "last4": "9793",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-01-13",
+      "time": "02:03:11",
+      "instant": "2026-01-12T20:33:11.000Z"
+    }
+  },
+  {
+    "template": "pnb-upi-credit-by",
+    "sender": "PNBSMS",
+    "text": "Ac XX0611 Credited with Rs.57842.86 30-11-2026 19:26:32 by APAYEE thru SAMPLENOTE . Aval Bal Rs.057489.97 CR. (UPI Ref ID:697363729204)",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 5784286,
+      "last4": "0611",
+      "to4": null,
+      "merchant": null,
+      "party": "APAYEE",
+      "date": "2026-11-30",
+      "time": "19:26:32",
+      "instant": "2026-11-30T13:56:32.000Z"
+    }
+  },
+  {
+    "template": "pnb-upi-credit",
+    "sender": "PNBSMS",
+    "text": "A/c X0725 credited for INR 73466.47 on 01-07-26 12:54:12 by A PAYEE thru UPI.AvlBal INR 51984.69(UPI:694090608046)",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 7346647,
+      "last4": "0725",
+      "to4": null,
+      "merchant": null,
+      "party": "A PAYEE",
+      "date": "2026-07-01",
+      "time": "12:54:12",
+      "instant": "2026-07-01T07:24:12.000Z"
+    }
+  },
+  {
+    "template": "pnb-upi-credit-2",
+    "sender": "PNBSMS",
+    "text": "Your a/c XX7532 is credited for INR 0608.19 on 05-09-25 12:31:37 through UPI.Available Bal INR 3075.57 (UPI Ref ID 578378969764)",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 60819,
+      "last4": "7532",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-09-05",
+      "time": "12:31:37",
+      "instant": "2025-09-05T07:01:37.000Z"
+    }
+  },
+  {
+    "template": "pnb-imps-credit",
+    "sender": "PNBSMS",
+    "text": "Your a/c no XX668 is credited by Rs 97464.91 on 05-09-25 20:05:32 by A PAYEE (IMPS Ref no 777515711337)",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 9746491,
+      "last4": "668",
+      "to4": null,
+      "merchant": null,
+      "party": "A PAYEE",
+      "date": "2025-09-05",
+      "time": "20:05:32",
+      "instant": "2025-09-05T14:35:32.000Z"
+    }
+  },
+  {
+    "template": "sbi-debited",
+    "sender": "CBSSBI",
+    "text": "Your A/C XXXXX881762 Debited INR 13,511.80 on 16/06/25 -SAMPLE NOTE. Avl Balance INR 08,210.59",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 1351180,
+      "last4": "1762",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-06-16",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "sbi-si-executed",
+    "sender": "CBSSBI",
+    "text": "Dear Customer, Standing Instruction has been successfully executed for Rs. 58,389.84 from A/c No.XXXXX454850 to Loan A/c No.XXXXX773670 on 16/03/26",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 5838984,
+      "last4": "4850",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-03-16",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "sbi-debit-by-transfer",
+    "sender": "CBSSBI",
+    "text": "Dear Customer, Your A/C XXXXX507816 has a debit by transfer of Rs 259.72 on 27/04/26. Avl Bal Rs 91,631.98",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 25972,
+      "last4": "7816",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-04-27",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "sbi-neft-credit",
+    "sender": "SBIPSG",
+    "text": "Dear Customer, INR 43,748.75 credited to your A/c No XX8026 on 12/06/2025 through SAMPLENOTE with UTR HDFCH14594494949 by APAYEE,",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 4374875,
+      "last4": "8026",
+      "to4": null,
+      "merchant": null,
+      "party": "APAYEE",
+      "date": "2025-06-12",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "axis-card-payment",
+    "sender": "AXISBK",
+    "text": "Payment of INR 4587.61 has been received towards your Axis Bank Credit Card XX7861 on 28-05-25",
+    "expect": {
+      "kind": "card_payment",
+      "currency": "INR",
+      "amount": 458761,
+      "last4": "7861",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-28",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "axis-card-cashback",
+    "sender": "AXISBK",
+    "text": "Congratulations! Cashback of INR 38 has been credited to your Axis Bank Flipkart Visa Credit Card XX0291",
+    "expect": {
+      "kind": "card_credit",
+      "currency": "INR",
+      "amount": 3800,
+      "last4": "0291",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "axis-card-spent",
+    "sender": "AXISBK",
+    "text": "Spent Card no. XX6628 USD 49.7 13-06-25 14:11:41 SAMPLE SHOP Avl Lmt",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "USD",
+      "amount": 4970,
+      "last4": "6628",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-06-13",
+      "time": "14:11:41",
+      "instant": "2025-06-13T08:41:41.000Z"
+    }
+  },
+  {
+    "template": "axis-card-spent-2",
+    "sender": "AXISBK",
+    "text": "Spent INR 586 Axis Bank Card no. XX9032 28-09-25 15:20:59 IST SAMPLE SHOP Avl Limit",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "INR",
+      "amount": 58600,
+      "last4": "9032",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-09-28",
+      "time": "15:20:59",
+      "instant": "2025-09-28T09:50:59.000Z"
+    }
+  },
+  {
+    "template": "axis-card-excess",
+    "sender": "AXISBK",
+    "text": "Excess amount of INR 1/- on your Axis Bank Credit Card no. XX0929 has been credited to A/c no. XX0412",
+    "expect": {
+      "kind": "card_to_bank",
+      "currency": "INR",
+      "amount": 100,
+      "last4": "0929",
+      "to4": "0412",
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "axis-ac-debit",
+    "sender": "AXISBK",
+    "text": "Debit INR 3029.21 Axis Bank A/c XX7934 28-05-25 22:01:53 SAMPLE NOTE WhatsApp",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "INR",
+      "amount": 302921,
+      "last4": "7934",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-28",
+      "time": "22:01:53",
+      "instant": "2025-05-28T16:31:53.000Z"
+    }
+  },
+  {
+    "template": "axis-ac-credit",
+    "sender": "AXISBK",
+    "text": "INR 86454.85 credited to A/c no. XX6845 on 03-06-26 at 23:58:17 IST. Info - SAMPLE NOTE. Chk Bal",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 8645485,
+      "last4": "6845",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-06-03",
+      "time": "23:58:17",
+      "instant": "2026-06-03T18:28:17.000Z"
+    }
+  },
+  {
+    "template": "dcb-credit",
+    "sender": "DCBANK",
+    "text": "DCB Bank Alert - A/c no. *2045 is credited by INR 40. Avail Bal is INR 1105.90 on 30-09-2026 04:49 PM",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 4000,
+      "last4": "2045",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2026-09-30",
+      "time": "16:49:00",
+      "instant": "2026-09-30T11:19:00.000Z"
+    }
+  },
+  {
+    "template": "indiapost",
+    "sender": "DOPBNK",
+    "text": "Account No. XXXXXX5093 CREDIT with amount Rs. 9377.35 on 27-05-2025. Balance: Rs.96327.73. [S33702731]",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "INR",
+      "amount": 937735,
+      "last4": "5093",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-27",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "fastag-toll",
+    "sender": "KOTAKB",
+    "text": "Kotak FASTag:Rs.743.36 paid for Toll at SAMPLE SHOP for ZZ99ZZ9999 on 26-07-2025@17:35 .Bal.4155.79",
+    "expect": {
+      "kind": "wallet_spend",
+      "currency": "INR",
+      "amount": 74336,
+      "last4": null,
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2025-07-26",
+      "time": "17:35:00",
+      "instant": "2025-07-26T12:05:00.000Z"
+    }
+  },
+  {
+    "template": "fastag-toll-2",
+    "sender": "KOTAKT",
+    "text": "Kotak FASTag: Rs.757.56 toll paid at SAMPLE SHOP on 11-11-2026 at 11:11 for VRN ZZ99ZZ9999. Bal. Rs.408.84",
+    "expect": {
+      "kind": "wallet_spend",
+      "currency": "INR",
+      "amount": 75756,
+      "last4": null,
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-11-11",
+      "time": "11:11:00",
+      "instant": "2026-11-11T05:41:00.000Z"
+    }
+  },
+  {
+    "template": "fastag-parking",
+    "sender": "KOTAKB",
+    "text": "Kotak FASTag:Rs.92.62 paid for parking at SAMPLE SHOP by 07-02-2026@21:28 for ZZ99ZZ9999.Bal.168.73",
+    "expect": {
+      "kind": "wallet_spend",
+      "currency": "INR",
+      "amount": 9262,
+      "last4": null,
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-02-07",
+      "time": "21:28:00",
+      "instant": "2026-02-07T15:58:00.000Z"
+    }
+  },
+  {
+    "template": "fastag-topup",
+    "sender": "KOTAKB",
+    "text": "Rs.0995.23 added to your Kotak FASTag on 28-07-2025@23:00 via Txn ID PP353233BB8DS0RX2300.Bal.6961.18",
+    "expect": {
+      "kind": "wallet_topup",
+      "currency": "INR",
+      "amount": 99523,
+      "last4": null,
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-07-28",
+      "time": "23:00:00",
+      "instant": "2025-07-28T17:30:00.000Z"
+    }
+  },
+  {
+    "template": "fastag-annual-pass",
+    "sender": "KOTAKD",
+    "text": "Kotak FASTag:Annual Pass successfully issued on ZZ99ZZ9999.Validity:19-53-47 to 55-88-36 or 198 National tolls in a year, whichever is earlier. Amt. paid:Rs.9236",
+    "expect": {
+      "kind": "wallet_topup",
+      "currency": "INR",
+      "amount": 923600,
+      "last4": null,
+      "to4": null,
+      "merchant": "Annual Pass",
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "mashreq-ac-credited",
+    "sender": "Mashreq",
+    "text": "An amount of AED 78270.57 has been credited to your Mashreq a/c no. XXXXXXXX6030 for SAMPLE NOTE. Login",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "AED",
+      "amount": 7827057,
+      "last4": "6030",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "mashreq-ac-credited-2",
+    "sender": "Mashreq",
+    "text": "Account number XXXXXXXX0582 is credited with AED 8104.15 for SAMPLE NOTE. View details",
+    "expect": {
+      "kind": "bank_credit",
+      "currency": "AED",
+      "amount": 810415,
+      "last4": "0582",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "mashreq-ac-debited",
+    "sender": "Mashreq",
+    "text": "Your AC No: XXXXXXXX2633 is debited with AED 81.63 for SAMPLE NOTE. Login",
+    "expect": {
+      "kind": "bank_debit",
+      "currency": "AED",
+      "amount": 8163,
+      "last4": "2633",
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "mashreq-card-used",
+    "sender": "Mashreq",
+    "text": "Mashreq Debit Card ending 8242 was used for a transaction of AED 29.14 at SAMPLE SHOP on Saturday, 19 December 2026, 10:12 pm. Available balance: AED 344.61",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "AED",
+      "amount": 2914,
+      "last4": "8242",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-12-19",
+      "time": "22:12:00",
+      "instant": "2026-12-19T18:12:00.000Z"
+    }
+  },
+  {
+    "template": "mashreq-card-thanks",
+    "sender": "Mashreq",
+    "text": "Thank you for using NEO BIZ Debit Card Card ending 3831 for AED 7.27 at SAMPLE SHOP on 26-JUN-2026 01:45 PM. Available Balance is AED 25,484.93",
+    "expect": {
+      "kind": "card_spend",
+      "currency": "AED",
+      "amount": 727,
+      "last4": "3831",
+      "to4": null,
+      "merchant": "SAMPLE SHOP",
+      "party": null,
+      "date": "2026-06-26",
+      "time": "13:45:00",
+      "instant": "2026-06-26T09:45:00.000Z"
+    }
+  },
+  {
+    "template": "hdfcmf-sip",
+    "sender": "HDFCMF",
+    "text": "Your SIP Purchase in Folio 88351003/24 under Sample Index Fund Direct Growth for Rs. 73,977.56 has been processed at the NAV of 874.1408 for 39.516 units and 26-May-2025",
+    "expect": {
+      "kind": "mf_buy",
+      "currency": "INR",
+      "amount": 7397756,
+      "last4": null,
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-05-26",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "hdfcmf-redemption",
+    "sender": "HDFCMF",
+    "text": "Dear Investor, Your redemption transaction amounting to Rs.73,759.67 in folio no 94218204/90 in Sample Index Fund Direct Growth for 42.091 units has been processed at Net Asset Value of 034.16 for Trade Date 01-Oct-2025",
+    "expect": {
+      "kind": "mf_sell",
+      "currency": "INR",
+      "amount": 7375967,
+      "last4": null,
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": "2025-10-01",
+      "time": null,
+      "instant": null
+    }
+  },
+  {
+    "template": "axismf-sip",
+    "sender": "AXISMF",
+    "text": "Dear Investor, Payment of Rs. 2105.49 towards your SIP in Sample Index Fund Direct Growth has been received and 73.267 units at NAV 495.18 are allotted in Folio XXXXXXXXX9771",
+    "expect": {
+      "kind": "mf_buy",
+      "currency": "INR",
+      "amount": 210549,
+      "last4": null,
+      "to4": null,
+      "merchant": null,
+      "party": null,
+      "date": null,
+      "time": null,
+      "instant": null
+    }
+  }
+]

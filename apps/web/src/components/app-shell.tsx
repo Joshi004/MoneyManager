@@ -1,6 +1,7 @@
 import {
   BriefcaseIcon,
   HomeIcon,
+  InboxIcon,
   LineChartIcon,
   ListIcon,
   MoreHorizontalIcon,
@@ -10,18 +11,20 @@ import {
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { SessionExpiredBanner, UpdateAvailableBanner } from '@/components/app-status';
 import { Toaster } from '@/components/ui/sonner';
+import { useInboxCount } from '@/data';
 import { cn } from '@/lib/utils';
 
 const NAV = [
   { to: '/', label: 'Home', icon: HomeIcon, end: true },
   { to: '/transactions', label: 'Transactions', icon: ListIcon, end: false },
   { to: '/add', label: 'Add', icon: PlusIcon, end: false, primary: true },
-  { to: '/accounts', label: 'Accounts', icon: WalletIcon, end: false },
+  { to: '/inbox', label: 'Inbox', icon: InboxIcon, end: false },
   { to: '/more', label: 'More', icon: MoreHorizontalIcon, end: false },
 ] as const;
 
 /** Sidebar-only items (wide screens); on phones they're under More. */
 const SIDEBAR_EXTRA = [
+  { to: '/accounts', label: 'Accounts', icon: WalletIcon },
   { to: '/portfolio', label: 'Portfolio', icon: BriefcaseIcon },
   { to: '/reports', label: 'Reports', icon: LineChartIcon },
 ] as const;
@@ -29,6 +32,17 @@ const SIDEBAR_EXTRA = [
 /** Mobile-first layout: bottom tab bar on phones, sidebar on wide screens (PLAN 1.18). */
 export function AppShell() {
   const { pathname } = useLocation();
+  const inboxCount = useInboxCount();
+  const badge = (to: string) =>
+    to === '/inbox' && inboxCount > 0 ? (
+      <span
+        aria-label={`${inboxCount} waiting`}
+        data-testid="inbox-badge"
+        className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 font-semibold text-primary-foreground"
+      >
+        {inboxCount > 99 ? '99+' : inboxCount}
+      </span>
+    ) : null;
   // "Transactions" stays highlighted while editing one (/transactions/:id).
   const isActive = (to: string, end: boolean, active: boolean) =>
     active || (!end && to !== '/' && pathname.startsWith(`${to}/`));
@@ -60,7 +74,8 @@ export function AppShell() {
                 )
               }
             >
-              <Icon className="size-5" /> {label}
+              <Icon className="size-5" /> <span className="flex-1">{label}</span>
+              {badge(to)}
             </NavLink>
           ),
         )}
@@ -114,7 +129,10 @@ export function AppShell() {
                   </span>
                 ) : (
                   <>
-                    <Icon className="size-6" />
+                    <span className="relative">
+                      <Icon className="size-6" />
+                      <span className="absolute -top-1.5 left-3.5">{badge(to)}</span>
+                    </span>
                     {label}
                   </>
                 )}
