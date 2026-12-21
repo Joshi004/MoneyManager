@@ -1,7 +1,6 @@
 import {
   addMonths,
   currentMonth,
-  decimalToScaled,
   formatPrice,
   lastDayOfMonth,
   monthHoldingValue,
@@ -40,6 +39,7 @@ import { useGapLabel } from '@/lib/gap-label';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
+import { parseRate } from '@/lib/rate-input';
 
 const STEPS = [
   { key: 'balances', label: 'Balances' },
@@ -140,15 +140,6 @@ const balanceRows = (detail: LiveMonthDetail) =>
 
 function rateText(rate: number | null) {
   return rate === null ? '' : scaledToDecimal(rate, 4);
-}
-
-function parseRate(text: string): { ok: true; scaled: number } | { ok: false; error: string } {
-  try {
-    const scaled = decimalToScaled(text.replace(/,/g, '').trim());
-    return scaled > 0 ? { ok: true, scaled } : { ok: false, error: 'Enter a rate above 0' };
-  } catch {
-    return { ok: false, error: 'Enter a number, e.g. 23.25' };
-  }
 }
 
 function BalancesStep({ detail, onDone }: { detail: LiveMonthDetail; onDone: () => void }) {

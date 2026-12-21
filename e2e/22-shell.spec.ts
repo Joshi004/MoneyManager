@@ -31,6 +31,16 @@ test('the desktop sidebar groups the pages; Wealth has no segments there', async
   for (const group of ['Wealth', 'Planning', 'Setup']) {
     await expect(sidebar.getByRole('heading', { name: group })).toBeVisible();
   }
+  // Budgets leads Planning: right after Investments, before Stats and Month close.
+  const links = (await sidebar.getByRole('link').allTextContents()).map((t) => t.trim());
+  const at = (name: string) => links.findIndex((t) => t.startsWith(name));
+  expect([at('Investments') + 1, at('Budgets') + 1, at('Stats')]).toEqual([
+    at('Budgets'),
+    at('Stats'),
+    at('Month close') - 1,
+  ]);
+  await sidebar.getByRole('link', { name: 'Budgets' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Budgets' })).toBeVisible();
   await sidebar.getByRole('link', { name: 'Net worth' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Net worth' })).toBeVisible();
   await expect(sidebar.getByRole('link', { name: 'Net worth' })).toHaveAttribute(
@@ -74,6 +84,13 @@ test.describe('desktop keys', () => {
     await expect(palette).toBeHidden();
     await expect(page).toHaveURL(/\/stats$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+
+    // A page by a keyword: "limits" → Budgets.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('limits');
+    await expect(palette.getByRole('option').first()).toHaveText(/Budgets/);
+    await page.keyboard.press('Escape');
+    await expect(palette).toBeHidden();
 
     // An action by its words: "add inc" → Add income.
     await page.keyboard.press('ControlOrMeta+k');

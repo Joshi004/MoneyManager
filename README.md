@@ -73,6 +73,18 @@ Each card is one money movement: a bank's two messages for one NEFT, or a debit 
 
 Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
 
+### Budgets (Phase U5)
+
+**More → Budgets** (the sidebar on the Mac) gives each top-level expense category a monthly limit.
+- **Setting a limit:** tap a category, enter the limit and **Save**. **From this month** carries it to every later month until you change it; **Only this month** leaves the next month on its previous limit. Past months keep the limit they had and can't change.
+- **Another currency:** tap the currency (e.g. **INR → AED**). The limit is converted to INR once, when saved, and both amounts show. **Re-convert at today's rate** converts it again.
+- **Due at once:** for rent and fixed bills, the whole limit is expected from the 1st instead of evenly through the month.
+- **What the page shows:** each category's spent / limit with a bar, where the tick is what an even pace would have spent by today. Statuses: On track, Over pace (from day 5), Over budget, or Spent (exactly the limit). At the top are the month's totals, what's left per day, and spending in categories without a limit (**unbudgeted**).
+- **Removing a limit:** **Remove limit**, from the month shown.
+- **On the Mac:** type a limit straight into the table and press Enter.
+
+After pulling this phase, run `pnpm db:migrate:local` (migration `0012`).
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.

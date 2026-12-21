@@ -100,4 +100,23 @@ test('seed made-up data', async ({ request }) => {
     const res = await request.post('/api/transactions', { data });
     expect(res.status(), JSON.stringify(data)).toBe(201);
   }
+
+  // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
+  const limits: Array<Record<string, unknown>> = [
+    { category: 'Food', amount: 10_000_00 },
+    { category: 'Groceries', amount: 6_000_00 },
+    { category: 'Rent', amount: 45_000_00, pacing: 'upfront' },
+    // 1 AED = ₹23.28 (scaled by 10¹⁰).
+    { category: 'Travel', amount: 1_500_00, currency: 'AED', baseRate: 232_800_000_000 },
+  ];
+  for (const { category, ...limit } of limits) {
+    const data = {
+      categoryId: await categoryId(request, category as string),
+      month,
+      currency: 'INR',
+      ...limit,
+    };
+    const res = await request.put('/api/category-limits', { data });
+    expect(res.status(), JSON.stringify(data)).toBe(200);
+  }
 });

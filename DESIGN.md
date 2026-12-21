@@ -146,6 +146,24 @@ Conventions (R13–R15): money is `INTEGER` minor units with a currency code; `d
 
 Index: `categories_parent_idx (parent_id)`.
 
+### category_limits
+
+A category's monthly limit from a month on (U5, SPEC §6.11; migration `0012_ux_category_limits.sql`). Dated rows carried forward: the limit for month M is the live row with the largest `start_month` ≤ M.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | text PK | UUIDv7 |
+| category_id | text FK → categories | A top-level category of kind expense or both, not system, not archived (checked by the API) |
+| start_month | text | `YYYY-MM` |
+| amount | integer? | Minor units in `currency`; NULL = no limit from this month. CHECK `amount IS NULL OR amount > 0` |
+| currency | text | As entered |
+| base_amount | integer? | In the base currency, converted once when saved |
+| base_rate | integer? | "1 `currency` = x base" × 10¹⁰, as `transactions.base_rate`; NULL in the base currency or without a limit |
+| pacing | text | `linear` · `upfront` (Due at once); CHECK |
+| created_at, updated_at, deleted_at | text | |
+
+Index: unique `category_limits_category_month_idx (category_id, start_month) WHERE deleted_at IS NULL`. In `EXPORT_TABLES` after `categories`.
+
 ### transactions
 
 | Column | Type | Notes |
@@ -420,6 +438,18 @@ Credit cards are liabilities: their balance is negative when money is owed. A ca
   - `byType` and `bySector` (equity sector or MF category; `Unclassified` when none), largest first, dropping empty slices.
   - A holding sold to zero stays listed with a zero share. Instruments in another currency are left out (`otherCurrency`); Phase 7 holds INR only.
 
+**Budgets** (`budgets.ts`, U5, SPEC §6.11), integer arithmetic only:
+- `limitForMonth(rows, categoryId, month)`: the live row with the largest `startMonth` ≤ month, or null.
+- `limitWrites(rows, categoryId, month, next, scope)`: the rows a change writes. The row for M is updated if one starts in M, else inserted. `only_month` also inserts M+1 with the values in effect before the change (a NULL-amount row if there was no limit), unless M+1 has its own row or nothing differs. Earlier months are never touched.
+- `monthPace(month, today)`: `timing` (`past` · `current` · `future`), `days` D, `day` d (D for a past month, 0 for a future one), `daysLeft` (today included).
+- `budgetLine({ limit, pacing, spent, month, today, currency })`:
+  - `expected`: linear `round(L·d/D)` (half away from zero, `divRound`); upfront `L`; 0 in a future month.
+  - `left = L − S`.
+  - `perDay = floor(left / daysLeft)`, in whole units; null for a past month.
+  - `status`: `over` (S > L) · `spent` (S = L) · `pace` (linear, from day `PACE_FROM_DAY` = 5, S > E) · `ok` · `none` (no limit).
+- `budgetTotals`: the same figures for the sum of the limits, plus `unbudgeted` (the month's spending − the spending of categories with a limit).
+- `budgetMonth`: joins categories, the limits in effect and spending by top-level category. It lists the top-level expense categories that aren't system ones, and an archived one only with a limit or spending. Categories with a limit come first, then by spending, `sortOrder` and name.
+
 **Money** (`money.ts`): `minorUnits()` reads the currency's decimals from `Intl` (INR/AED/USD 2, JPY 0, KWD 3). `parseAmount()` turns typed text into minor units with string and integer arithmetic only (no floats). `formatMoney()` formats with Indian (`1,23,456`, the default, D2) or international (`123,456`) grouping, showing decimals only when needed; `whole` rounds to whole units (totals, net worth, P&L, summary tiles); `signDisplay` is `negative` (or `exceptZero` with `signed`), so zero never reads "-₹0". `formatCompact()` gives chart-axis and small-tile figures: K, L and Cr with one decimal (₹50K, ₹1.2L, ₹3.4Cr; 99,950 carries to ₹1L), or `en-US` compact (₹1.2M) with international grouping. `formatAxisMoney()` uses it when one decimal is exact and the whole amount otherwise; `niceAxisDomain()` gives a money axis 4 steps of 1, 2 or 5 × 10ⁿ from zero, so ticks land on round amounts. All are display only (R13).
 
 **Performance note:** balances load the minimal columns of every confirmed transaction and sum in the Worker. That's fine at a single user's volume; if imported history (Phase 5) makes it slow, move the sums into SQL aggregates while keeping `transactionEffect` as the definition. Measured in production on 2026-12-19 (1,564 transactions): `GET /accounts` 5–27 ms of CPU, over the free plan's 10 ms on half its calls; planned as the Phase 14 item "Worker CPU".
@@ -477,6 +507,9 @@ Every `/api` request first passes the login check (§11): `UNAUTHORIZED` (401) w
 | `GET /api/categories` | | All categories, archived included |
 | `POST /api/categories` | `{ name, kind }` or `{ name, parentId }` | 201, category |
 | `PATCH /api/categories/:id` | `{ name?, archived?, sortOrder? }` | Category |
+| `GET /api/category-limits?month=YYYY-MM` | | `{ month, baseCurrency, limits: CategoryLimit[] }`: the rows in effect in the month (`limitForMonth`), NULL-amount rows left out (U5) |
+| `GET /api/category-limits/history?categoryId=` | | `{ categoryId, limits }`: the category's live rows, newest `startMonth` first |
+| `PUT /api/category-limits` | `CategoryLimitPutSchema`: `{ categoryId, month, amount \| null, currency, baseRate?, pacing = 'linear', scope = 'from_month' \| 'only_month' }` | The category's history after `limitWrites` in one batch. 400 (`categoryId`) for a sub-category, an income, system or archived category; 404 for none; 400 (`month`) before the current month (the UTC month of yesterday, so a device ahead of UTC can change its own month on the 1st). Conversion by `resolveBase` (the transactions' rule): the given `baseRate`, else the current rate if at most 7 days old, else 400 on `baseRate` |
 | `GET /api/transactions` | `month`, `accountId` (either side), `categoryId` (includes sub-categories), `type`, `label`, `q` (merchant/note), `limit`; Phase 6 drill-down: `from`/`to` (dates, inclusive), `kind` (`spending` = expenses and refunds, `income`; both leave out Value change, SPEC v0.21), `merchant` (exact, trimmed, case-insensitive) | Transactions, newest first, each with `labels: [{ id, name }]` (sorted by name) |
 | `GET /api/transactions/:id` | | `TransactionDetail`: the transaction plus `sourceMessages: [{ id, body, sender, channel, receivedAt }]`, the live raw messages confirmed into or merged with it, oldest first (U2). Every transaction carries `instrumentId`, and `folioId`, `quantity`, `charges` from its live trade (null without one) |
 | `POST /api/transactions` | `TransactionCreate` (optional `labelIds`; `folioId`, `quantity`, `charges` for an investment or redemption, `instrumentId` for a dividend) | 201, transaction. An investment or redemption writes its trade in the same D1 batch; PATCH and DELETE update or soft-delete it the same way |
@@ -563,7 +596,8 @@ Schemas live in `packages/core/src/schemas.ts` and are shared with the web app.
 | `/investments` | Investments, was Portfolio (Phase 7.7; renamed in U4), lazy-loaded; Wealth › Investments. Totals (current value, invested, P&L and growth, realized, charges) for everything, then stocks and funds; **Check with Kite** (Phase 8.8, §20) and **Update prices** (Phase 8, §19) with "Prices as of <date>" (Phase 8.5); a warning listing held instruments whose price is more than 3 working days old or missing, each linking to its page (`priceFreshness`, computed in the browser); notes for missing prices, trades that don't add up and pending units; **Holdings** (equity, then funds, largest first; sold-out ones in a collapsed **Sold** group; **Show archived**): rows on phones and narrow windows, the sheet's eleven columns from `lg` (the main column widens to `max-w-6xl` on this page); **Allocation**: by asset type and by sector or fund category, as sorted bars in one hue with the share beside each and a Table view. **Add** opens the instrument dialog and then the new instrument's page |
 | `/investments/kite` | The Kite check (Phase 8.8, §20), lazy-loaded: reads the URL fragment; a summary (stocks, matches, prices updated); **Differences** with **Match Kite** each and **Match all** (confirmed); **Needs an agent session** (each row's condition in words) with **Copy for the agent** (Phase 8.8.1); **Explained** (demerged costs); a collapsed **Matching Kite** list; **Check again**. `routes/kite-check.tsx`, `data/kite.ts` |
 | `/investments/:id` | An instrument: identifier, sector, badges; current value, price (date, source) with **Edit price**; shares or units (+ pending), average price, invested, unrealized and realized P&L, dividends, charges; **Invest**, **Redeem**, **Dividend** (to `/add` with `type`, `folioId` or `categoryId` + `instrumentId`, and `returnTo` this page) and **Add trade** (opening, split or bonus, correction, optionally marked as part of a demerger, and **Set to**: a new quantity and average price, Phase 8.6); folios with **Add folio** and edit (platform, folio number, active); trades with their source (a transaction trade opens it; a manual one can be edited or deleted with confirmation; uncounted ones dimmed), and **Enter units** on a pending fund buy; dividends; **Archive** once nothing is held. Dialogs in `components/portfolio-dialogs.tsx` |
-| `/more` | A grouped list (U4): **Planning** Stats, Month close ("‹Month› is ready to close" while last month is open); **Setup** Categories, Settings; **Data** Backup & export, System status (the worst job state, `jobsSummary` in `lib/more.ts`), **Refresh** ("Updated …") |
+| `/budgets` | Budgets (U5, lazy; More › Planning and the sidebar). `useBudget(month)` (`data/budgets.ts`: categories + `useCategoryLimits` + `useSummary`, joined by `budgetMonth`; U6 switches the spending to `/api/spending`); `?month=`. A summary card: spent of the total limit with a `BudgetBar` (the tick = expected by today), what's left and per day for the days left (this month), **+ ₹… unbudgeted**, and a note for unconverted transactions. Phone and tablet: grouped lists **Limits** and **No limit**, each row with its icon, Due at once tag, spent / limit, "Limit AED 1,500 · ₹34,920" for a foreign limit and its bar; the meter's value text names the expected amount. Desktop (wider page, `max-w-5xl`): a table (Category, Spent, Limit, Left, Status) whose Limit cell is edited in place (Enter saves from this month with the row's currency and pacing; Esc or leaving puts it back; removing is only in the editor). Rows open **`BudgetLimitSheet`** (`components/budget-limit-sheet.tsx`, side panel on the desktop; reused by Home in U6): the amount with the currency chip (`CurrencySheet`), the base amount and rate (a typed rate when the current one is over 7 days old; the same amount and currency keep the saved rate), **Due at once**, **From this month / Only this month**, **Re-convert at today's rate**, **Remove limit** (confirmed) and the history. Past months are read-only. Typed rates are parsed by `parseRate` (`lib/rate-input.ts`), shared with Add/Edit and the close |
+| `/more` | A grouped list (U4): **Planning** Budgets, Stats, Month close ("‹Month› is ready to close" while last month is open); **Setup** Categories, Settings; **Data** Backup & export, System status (the worst job state, `jobsSummary` in `lib/more.ts`), **Refresh** ("Updated …") |
 | `/stats` | Stats, was Reports (§17; renamed in U4), lazy-loaded. The month-end chart is "Total Cash and net worth" (Phase 8.7d: CashAsset Eq is Total Cash + Asset Value); the CSV and the Sheet figures card keep the sheet's names. A "Trends" link on Home's Spending by category |
 | `/reports…`, `/portfolio…` | Redirect for good to `/stats…` and `/investments…`, keeping the rest of the path, the query and the hash (`RedirectPrefix`, `redirectTarget`) |
 | `/more/backup` | Backup & export (§17), lazy-loaded: **Download backup**, **Export all transactions** (CSV), **Monthly summaries** (CSV), **Message dataset** (JSON Lines, U2) |

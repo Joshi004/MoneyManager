@@ -1,7 +1,6 @@
 import {
   applyRate,
   categoryKindsFor,
-  decimalToScaled,
   DIVIDEND_ID,
   formatQuantity,
   isTradeType,
@@ -61,6 +60,7 @@ import { ACCOUNT_TYPE_LABEL, COMMON_CURRENCIES, TXN_TYPE_LABEL } from '@/lib/lab
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
 import { eventTime, formatDateTime, monthLabel } from '@/lib/dates';
 import { cn } from '@/lib/utils';
+import { parseRate } from '@/lib/rate-input';
 
 /**
  * Opened from the Inbox (Phase 9b) with router state: the item's messages, its draft and the SMS
@@ -1251,16 +1251,6 @@ function TradeFields({
       </p>
     </div>
   );
-}
-
-/** A rate typed by the owner, "1 foreign = x base", as a scaled integer. */
-function parseRate(text: string): { ok: true; scaled: number } | { ok: false; error: string } {
-  try {
-    const scaled = decimalToScaled(text.replace(/,/g, ''));
-    return scaled > 0 ? { ok: true, scaled } : { ok: false, error: 'Enter a rate above 0' };
-  } catch {
-    return { ok: false, error: 'Enter a number, e.g. 23.28' };
-  }
 }
 
 function accountOptionLabel(a: AccountWithBalance): string {

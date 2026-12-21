@@ -50,8 +50,12 @@ export function AppShell() {
         className={cn(
           'mx-auto w-full min-w-0 px-4 pt-safe',
           layout === 'phone' ? 'pb-[calc(env(safe-area-inset-bottom)+6rem)]' : 'px-8 pb-10',
-          // The holdings table has the sheet's eleven columns.
-          pathname === '/investments' ? 'max-w-6xl' : 'max-w-3xl',
+          // The holdings table has the sheet's eleven columns; Budgets' table edits limits in place.
+          pathname === '/investments'
+            ? 'max-w-6xl'
+            : pathname === '/budgets'
+              ? 'max-w-5xl'
+              : 'max-w-3xl',
         )}
       >
         <Outlet />

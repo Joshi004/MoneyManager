@@ -38,11 +38,13 @@ describe('filterCommands', () => {
   });
   it('puts a label that starts with the text first', () => {
     expect(labels('stats')[0]).toBe('Stats');
+    expect(labels('budget')[0]).toBe('Budgets');
     expect(labels('add')[0]).toBe('Add expense');
   });
   it('finds by keyword ("reports" finds Stats, "portfolio" Investments)', () => {
     expect(labels('reports')[0]).toBe('Stats');
     expect(labels('portfolio')[0]).toBe('Investments');
+    expect(labels('limits')[0]).toBe('Budgets');
   });
   it('ranks a word of the label above a keyword', () => {
     const l = labels('month');

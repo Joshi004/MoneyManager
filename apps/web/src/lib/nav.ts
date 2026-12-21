@@ -15,6 +15,7 @@ import {
   LineChartIcon,
   ListIcon,
   MoreHorizontalIcon,
+  PiggyBankIcon,
   SettingsIcon,
   TagsIcon,
   WalletIcon,
@@ -103,10 +104,7 @@ export interface NavGroup {
   pages: readonly NavPage[];
 }
 
-/**
- * The desktop sidebar (UX_PLAN §5.3). Budgets joins Planning with its page (U5), so nothing
- * links to a page that doesn't exist yet.
- */
+/** The desktop sidebar (UX_PLAN §5.3); Budgets leads Planning (U5). */
 export const SIDEBAR_GROUPS: readonly NavGroup[] = [
   {
     label: null,
@@ -132,6 +130,12 @@ export const SIDEBAR_GROUPS: readonly NavGroup[] = [
   {
     label: 'Planning',
     pages: [
+      {
+        to: '/budgets',
+        label: 'Budgets',
+        icon: PiggyBankIcon,
+        keywords: 'limits budget spending plan',
+      },
       { to: '/stats', label: 'Stats', icon: LineChartIcon, keywords: 'reports trends charts' },
       { to: '/months', label: 'Month close', icon: CalendarCheckIcon, keywords: 'tally lock' },
     ],

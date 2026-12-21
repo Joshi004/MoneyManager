@@ -51,7 +51,7 @@ test('More lists Planning, Setup and Data', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' }).click();
   await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
   for (const [group, items] of [
-    ['Planning', ['Stats', 'Month close']],
+    ['Planning', ['Budgets', 'Stats', 'Month close']],
     ['Setup', ['Categories', 'Settings']],
     ['Data', ['Backup & export', 'System status', 'Refresh']],
   ] as const) {

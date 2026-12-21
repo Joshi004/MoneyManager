@@ -33,7 +33,7 @@
 | U2 | Message decision log (data for a future model) | M | U0 | 🔍 | |
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | 🟨 | |
 | U4 | App shell and navigation | M | U3 | 🔍 | |
-| U5 | Budgets: monthly limits per category | M | U4 | 🟨 | |
+| U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
 | U6 | Home: this month's spending | M | U5 | ⬜ | |
 | U7 | Add and edit a transaction | L | U4 | ⬜ | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
@@ -881,7 +881,7 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
 
 ## Phase U5: Budgets: monthly limits per category
 
-**Status:** 🟨 · **Size:** M · **Depends on:** U4 · **Feedback:** FB3 · **Research:** [03 §1–3](docs/ux/research/03-budgets-home-numbers.md) · **Decisions:** D6, D14
+**Status:** 🔍 · **Size:** M · **Depends on:** U4 · **Feedback:** FB3 · **Research:** [03 §1–3](docs/ux/research/03-budgets-home-numbers.md) · **Decisions:** D6, D14
 
 ### In plain words
 Give any category a monthly limit once, in any currency: it applies to every following month until you change it ("from this month" or "only this month"), and past months keep the limit they had. A limit in AED is converted to rupees when you save it, as a transaction is. For each category the app then knows what you've spent, the limit, and what you'd have spent by today at an even pace; a category such as rent can be marked **Due at once**. A Budgets page lists every limit with the month's totals; Home shows them in U6.
@@ -959,9 +959,9 @@ Budgets                                ‹ Dec 2026 ›
 - [x] U5.2 Core: schemas and the functions above; tests (carry forward, only this month, removal, a later row unaffected by an earlier change, past, current and future months, upfront, the day-5 rule, refunds above expenses, February, a foreign limit).
 - [x] U5.3 API with validation (top-level, kind, not archived, a rate for a foreign currency) and tests.
 - [x] U5.4 Hooks in `data/budgets.ts` (R18).
-- [ ] U5.5 The Budgets page and edit sheet on the U3 components; More and the sidebar link to it.
-- [ ] U5.6 E2E: a limit from this month reaches next month; only this month leaves next month's alone; a USD limit shows both amounts; Due at once; removing a limit.
-- [ ] U5.7 DESIGN.md (§3, §4, §6, §7), README, Phase 14's Budgets row in IMPLEMENTATION_PLAN.md; completion record; 🙋 backup, production migration and deploy with approval.
+- [x] U5.5 The Budgets page and edit sheet on the U3 components; More and the sidebar link to it.
+- [x] U5.6 E2E: a limit from this month reaches next month; only this month leaves next month's alone; a USD limit shows both amounts; Due at once; removing a limit.
+- [x] U5.7 DESIGN.md (§3, §4, §6, §7), README, Phase 14's Budgets row in IMPLEMENTATION_PLAN.md; completion record; 🙋 backup, production migration and deploy with approval.
 
 ### 🧪 How you verify
 1. Budgets → Food → 10,000 → **From this month** → December shows it; › to January → still 10,000.
@@ -972,21 +972,42 @@ Budgets                                ‹ Dec 2026 ›
 
 ### Completion record
 - Built in two sessions as the owner chose (2026-12-22): **Session A** U5.1–U5.4 (data, rules, API, hooks); **Session B** U5.5–U5.7 (page, edit sheet, navigation, E2E, screens, docs).
-- Completed on:
+- Completed on: 2026-12-22 (built; waiting for the owner's verification and the 🙋 production steps).
 - What was built (key files):
   - Session A:
     - `apps/api/migrations/0012_ux_category_limits.sql` (additive): `category_limits` with CHECKs on `amount` (NULL or > 0) and `pacing`, and a unique (`category_id`, `start_month`) index among live rows. `categoryLimits` in `db/schema.ts`; `category_limits` in `EXPORT_TABLES` after `categories`.
     - `packages/core/src/budgets.ts` (tested, 30 tests): `limitForMonth`, `limitWrites` (the rows a change writes; `only_month` writes M+1 with the values in effect before, unless M+1 has its own row or nothing differs), `monthPace`, `budgetLine`, `budgetTotals`, and `budgetMonth` (the page's join: eligible categories, limited first, Unbudgeted). Schemas in `schemas.ts`: `CategoryLimitSchema`, `CategoryLimitPutSchema`, the query schemas and response types.
     - `apps/api/src/routes/category-limits.ts` at `/api/category-limits`: `GET ?month=`, `GET /history?categoryId=`, `PUT` (validation: top-level, not income, not system, not archived, month not past; conversion with `resolveBase`, the transactions' rate rule). Answers with the category's history. Tests: `apps/api/test/category-limits.test.ts` (10).
     - `apps/web/src/data/budgets.ts`: `useCategoryLimits`, `useCategoryLimitHistory`, `useSetCategoryLimit`, `useBudget(month)` (categories + limits + `useSummary`, joined by `budgetMonth` with `todayLocal()`); keys `categoryLimitsAll`, `categoryLimits`, `categoryLimitHistory`.
+  - Session B:
+    - `apps/web/src/routes/budgets.tsx` (`/budgets`, lazy):
+      - The month picker and a summary card: spent of the total, a bar with the expected tick, left and per day, unbudgeted, unconverted transactions.
+      - Phone and tablet: grouped lists **Limits** and **No limit**.
+      - Desktop: a table with the limit edited in place, and the page widened to `max-w-5xl` (`app-shell.tsx`).
+    - `apps/web/src/components/budget-limit-sheet.tsx` (`BudgetLimitSheet`, for U6 too): the amount with the currency chip, the base amount and rate (or a typed rate), Due at once, From/Only this month, Re-convert, Remove (confirmed), history; read-only for past months.
+    - `apps/web/src/lib/rate-input.ts` (`parseRate`, tested): replaces the copies in `transaction-form.tsx` and `month-close.tsx`.
+    - Navigation: Budgets first in Planning (`SIDEBAR_GROUPS`, so in ⌘K, keyword "limits") and in More; `nav.test.ts`, `commands.test.ts`.
+    - E2E: `e2e/23-budgets.spec.ts` (8 tests: from this month, only this month, USD, Due at once, removing, in place, past month, phone sheet with Back); `04-phone` and `22-shell` updated. `pnpm screens` gets `budgets` and made-up limits in `seed.setup.ts`.
+    - Docs: SPEC v0.33 (§6.11: the Spent status, a future month expects nothing, the same amount keeps its rate), DESIGN.md §3, §4, §6, §7, README "Budgets", IMPLEMENTATION_PLAN.md Phase 14's Budgets row.
 - New dependencies: none.
 - Deviations from this plan (and SPEC updates):
   - Spending comes from `GET /api/summary` (`base.spendingByCategory`, `base.spending`) until U6 adds `/api/spending` (owner's choice, 2026-12-22).
   - `budgetLine`'s status adds `spent` (spent exactly equals the limit, e.g. rent paid), matching U3's `BudgetBar`. A future month expects 0 for upfront limits too ("not started", SPEC §6.11). The total's pace is judged on the summed expected amount, which counts upfront limits whole.
   - The API accepts the current month from the UTC month of yesterday, so a device ahead of UTC can change its own month on the 1st.
+  - Session B:
+    - Saving a foreign limit's same amount and currency (to change Due at once, say) sends its saved rate, so it isn't re-converted silently (SPEC v0.33).
+    - Each bar's screen-reader value names the expected amount ("₹50,000 expected by today"), which is also what E2E checks for Due at once.
+    - The desktop's in-place cell saves only a new amount; removing a limit, another currency or Only this month go through the editor (›).
+    - Re-convert is hidden while the amount is being changed.
+    - No screenshot of the open sheet in `pnpm screens` (the sheet opens from a row, not a URL); it was checked by hand at 430 px and 1440 px.
 - Checks (Session A): `pnpm typecheck`, `pnpm lint` clean; `pnpm test`: core 424, parsers 81, API 221, web 112, sms-sweep 27, import 24. The local database wasn't reset (it holds the owner's data): run `pnpm db:migrate:local` before using the page.
+- Checks (Session B): `pnpm format:check`, `pnpm typecheck`, `pnpm lint` clean; `pnpm test`: core 424, parsers 81, API 221, web 114, sms-sweep 27, import 24; `pnpm test:e2e` 116 passed; `pnpm screens` with axe clean.
 - Known issues / follow-ups:
+  - `MoneyInput` drops its grouping on focus: Playwright's `fill` on a field that already holds an amount can race that re-render and append digits, so E2E focuses first (`typeAmount` in `23-budgets`). Typing by hand isn't affected.
+  - 🙋 Not done yet, waiting for the owner: `pnpm db:backup`, `pnpm db:migrate:remote` (0012) and the deploy. Locally: `pnpm db:migrate:local`.
 - Notes for the next phase:
+  - U6 reuses `BudgetLimitSheet` (keyed per category; `limit` = the line's row) and `useBudget(month)`, and switches `useBudget`'s spending from `/api/summary` to `/api/spending`.
+  - `budgetMonth` already lists limited categories first.
 - Owner verified on:
 
 ---

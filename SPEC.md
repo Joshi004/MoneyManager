@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.32 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, planned) |
+| **Status** | Draft v0.33 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, planned) |
 | **Last updated** | 2026-12-21 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -548,10 +548,10 @@ Added in v0.30 (D6, D14; UX_PLAN.md U5, U6). Replaces Phase 14's "budgets per ca
 
 - **A monthly limit per top-level category** of kind expense (or both). No limits on sub-categories, no income budgets, no rollover of what's left.
 - **Set once, carried forward:** a limit applies from its month to every later month until it is changed. Changing it offers **From this month** (the new limit carries forward) or **Only this month** (the next month returns to the previous limit). Past months keep the limit they had; only the current and later months can be changed. Removing a limit works the same way.
-- **Any currency:** a limit can be entered in any currency. It is converted to the base currency once, when saved, by the rate rule of §6.3, and both amounts are shown. It is never re-converted silently; **Re-convert at today's rate** saves it again.
+- **Any currency:** a limit can be entered in any currency. It is converted to the base currency once, when saved, by the rate rule of §6.3, and both amounts are shown. It is never re-converted silently: saving the same amount and currency again (to change Due at once, say) keeps the saved rate (v0.33); **Re-convert at today's rate** saves it again at the current rate.
 - **Spent** = the category's expenses − refunds in the month, sub-categories included, in the base currency (the figure Home and Stats use; "Value change" left out).
 - **Pace:** for a linear limit L in a month of D days, on day d, expected by today = L × d ÷ D. A category marked **Due at once** (rent, fixed bills) expects the whole limit from the 1st. Also shown: what's left, and per day for the days left (today included).
-- **Status:** over budget (spent > limit) · over pace (linear, from day 5 of the month, spent > expected) · on track · no limit. A past month counts as complete; a future month as not started.
+- **Status:** over budget (spent > limit) · spent (spent = limit, e.g. rent paid; v0.33) · over pace (linear, from day 5 of the month, spent > expected) · on track · no limit. A past month counts as complete; a future month as not started, so nothing is expected yet, even for Due at once.
 - **Totals:** the total budget is the sum of the limits; spending in categories without a limit (Uncategorized and Unaccounted included) shows as one **Unbudgeted** line.
 - **Where:** a **Budgets** page (More on the phone, the sidebar on the Mac) lists every limit with the month's figures and edits them; **Edit limit** in a category's sheet on Home (D14). Home shows each category's spent, limit and expected-by-today (§6.12).
 
@@ -943,6 +943,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-22 | v0.33 | §6.11 Budgets as built (UX_PLAN U5): a **Spent** status when spending equals the limit; a future month expects nothing yet, Due at once included; saving a limit's same amount and currency keeps its saved rate. |
 | 2026-12-21 | v0.32 | §6.2 a category's colour is set on the top-level category and shared by its sub-categories; every category has its own icon, a sub-category's defaulting to one suggested from its name, else its parent's (owner, U3 Session C planning). |
 | 2026-12-21 | v0.31 | §6.7 the server logs every Inbox decision, also from an older app without the proposal (no proposal, no parser version); §6.10 the Message dataset has one line per message group, with the latest decision and the earlier ones as its history (owner, U2 planning). |
 | 2026-12-21 | v0.30 | Milestone F, the UX overhaul ([UX_PLAN.md](UX_PLAN.md)): the owner accepted D1–D15 as recommended (decision log). §4 one app, two designs; §5 F9 renamed Stats, new F11 Budgets and F12 Message decision log; §6.1 logos (D7), account cards and pages; §6.2 category icons and colours, "Other" (D4), shared sub-category names (D5), the new Add and Edit (D3, D8, D13); §6.3 currency chip; §6.4 the close as a checklist then a review; §6.6 Portfolio renamed Investments, net worth on its own page, YTD and FY (D15); §6.7 items shown as their record, Confirm all ready (D9), message decision log (D10); §6.9 Stats with drill-down and why net worth changed; §6.10 Message dataset, last backup time; new §6.11 Budgets (D6, D14); new §6.12 Layout and navigation (D1, D2, D11, D12); §8 `category_limit`, `message_event`, category icon and colour; §10 Milestone F. |

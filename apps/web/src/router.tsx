@@ -76,6 +76,13 @@ const routes: RouteObject[] = [
         ),
       },
 
+      {
+        path: 'budgets',
+        ...lazyPage(
+          () => import('@/routes/budgets'),
+          (m) => m.BudgetsPage,
+        ),
+      },
       // Recharts loads only when Stats opens (PLAN 6.5.1).
       {
         path: 'stats',

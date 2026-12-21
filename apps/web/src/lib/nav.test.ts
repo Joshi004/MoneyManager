@@ -28,6 +28,7 @@ describe('tabFor', () => {
     expect(tabFor('/more')).toBe('more');
     expect(tabFor('/more/settings')).toBe('more');
     expect(tabFor('/stats')).toBe('more');
+    expect(tabFor('/budgets')).toBe('more');
     expect(tabFor('/months/2026-11/close')).toBe('more');
   });
   it('matches whole path segments only', () => {

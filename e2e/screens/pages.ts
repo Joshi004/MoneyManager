@@ -21,6 +21,7 @@ export function screenPages(ids: {
     { name: 'net-worth', path: '/net-worth' },
     { name: 'accounts', path: '/accounts' },
     { name: 'investments', path: '/investments' },
+    { name: 'budgets', path: '/budgets' },
     { name: 'stats', path: '/stats' },
     { name: 'months', path: '/months' },
     { name: 'month', path: `/months/${thisMonth()}` },

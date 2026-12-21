@@ -1400,7 +1400,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Item | What it does | Notes |
 |---|---|---|
-| Budgets | Moved to [UX_PLAN.md](UX_PLAN.md) U5 (SPEC v0.30 §6.11). An alert near a limit waits for notifications (10c) | Moved |
+| Budgets | Built in [UX_PLAN.md](UX_PLAN.md) U5 (SPEC v0.30 §6.11): the Budgets page, limits carried forward, any currency, Due at once. An alert near a limit waits for notifications (10c) | Moved |
 | Auto-confirm rules | Trusted recurring items (e.g. Netflix on the HDFC card) skip the Inbox | Opt-in per rule |
 | Month-end reminder | A notification on the 1st: "Close last month" | Needs 10c |
 | XIRR | True annual return per holding and overall | |

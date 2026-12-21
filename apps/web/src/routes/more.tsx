@@ -4,6 +4,7 @@ import {
   ArchiveIcon,
   CalendarCheckIcon,
   LineChartIcon,
+  PiggyBankIcon,
   RefreshCwIcon,
   SettingsIcon,
   TagsIcon,
@@ -49,6 +50,12 @@ export function MorePage() {
       <LargeTitleHeader title="More" />
 
       <GroupedList title="Planning">
+        <Row
+          to="/budgets"
+          icon={<Tile icon={PiggyBankIcon} />}
+          title="Budgets"
+          detail="Monthly limits per category"
+        />
         <Row
           to="/stats"
           icon={<Tile icon={LineChartIcon} />}
