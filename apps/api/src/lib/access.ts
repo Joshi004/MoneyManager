@@ -13,7 +13,19 @@ export interface AccessConfig {
   aud: string;
   /** The only email allowed in (compared case-insensitively). */
   ownerEmail: string;
+  /**
+   * Client ID of the Access service token the capture channels use (Phase 10, SPEC v0.28),
+   * e.g. `abc….access`. Unset: no service token is accepted.
+   */
+  inboxClientId?: string;
 }
+
+/**
+ * Who a valid token belongs to. `owner`: the owner's Google login, allowed everywhere.
+ * `inbox`: the capture channels' service token, which the middleware allows only on
+ * `POST /api/inbox`.
+ */
+export type AccessIdentity = { kind: 'owner'; email: string } | { kind: 'inbox' };
 
 /** `https://<team>.cloudflareaccess.com`: the token issuer and where the public keys live. */
 export function teamOrigin(teamDomain: string): string {
@@ -47,14 +59,17 @@ export class AccessDenied extends Error {
 }
 
 /**
- * Verify an Access token: signature (RS256, team keys), issuer, audience, expiry, and that the
- * email is the owner's. Returns the email, or throws AccessDenied.
+ * Verify an Access token: signature (RS256, team keys), issuer, audience and expiry. Then:
+ * - a token with an email is the owner's login if the email is the owner's;
+ * - a token without an email is a service token (Access puts its Client ID in `common_name`
+ *   and leaves `sub` empty), accepted if that Client ID is the configured `inboxClientId`.
+ * Returns who it is, or throws AccessDenied.
  */
 export async function verifyAccessJwt(
   token: string,
   config: AccessConfig,
   keys: JWTVerifyGetKey,
-): Promise<{ email: string }> {
+): Promise<AccessIdentity> {
   let payload;
   try {
     ({ payload } = await jwtVerify(token, keys, {
@@ -67,8 +82,14 @@ export async function verifyAccessJwt(
     throw new AccessDenied('Your login is not valid or has expired');
   }
   const email = typeof payload.email === 'string' ? payload.email : '';
-  if (!email || email.toLowerCase() !== config.ownerEmail.trim().toLowerCase()) {
-    throw new AccessDenied('This account is not allowed');
+  if (email) {
+    if (email.toLowerCase() !== config.ownerEmail.trim().toLowerCase()) {
+      throw new AccessDenied('This account is not allowed');
+    }
+    return { kind: 'owner', email };
   }
-  return { email };
+  const clientId = typeof payload.common_name === 'string' ? payload.common_name : '';
+  const inboxClientId = config.inboxClientId?.trim();
+  if (clientId && inboxClientId && clientId === inboxClientId) return { kind: 'inbox' };
+  throw new AccessDenied('This account is not allowed');
 }

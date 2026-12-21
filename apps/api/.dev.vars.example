@@ -5,3 +5,5 @@
 ENVIRONMENT=development
 # Not used while the check is skipped; present so wrangler doesn't warn about a missing secret.
 OWNER_EMAIL=owner@example.com
+# Phase 10: the Access service token's Client ID. Unused locally (the check is skipped).
+# INBOX_CLIENT_ID=

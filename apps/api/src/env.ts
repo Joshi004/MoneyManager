@@ -10,6 +10,12 @@ export interface Bindings {
   /** The only email allowed in. A secret: `wrangler secret put OWNER_EMAIL`. */
   OWNER_EMAIL?: string;
   /**
+   * Client ID of the Access service token used by the iPhone Shortcut and the Mac sweep
+   * (Phase 10, SPEC v0.28). A secret: `wrangler secret put INBOX_CLIENT_ID`. It is accepted only
+   * on `POST /api/inbox`; unset, no service token gets in.
+   */
+  INBOX_CLIENT_ID?: string;
+  /**
    * `fixture` makes the exchange-rate fetcher return fixed rates instead of calling the internet
    * (E2E tests). Honoured only when ENVIRONMENT is `development`.
    */

@@ -39,7 +39,7 @@ It has two readers:
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
-| 10 | Automatic capture channels (10a–10c) | D | L | ⬜ | |
+| 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a.1 done | |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
@@ -1221,7 +1221,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 ### 🤖 Agent checklist
 
 **10a. iPhone Shortcut**
-- [ ] 10a.1 Machine access (SPEC v0.28): 🙋 the owner creates a service token and adds a **Service Auth** policy for it to the existing Access application, following the agent's steps. The Worker accepts a JWT whose `common_name` is that token's Client ID (a new secret, `INBOX_CLIENT_ID`) **only** on `POST /api/inbox`; every other route still needs the owner's email. Tests.
+- [x] 10a.1 Machine access (SPEC v0.28): 🙋 the owner creates a service token and adds a **Service Auth** policy for it to the existing Access application, following the agent's steps. The Worker accepts a JWT whose `common_name` is that token's Client ID (a new secret, `INBOX_CLIENT_ID`) **only** on `POST /api/inbox`; every other route still needs the owner's email. Tests.
 - [x] 10a.2 `POST /api/inbox` also takes one message as a flat object (`body`, `sender`, `receivedAt`, `latitude`, `longitude`, `channel`), and reads `utcOffset` from the offset in `receivedAt` when none is given (SPEC v0.28). Tests. *(Done 2026-12-21: a flat message defaults to `shortcut`; `Z` leaves the offset empty; empty strings and numeric-text coordinates are accepted. `isoUtcOffset` in `packages/core/src/dates.ts`, `InboxPostSchema` in `schemas.ts`; tests in `dates.test.ts`, `schemas.test.ts`, `apps/api/test/inbox.test.ts`.)*
 - [ ] 10a.3 `docs/setup/iphone-shortcut.md`, with exact steps checked against the current iOS:
   - The automation: "When I receive a message containing" a single space, Run Immediately.

@@ -19,7 +19,9 @@ const TEAM = 'test-team.cloudflareaccess.com';
 const ISS = `https://${TEAM}`;
 const AUD = 'test-aud-tag';
 const OWNER = 'owner@example.com';
-const PROD_URL = 'https://money-manager.example.workers.dev/api/ping';
+const ORIGIN = 'https://money-manager.example.workers.dev';
+const PROD_URL = `${ORIGIN}/api/ping`;
+const INBOX_ID = 'e367826f93b8d71185e03fe518aff3b4.access';
 
 const prodEnv: AppEnv['Bindings'] = {
   DB: env.DB,
@@ -49,6 +51,20 @@ interface TokenOptions {
   key?: CryptoKey;
 }
 
+/** A service-token JWT as Access issues it: Client ID in `common_name`, empty `sub`, no email. */
+function serviceToken(o: { clientId?: string; email?: string; key?: CryptoKey } = {}) {
+  const claims: Record<string, string> = { type: 'app', common_name: o.clientId ?? INBOX_ID };
+  if (o.email) claims.email = o.email;
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .setIssuer(ISS)
+    .setAudience([AUD])
+    .setSubject('')
+    .setIssuedAt()
+    .setExpirationTime('1h')
+    .sign(o.key ?? privateKey);
+}
+
 function token(o: TokenOptions = {}): Promise<string> {
   return new SignJWT({ email: o.email ?? OWNER, type: 'app' })
     .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -68,6 +84,14 @@ function guarded() {
     requireAccess(() => keys),
   );
   a.get('/api/ping', (c) => c.json({ ok: true }));
+  a.post('/api/ping', (c) => c.json({ ok: true }));
+  // Mounted like the real Inbox route (app.route('/api/inbox', inboxRoute)).
+  const inbox = new Hono<AppEnv>();
+  inbox.get('/', (c) => c.json({ ok: true }));
+  inbox.post('/', (c) => c.json({ ok: true }));
+  inbox.post('/confirm', (c) => c.json({ ok: true }));
+  inbox.post('/ignore', (c) => c.json({ ok: true }));
+  a.route('/api/inbox', inbox);
   return a;
 }
 
@@ -75,8 +99,9 @@ async function call(
   headers: Record<string, string>,
   bindings: AppEnv['Bindings'] = prodEnv,
   url = PROD_URL,
+  method = 'GET',
 ) {
-  const res = await guarded().request(url, { headers }, bindings);
+  const res = await guarded().request(url, { method, headers }, bindings);
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
@@ -118,6 +143,77 @@ describe('Access login check (production)', () => {
       { ...prodEnv, ACCESS_AUD: '' },
     );
     expect(res.status).toBe(500);
+  });
+});
+
+describe('service token for the capture channels (SPEC v0.28)', () => {
+  const tokenEnv: AppEnv['Bindings'] = { ...prodEnv, INBOX_CLIENT_ID: INBOX_ID };
+  const send = async (method: string, path: string, jwt: string, bindings = tokenEnv) =>
+    call({ 'Cf-Access-Jwt-Assertion': jwt }, bindings, `${ORIGIN}${path}`, method);
+
+  it('may add messages: POST /api/inbox', async () => {
+    const res = await send('POST', '/api/inbox', await serviceToken());
+    expect(res).toEqual({ status: 200, body: { ok: true } });
+  });
+
+  it('accepts the configured Client ID with surrounding spaces', async () => {
+    const res = await send('POST', '/api/inbox', await serviceToken(), {
+      ...tokenEnv,
+      INBOX_CLIENT_ID: ` ${INBOX_ID}\n`,
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    ['GET', '/api/inbox'],
+    ['POST', '/api/inbox/confirm'],
+    ['POST', '/api/inbox/ignore'],
+    ['GET', '/api/ping'],
+    ['POST', '/api/ping'],
+  ])('may not call %s %s', async (method, path) => {
+    const res = await send(method, path, await serviceToken());
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({
+      error: { code: 'UNAUTHORIZED', message: 'This token can only add messages to the Inbox' },
+    });
+  });
+
+  it('rejects another service token', async () => {
+    const res = await send('POST', '/api/inbox', await serviceToken({ clientId: 'other.access' }));
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects every service token when INBOX_CLIENT_ID is not set', async () => {
+    const res = await send('POST', '/api/inbox', await serviceToken(), prodEnv);
+    expect(res.status).toBe(401);
+    const blank = await send('POST', '/api/inbox', await serviceToken(), {
+      ...prodEnv,
+      INBOX_CLIENT_ID: '  ',
+    });
+    expect(blank.status).toBe(401);
+  });
+
+  it('rejects a service token signed with another key', async () => {
+    const res = await send('POST', '/api/inbox', await serviceToken({ key: otherKey }));
+    expect(res.status).toBe(401);
+  });
+
+  it('judges a token that carries an email by the email, not the Client ID', async () => {
+    const stranger = await serviceToken({ email: 'someone.else@example.com' });
+    expect((await send('POST', '/api/inbox', stranger)).status).toBe(401);
+    const owner = await serviceToken({ email: OWNER });
+    expect((await send('GET', '/api/ping', owner)).status).toBe(200);
+  });
+
+  it('leaves the owner allowed everywhere', async () => {
+    for (const [method, path] of [
+      ['GET', '/api/inbox'],
+      ['POST', '/api/inbox'],
+      ['POST', '/api/inbox/confirm'],
+      ['GET', '/api/ping'],
+    ] as const) {
+      expect((await send(method, path, await token())).status, `${method} ${path}`).toBe(200);
+    }
   });
 });
 

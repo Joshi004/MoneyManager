@@ -30,6 +30,8 @@
   // Secret OWNER_EMAIL (the only email allowed in) is set with `pnpm wrangler secret put OWNER_EMAIL`.
   // Not listed under `secrets.required`: that blocks the first deploy, before the secret can exist.
   // Without it the Worker fails closed (every /api request gets 500).
+  // Secret INBOX_CLIENT_ID (Phase 10): the Client ID of the Access service token the capture
+  // channels use; accepted only on POST /api/inbox. Without it no service token is accepted.
   "d1_databases": [
     {
       "binding": "DB",
