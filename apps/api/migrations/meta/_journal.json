@@ -85,6 +85,13 @@
       "when": 1797867882260,
       "tag": "0011_ux_category_style",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797885180034,
+      "tag": "0012_ux_category_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 export * from './accounts';
 export * from './api';
+export * from './budgets';
 export * from './categories';
 export * from './export';
 export * from './fx';

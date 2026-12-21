@@ -12,6 +12,7 @@ import { z } from 'zod';
 export const EXPORT_TABLES = [
   'settings',
   'categories',
+  'category_limits',
   'accounts',
   'labels',
   'import_batches',

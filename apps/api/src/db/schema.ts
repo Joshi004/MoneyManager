@@ -650,6 +650,37 @@ export const monthPrices = sqliteTable(
   ],
 );
 
+/**
+ * Monthly limits per top-level category (SPEC §6.11, v0.30; UX_PLAN U5). Dated rows carried
+ * forward: the limit for month M is the live row with the largest `start_month` ≤ M. A NULL
+ * `amount` means "no limit from this month". Converted to the base currency once, when saved
+ * (`base_rate` as on transactions: "1 currency = x base" × 10¹⁰; NULL in the base currency).
+ * Which categories may have one (top-level, expense or both, not system) is checked by the API.
+ */
+export const categoryLimits = sqliteTable(
+  'category_limits',
+  {
+    id: text('id').primaryKey(),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id),
+    startMonth: text('start_month').notNull(),
+    amount: integer('amount'),
+    currency: text('currency').notNull(),
+    baseAmount: integer('base_amount'),
+    baseRate: integer('base_rate'),
+    pacing: text('pacing', { enum: ['linear', 'upfront'] }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('category_limits_category_month_idx')
+      .on(t.categoryId, t.startMonth)
+      .where(sql`${t.deletedAt} IS NULL`),
+    check('category_limits_amount_check', sql`${t.amount} IS NULL OR ${t.amount} > 0`),
+    check('category_limits_pacing_check', sql`${t.pacing} IN ('linear','upfront')`),
+  ],
+);
+
 /** Key/value settings; `value` holds JSON. */
 export const settings = sqliteTable('settings', {
   id: text('id').primaryKey(),
@@ -676,3 +707,4 @@ export type InstrumentRow = typeof instruments.$inferSelect;
 export type FolioRow = typeof folios.$inferSelect;
 export type TradeRow = typeof trades.$inferSelect;
 export type PriceRow = typeof prices.$inferSelect;
+export type CategoryLimitRow = typeof categoryLimits.$inferSelect;

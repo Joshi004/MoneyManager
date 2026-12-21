@@ -926,3 +926,60 @@ export interface SourceMessage {
 
 /** One transaction as GET /api/transactions/:id returns it. */
 export type TransactionDetail = Transaction & { sourceMessages: SourceMessage[] };
+
+// ---------- Budgets (SPEC §6.11, v0.30; UX_PLAN U5) ----------
+
+/** Linear: an even pace through the month. Upfront ("Due at once"): the whole limit from the 1st. */
+export const LimitPacingSchema = z.enum(['linear', 'upfront']);
+export type LimitPacing = z.infer<typeof LimitPacingSchema>;
+
+/** From this month (carried forward) or only this month (the next month keeps the old limit). */
+export const LimitScopeSchema = z.enum(['from_month', 'only_month']);
+export type LimitScope = z.infer<typeof LimitScopeSchema>;
+
+/** One dated limit row, as the API returns it. `amount` null = no limit from `startMonth`. */
+export const CategoryLimitSchema = z.object({
+  id: IdSchema,
+  categoryId: IdSchema,
+  startMonth: MonthSchema,
+  amount: PositiveMinorSchema.nullable(),
+  currency: z.string(),
+  /** In the base currency, converted once when saved. */
+  baseAmount: MinorSchema.nullable(),
+  /** "1 `currency` = x base" × 10¹⁰; null in the base currency or without a limit. */
+  baseRate: z.int().nullable(),
+  pacing: LimitPacingSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CategoryLimit = z.infer<typeof CategoryLimitSchema>;
+
+export const CategoryLimitsQuerySchema = z.object({ month: MonthSchema });
+export const CategoryLimitHistoryQuerySchema = z.object({ categoryId: IdSchema });
+
+export const CategoryLimitPutSchema = z.object({
+  categoryId: IdSchema,
+  /** The month the change starts in: the current month or a later one. */
+  month: MonthSchema,
+  /** Minor units in `currency`; null removes the limit. */
+  amount: PositiveMinorSchema.nullable(),
+  currency: CurrencySchema,
+  /** "1 `currency` = x base" × 10¹⁰. Optional: the current rate is used if at most 7 days old. */
+  baseRate: z.int().positive({ message: 'Enter a rate above zero' }).nullish(),
+  pacing: LimitPacingSchema.default('linear'),
+  scope: LimitScopeSchema.default('from_month'),
+});
+export type CategoryLimitPut = z.input<typeof CategoryLimitPutSchema>;
+
+/** GET /api/category-limits?month=: the limits in effect in the month (none-rows left out). */
+export interface CategoryLimitsResponse {
+  month: string;
+  baseCurrency: string;
+  limits: CategoryLimit[];
+}
+
+/** GET /api/category-limits/history and PUT: one category's rows, newest `startMonth` first. */
+export interface CategoryLimitHistoryResponse {
+  categoryId: string;
+  limits: CategoryLimit[];
+}
