@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.29 (Phase 7 built; Phase 8 in progress) |
+| **Status** | Draft v0.30 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, planned) |
 | **Last updated** | 2026-12-21 |
 | **Owner** | Project owner (sole user) |
-| **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
+| **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
 
 > **How to use this document**
 > This is the single source of truth for *what* we are building and *how it is meant to work*.
@@ -59,10 +59,12 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 
 | Surface | Use |
 |---|---|
-| **Mac (browser / installed PWA)** | Main screen for month-end close, statement import, reports, portfolio |
-| **iPhone 15 Pro Max (home-screen PWA)** | Quick-add expense, confirm pending transactions, glance at balances |
+| **Mac (browser / installed PWA)** | Main screen for month-end close, statement import, stats, investments |
+| **iPhone 15 Pro Max (home-screen PWA)** | Quick-add expense, confirm Inbox items, see this month's spending against the budgets |
 | **iPhone Shortcuts automation** | Background capture of bank SMS (no UI) |
 | **Mac helpers** | SMS sweep of the Messages database for missed bank SMS, run by hand in the terminal (`pnpm sms:sweep`, v0.29); weekly database backup by `launchd` (no UI) |
+
+**One app, two designs** (v0.30): the iPhone (touch, one hand: a tab bar, sheets) and the Mac (pointer and keyboard: a sidebar, side panels, tables) each get a layout designed for its screen over the same pages and data, not one layout resized. It should look and feel like an app, not a web page. Layout and navigation are in §6.12.
 
 ## 5. Feature overview
 
@@ -76,8 +78,12 @@ The aim is to know **exactly where the money goes every month**. Every expense i
 | F6 | Investments (stocks and mutual funds) | 7–8 |
 | F7 | Auto-capture: SMS → pending inbox | 9–10 |
 | F8 | Statement import (per-bank and per-card parsers) | 11–12 |
-| F9 | Reports and trends | 1 (basic), 6, 14 (budgets) |
-| F10 | Backup and export | 2 (backups), 6 (CSV export, Download backup) |
+| F9 | Stats (was Reports and trends, v0.30) | 1 (basic), 6, U13 |
+| F10 | Backup and export | 2 (backups), 6 (CSV export, Download backup), U2 (message dataset), U15 |
+| F11 | Budgets: a monthly limit per category (v0.30) | U5, U6 (UX_PLAN.md) |
+| F12 | Message decision log: what was done with every captured message (v0.30) | U2 (UX_PLAN.md) |
+
+Phases named U0–U16 are in [UX_PLAN.md](UX_PLAN.md) (Milestone F, v0.30).
 
 ---
 
@@ -97,6 +103,8 @@ The aim is to know **exactly where the money goes every month**. Every expense i
   - on a bank, card, wallet, cash or lent account, an `expense` (balance too high) or `income` (too low) in **"Unaccounted"**, exactly as a month-end gap (§6.4), so it shows in reports;
   - on an `other` account, the change of its value, in the system category **"Value change"**: never income or spending (§6.9). It reaches net worth, and the month's market gain through Asset Value (§6.4).
   - It follows the locked-month rule for transactions, and can be edited or deleted like any transaction. Closed accounts and accounts whose balance is hidden have none.
+- **Logo** (v0.30, D7): an account's institution decides its logo. Logo files are downloaded once from public-domain or CC0 sources (Wikimedia Commons, Simple Icons) or the institution's own site icon, and bundled with the app, each listed with its source; an institution without a file gets a coloured monogram, and cash, lent and other assets a type icon. Logos are never fetched while the app runs, so the app works offline and no third party learns which banks are used.
+- **Account card and page** (v0.30, U10): an account is shown as a card (logo, name, last 4 digits, balance, and the base-currency value when its currency differs) wherever accounts appear, pickers included. Credit cards show what's outstanding as a positive amount. Each account has its own page (`/accounts/:id`): its card, its balance month by month, its latest transactions, its debit cards, and its actions (add, transfer, Update value, edit, close).
 - **Closing an account** hides it from active lists and quick-add. All its past transactions, snapshots and reports stay intact. A closed account can be reopened.
 - Accounts known today: **PNB, HDFC, Axis, SBI, Mashreq (AED)**, Other banks & wallets (the sheet's "Wallets/Other": banks and wallets outside the tracked accounts), Lent. Credit cards: *to be listed* (see §14). In the sheet, the HDFC and Axis columns include their cards' dues; in the app each card is its own account from go-live (§6.5).
 
@@ -127,10 +135,20 @@ Every money movement is a transaction of one of these kinds:
 - **Property** (v0.7): buying or building real estate (plot, shop, house, construction). Real estate is recorded as an expense, never as an asset: the app tracks only what has a known value at any moment.
 - **Other** (v0.7): expenses that fit no category, including the expense app's "Other" and uncategorised entries.
 - The list stays short: a category is added only when it is clearly needed. Fuller category management is revisited later.
+- **Icon and colour** (v0.30, U3): every category has an icon, from a curated set of about 60, and a colour, from twelve of equal lightness. Starter and system categories get defaults; the owner can change both.
+- **"Other" at the sub-category level** (v0.30, D4): pickers end each category's sub-categories with **Other**, which records the parent category itself, shown as "Food › Other". No "Other" rows are created.
+- **The same sub-category under several categories** (v0.30, D5): separate sub-categories with the same name (allowed, since names are unique only among active siblings). Pickers and search show each with its parent ("Fuel · Transport"); totals stay per parent.
 
 **Labels** (v0.7): free-text labels on a transaction, any number per transaction, for trips and events (e.g. "Goa trip"). Transactions can be filtered by label. Labels never change totals, so they can be added or removed on a transaction even in a locked month (v0.9). Reports show spending by label (Phase 6, §6.9).
 
-**Quick-add (mobile first):** amount → category (recent first) → account (last used preselected) → save. Everything else is optional.
+**Add and Edit** (v0.30, UX_PLAN.md U7; replaces the v0.1 quick-add paragraph): amount → category → save. The account (the last one used) and the date (today) are filled in; merchant, note, labels and time are optional.
+- **Types** (D3): Expense · Income · Transfer up front. **More** holds Refund, Buy investment and Sell investment. Pay card bill, Lend and Get repaid appear when Transfer is picked. An expense's edit form offers **Record refund**, which prefills a refund with its category, account and merchant. Invest and Redeem also stay on an instrument's page. Editing a transaction of a rarer type always shows its type.
+- **Amount** (D8): on touch screens, an in-app keypad with + − × ÷ (e.g. 120+45); on the Mac, a text field that also accepts such sums. The result is rounded to the currency's decimals with integer arithmetic (R13).
+- **Currency:** a chip on the amount (§6.3).
+- **Category:** the top-level categories as icons; tapping one shows only its sub-categories, plus Other (above). Suggested categories come first (from the Inbox, the payee's last category; otherwise the recent ones). On the Mac, a type-ahead search.
+- **Account and date** are chips that open a picker. **Details** (merchant, note, labels, time) is collapsed and lists what's filled in ("Swiggy · 1 label").
+- **Where it opens** (D13): a sheet over the current screen on the phone (under 640 px), a centred dialog at 640–1023 px, a side panel beside the list from 1024 px. Keys on the Mac: `N` new, Enter save, ⌘Enter save and add another, Esc close.
+- A transaction made from a message shows the message, collapsed, under **From message** (§6.7).
 
 ### 6.3 F3: Multi-currency
 
@@ -142,6 +160,7 @@ Every money movement is a transaction of one of these kinds:
 - **FX rates: latest only, no daily history.** A scheduled job fetches the latest rates once a day from free sources and keeps **one current rate per currency** (updated in place, with the date it was published). Only the base currency and the currencies actually in use are kept; AED is pegged to USD (3.6725), so in practice one rate moves (INR per USD). Primary source: the free currency API on jsDelivr; fallback: Frankfurter (ECB; AED derived through the peg). Rates are stored per USD as exact scaled integers, never floats.
 - **The rate lives on the transaction.** When a transaction has a side in another currency, the rate used is stored on the transaction together with its base amount; there is no link to the rates table, and later rate changes never touch it. Editing a transaction keeps its stored rate unless the owner changes it.
 - **Which rate:** the latest rate, if it is at most 7 days old. It is shown on the form and can be changed. If there is no recent rate (sources down, or a currency used for the first time and not fetchable), the form asks the owner to enter it. A transaction dated in the past also uses the latest rate (a small error the owner can correct).
+- **Picking the currency** (v0.30, U7): the currency of a spend is chosen on the amount's currency chip (the account's currency first, then recent ones, then all); there is no separate "Paid in another currency" option. In another currency the form shows what the amount comes to in the account's currency, with the rate and its date. Picking the account's currency turns the foreign spend off. The conversion rules below are unchanged.
 - **Estimated vs actual:** for a foreign spend, the account amount is first estimated from the rate and flagged *estimated*; when the owner enters what was actually charged, it becomes *actual*.
 - **Cross-currency transfers** record both sides (amount sent and amount received, each with its base amount), so the rate actually obtained is captured and the conversion difference (§6.4) can be computed.
 - **How amounts are shown:** income and spending are converted once, at each transaction's stored rate, and never change afterwards. Balances are shown at the latest rate today, and at the month-end rate for a closed month (§6.4).
@@ -156,6 +175,8 @@ The core feature. Once a month the owner runs **Close Month**:
 2. The owner enters the **actual closing balance** for each account (or accepts one filled from an imported statement).
 3. The app computes the tally and flags gaps. The owner adds missing transactions, or records what remains as an adjustment in the "Unaccounted" category.
 4. The owner **locks** the month. Locked months reject silent edits; changing one requires explicitly unlocking it (with a reason).
+
+**How it is presented** (v0.30, UX_PLAN.md U14): closing a month is a checklist of sections (balances, exchange rates, prices, gaps to explain) that can be done in any order, is saved as it goes, and can be left half-done. A balance that matches is accepted in one tap; a typed balance shows its difference as it is typed. **Lock** becomes available once everything is resolved. After locking, the month's page is the month's review: what happened, key figures against the previous month and the average, why net worth changed (§6.9), spending against the limits (§6.11), and how well the month was tracked. The rules below are unchanged.
 
 **Per-account reconciliation**
 ```
@@ -286,7 +307,7 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
   - The login token is used for that one check and then discarded. Nothing is written without the owner's confirmation, and the check never replaces the trade history.
 - **Calculated per holding:** invested amount, current value, net P&L, growth %, realized vs. unrealized P&L (average-cost method), and the share of the portfolio (current and invested). Shares are given both within the asset type and of the whole portfolio. The sheet's shares were of equity only, and its mutual funds had none.
 - **Portfolio totals:** by equity and MF, by sector and asset type, combined with cash to give **net worth** (the sheet's "Cash Equivalent").
-- **Net worth** (v0.15, Phase 8) = Total Cash + the portfolio's market value + the value of the open `other` accounts (assets outside the portfolio). The app can't value an `other` account by itself, so the owner provides its value: between closes with **Update value** (§6.1, v0.21), and at each close as its actual closing balance (§6.4). Home shows it with its three parts, at current rates and prices.
+- **Net worth** (v0.15, Phase 8) = Total Cash + the portfolio's market value + the value of the open `other` accounts (assets outside the portfolio). The app can't value an `other` account by itself, so the owner provides its value: between closes with **Update value** (§6.1, v0.21), and at each close as its actual closing balance (§6.4). It is shown with its parts, at current rates and prices, on the **Net worth** page (v0.30: moved from Home, §6.12): what it's made of (cash, stocks, mutual funds, money lent, other assets, card debt), how it has grown, and why it changed since the last month-end (§6.9).
 - **Recording a buy or a sell** (v0.12):
   - An `investment` moves money from an account into one folio of an instrument. Its amount is what left the account. Charges (brokerage, taxes) are entered separately and are part of that amount; the trade's cost is amount − charges. A stock buy needs the quantity. A mutual-fund buy may leave the units pending.
   - A `redemption` moves money from a folio into an account. Its amount is what arrived; the trade's proceeds are amount + charges. The quantity sold is required and can't exceed the units held in that folio.
@@ -295,8 +316,10 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
   - The trade follows its transaction: it is created, changed and deleted with it, and it counts only while the transaction is confirmed. Imported trades have no transaction.
   - Neither type counts as spending or income. In the tally an investment from a Total Cash account adds to Net invested and a redemption into one subtracts from it (§6.4).
   - Pending units are entered by editing the investment, or from the instrument's page (v0.13).
-- **Portfolio screen** (v0.13, Phase 7.7):
-  - Reached from the sidebar and from More; a Home card shows the portfolio's invested amount, current value and P&L and opens it. The phone's bottom bar is unchanged.
+- **Investments screen** (v0.13, Phase 7.7, as **Portfolio**; renamed **Investments** in v0.30):
+  - From v0.30 (UX_PLAN.md U4, U12): `/investments`, in the Wealth area (§6.12); old `/portfolio…` links redirect. The page is only about stocks and mutual funds, designed separately for the phone (a sortable list) and the Mac (a table with a totals row). Home no longer has an investments card (§6.12).
+  - **This year** (v0.30, D15): both the calendar year to date (YTD, January–December) and the financial year (FY, April–March) are offered; realised P&L is shown for the FY.
+  - Until U4: reached from the sidebar and from More; a Home card shows the portfolio's invested amount, current value and P&L and opens it.
   - Totals for equity, mutual funds and everything (invested, current value, P&L, growth %, realized P&L); the holdings with the sheet's columns (quantity, average price, invested, price and its date, current value, P&L, growth %, share of the asset type and of the portfolio), equity first, then funds; inactive holdings marked; sold-out holdings in a collapsed group; allocation by asset type and by sector or fund category. A held instrument without a price is listed and left out of the current value.
   - An instrument's page: its folios and what each holds, its trades, its dividends, realized and unrealized P&L, and the actions Invest, Redeem, Record dividend, Add trade, Edit price, Add folio, Edit and Archive.
   - **Adding an instrument:** an equity needs an NSE symbol not used by another instrument and a sector from the fixed list; a fund needs an AMFI scheme code not used by another instrument and its fund category. It is created with its first folio (the platform). Folios can be added, renamed, given a folio number, and marked active or inactive.
@@ -316,7 +339,7 @@ Decided in Phase 7 planning (v0.11). This replaces the v0.7 direction note ("hol
 
 **Price sources (all free; fetched on demand, v0.16):**
 
-- **Update prices** on the Portfolio page fetches the latest stock prices and fund NAVs (owner, v0.16). There is no scheduled price job: the account's Cron Triggers are limited (§7.7). Each run is logged on System status, which can also run it.
+- **Update prices** on the Investments page (Portfolio until v0.30) fetches the latest stock prices and fund NAVs (owner, v0.16). There is no scheduled price job: the account's Cron Triggers are limited (§7.7). Each run is logged on System status, which can also run it.
 - The month close fetches the prices for the month's last day itself and stores them with the close (Phase 8.7, *month-end prices* in §6.4), so a month's market value doesn't depend on when prices were last updated. Both sources serve past dates: Yahoo a month of daily closes (`range=1mo`), mfapi.in a NAV date range (`?startDate=…&endDate=…`, checked 2026-12-19).
 
 | Asset | Primary | Fallback |
@@ -426,11 +449,14 @@ The 57 built-in templates (`packages/parsers`, measured by `pnpm sms:report` on 
 
 **Inbox (the confirmation step)**
 - Nothing auto-captured reaches the ledger without the owner (v0.23). Every parsed item lands as `pending`, with a badge in the app.
-- The Inbox is a bottom tab with a count badge, in place of Accounts (v0.27); Accounts is reached from Home's account list and from More.
+- The Inbox is a bottom tab with a count badge, in place of Accounts (v0.27); Accounts is reached from Home's account list and from More. From v0.30 Accounts is in the Wealth tab (§6.12).
 - Actions: **Confirm** (when the item is complete: an account, a category or the other account), **Edit & confirm** (the transaction form, filled in), **Merge with an existing transaction**, **Ignore** (undone from its toast, v0.27). *Make template* comes in Phase 9c.
 - **Not your account** (v0.26): an item whose account or card digits match none of the owner's accounts (a family member's account whose alerts reach the owner's phone, an account the owner doesn't track) is flagged **Not your account ·· 4533**. No account is filled in, **Ignore** is suggested, and Confirm needs an account picked by hand, so it can't be added by accident. Nothing is set up per such account: the flag comes from the digits alone. An item with no digits (some NEFT, fund and FASTag messages) isn't flagged.
 - **Closed card** (v0.26): an item paid with a card marked closed still matches its account, and is flagged **Card ·· 3164 is closed**.
 - **Other messages:** everything no template parsed, collapsed below the items, with **Add as transaction**, **Ignore** and **Ignore all**.
+- **What an item shows** (v0.30, UX_PLAN.md U8): each item is drawn as the record it will create, by the same renderer as a ledger row, from the draft that Confirm saves: category icon, merchant, amount, account logo, date and time. Chips name what is missing or unusual (Category?, Not your account, Possible duplicate). Tapping an item opens the Add/Edit form (§6.2), filled in, as a sheet on the phone or beside the list on the Mac, with the SMS under **From message**. Ignore is also a swipe to the left, with Undo, and can carry a reason (not a transaction, duplicate, not mine, other).
+- **Confirm all ready** (v0.30, D9): confirms the complete items without warnings, at most 25 at a time, with one Undo for the batch.
+- **Message decision log** (v0.30, F12, UX_PLAN.md U2, D10): every decision on a message is recorded as an event, appended and never rewritten: what the app proposed (type, amount, account, category, merchant, date and time, the templates used and where in the text each value was found) and what the owner did (confirmed unchanged, changed which fields and confirmed, from the card or from the form, merged, ignored with an optional reason, undone). The raw message is kept unchanged. The events are kept for good and are exported only to a file the owner saves on the Mac (**Message dataset**, §6.10), as data to train a small local model later. No hosted labelling or training service; no model reads the messages now.
 - Optional web-push notification to the iPhone PWA: "New transaction to confirm", saying how many waiting items are flagged (v0.26).
 - *Later:* opt-in **auto-confirm rules** (e.g. the monthly Netflix charge on the HDFC card).
 
@@ -454,9 +480,15 @@ The 57 built-in templates (`packages/parsers`, measured by `pnpm sms:report` on 
 - Parsers live in a shared TypeScript package, so the same code runs in the browser, in the Worker and in local bulk-import scripts. If a format is too messy for pdf.js (or for the CAS statement), a **local Python script** run on the Mac may parse it and post the results to the API. Nothing Python is hosted.
 - Each parser has **tests that run against real sample files** (kept locally, never committed), so a format change by the bank is caught immediately.
 
-### 6.9 F9: Reports and trends
+### 6.9 F9: Stats (was Reports and trends)
 
-Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals and category bars (Phase 1).
+Phase 6 builds a **Reports** page (v0.8). v0.30 renames it **Stats** (`/stats`; old `/reports` links redirect with their query) and reworks its presentation (UX_PLAN.md U13). Home shows this month's spending against the budgets (§6.11, §6.12); this month's income moves to Stats and the Transactions list.
+
+**Stats** (v0.30, U13): a few cards instead of eight stacked charts: the period's key figures (income, spending, saved, savings rate, change in net worth), each against the previous period and the average; where the money went; income against spending month by month; net worth and what drove each month. The period is one control (1M, 3M, 12M, YTD, FY, All, Custom; D15) and the filters are chips.
+- **Drill-down on every chart:** tapping a bar or point selects it (it doesn't navigate); a sheet on the phone or a side panel on the Mac shows its figures, the change, the top drivers and links to its transactions, its month or the explanation of a net-worth change. The selection is kept in the URL.
+- **Why net worth changed** (U11, U13): a month's change in net worth is explained by its parts: savings, market gain or loss, FX effect and unaccounted money, from last month-end's figure to the next (stored at lock for locked months: §6.4 `fx_effect`, `market_gain`), as one sentence and a waterfall.
+
+The rules below are unchanged unless a later version says otherwise.
 
 **Controls**
 - **Period**, in whole months: last 12 months (the current month and the 11 before it; the default), this year, all time (from the first month with data), or custom (from month to month).
@@ -497,7 +529,7 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 - **Currency view:** every figure is converted per month at that month's month-end rate for the chosen currency: the month close's rate when one is stored (§6.4, §6.5), otherwise a month-end rate fetched once and kept for reports only. The current month uses the latest rate. Period totals are the sum of the converted months. The savings rate is the same in every currency.
 - Every chart can also be shown as a table of its figures.
 
-**Later:** portfolio allocation and P&L by holding (Phases 7–8); net worth at market value (Phase 8); budgets per category with alerts, recurring payments and a month-end reminder (Phase 14).
+**Later:** portfolio allocation and P&L by holding (Phases 7–8); net worth at market value (Phase 8); recurring payments and a month-end reminder (Phase 14). Budgets per category moved to §6.11 (v0.30); alerts near a limit wait for notifications (Phase 10c).
 
 ### 6.10 F10: Backup and export
 
@@ -506,7 +538,44 @@ Phase 6 builds a **Reports** page (v0.8). Home keeps the current month's totals 
 - `pnpm db:backup` exports manually at any time, and always runs before production migrations or imports.
 - **Export to CSV** from the app (Phase 6): transactions (the current period and filters) and monthly summaries (the month figures of §6.9, in the currency being viewed). Files are UTF-8 with a byte-order mark, comma-separated, with CRLF line ends and RFC 4180 quoting, so Numbers and Excel open them directly. Amounts are plain decimals at the currency's precision, with no digit grouping; dates are `YYYY-MM-DD`. A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never runs it as a formula. The transactions file also names the instrument, platform, quantity and charges of an investment or redemption, and the instrument of a dividend (v0.13).
 - **Download backup** (v0.8, Phase 6): a button in the app saves a full backup file, on the Mac or the iPhone. The browser reads every table page by page through the API (soft-deleted rows included) and builds a data-only SQL dump; the Worker only serves pages. To restore: apply the migrations to an empty database, then `wrangler d1 execute --file <backup>.sql`. It complements the weekly Mac backup and doesn't replace it.
+- **Message dataset** (v0.30, UX_PLAN.md U2): Backup & export saves one JSON Lines file (`money-manager-messages-YYYY-MM-DD.jsonl`) with one line per message group: the raw messages, what the app proposed, the decision, what was saved and the transaction as it is today (§6.7 Message decision log). It is built in the browser and saved by the owner under `data/` on the Mac; it is never committed or uploaded (R10).
+- Backup & export shows when a backup was last downloaded on this device (v0.30, U15).
 - Backups run on the Mac rather than inside the Worker because the Workers free plan allows only about 10 ms of CPU per run, and to avoid storage services that may ask for a payment method.
+
+### 6.11 F11: Budgets
+
+Added in v0.30 (D6, D14; UX_PLAN.md U5, U6). Replaces Phase 14's "budgets per category".
+
+- **A monthly limit per top-level category** of kind expense (or both). No limits on sub-categories, no income budgets, no rollover of what's left.
+- **Set once, carried forward:** a limit applies from its month to every later month until it is changed. Changing it offers **From this month** (the new limit carries forward) or **Only this month** (the next month returns to the previous limit). Past months keep the limit they had; only the current and later months can be changed. Removing a limit works the same way.
+- **Any currency:** a limit can be entered in any currency. It is converted to the base currency once, when saved, by the rate rule of §6.3, and both amounts are shown. It is never re-converted silently; **Re-convert at today's rate** saves it again.
+- **Spent** = the category's expenses − refunds in the month, sub-categories included, in the base currency (the figure Home and Stats use; "Value change" left out).
+- **Pace:** for a linear limit L in a month of D days, on day d, expected by today = L × d ÷ D. A category marked **Due at once** (rent, fixed bills) expects the whole limit from the 1st. Also shown: what's left, and per day for the days left (today included).
+- **Status:** over budget (spent > limit) · over pace (linear, from day 5 of the month, spent > expected) · on track · no limit. A past month counts as complete; a future month as not started.
+- **Totals:** the total budget is the sum of the limits; spending in categories without a limit (Uncategorized and Unaccounted included) shows as one **Unbudgeted** line.
+- **Where:** a **Budgets** page (More on the phone, the sidebar on the Mac) lists every limit with the month's figures and edits them; **Edit limit** in a category's sheet on Home (D14). Home shows each category's spent, limit and expected-by-today (§6.12).
+
+### 6.12 Layout and navigation
+
+Added in v0.30 (D1, D2, D11, D12, D13; UX_PLAN.md §5, U3, U4). The detailed target, wireframes and phases are in [UX_PLAN.md](UX_PLAN.md).
+
+**Three layouts over the same pages**
+
+| Layout | When | Navigation | Add, Edit and details open as |
+|---|---|---|---|
+| Phone | Width under 640 px, or height under 500 px (a phone held sideways) | Tab bar and a round add button | Bottom sheets that drag to dismiss; closing a month is full screen |
+| Tablet or narrow window | 640–1023 px | Icon rail | Centred dialogs; pickers as popovers |
+| Desktop | 1024 px and wider (the Mac) | Grouped sidebar, keyboard shortcuts, ⌘K | Side panels beside the list; pickers as popovers |
+
+- The month, the filters, the selection and the open sheet or panel are kept in the URL: Back closes a sheet, a reload keeps the view.
+- **Phone tabs** (D1): Home · Transactions · Inbox (badge) · Wealth · More, and a round **Add transaction** button at the trailing end of the tab bar. **Wealth** has three segments: Net worth, Accounts, Investments. **More** lists Budgets, Stats and Month close (planning), Categories and Settings (setup), Backup & export and System status (data). Each tab keeps its scroll position.
+- **Mac sidebar:** **New** (`N`) and **Go to…** (⌘K), then Home, Transactions, Inbox; *Wealth*: Net worth, Accounts, Investments; *Planning*: Budgets, Stats, Month close; *Setup*: Categories, Settings, Backup & export, System status. Keys: `N` new transaction, `/` search, ⌘K go to a page or run an action, `j`/`k` move in a list, Enter open or save, Esc close, `?` list the keys. Pages use the width (two columns, tables, list and detail side by side).
+- **One job per screen.** **Home** is this month's spending: spent against the total budget with the expected-by-today mark, every category with its spent, limit and pace (§6.11), a card when the Inbox has items, and the latest transactions. Account balances, net worth and investments are not on Home: they move to the Wealth area.
+- **Pages:** `/` Home · `/transactions` · `/add`, `/transactions/:id` · `/inbox` · `/net-worth` · `/accounts`, `/accounts/:id` · `/investments` (was `/portfolio`) · `/budgets` · `/stats` (was `/reports`) · `/months` · `/more` and its setup pages. `/reports…` and `/portfolio…` redirect for good, query kept.
+- **Nothing disappears:** every feature that exists stays reachable; UX_PLAN.md §5.5 lists what moved where. "Updated just now" and refresh leave the page headers: a banner shows only when offline or a refresh failed, and **Refresh** is in More and ⌘K.
+- **Number format** (D2): Indian digit grouping by default for every currency (₹12,34,567.89); International stays as a setting. Exact amounts (paise only when not whole) in lists, balances, month-close figures and prices; whole units in totals, budgets, net worth, P&L and summary tiles; compact (₹50K, ₹1.2L, ₹3.4Cr) only on chart axes and small tiles, never in lists. Never "−₹0". A long amount never wraps.
+- **Look** (D12): iOS-style surfaces on the phone (grouped lists, large titles, sheets, a floating tab bar), a calm desktop app on the Mac (flat panes, tables, side panels); the system font; the teal accent. Every category has an icon and a colour, every account its logo (§6.1, §6.2).
+- **Theme** (D11): follows the system by default; Light or Dark can be chosen per device in Settings.
 
 ---
 
@@ -599,7 +668,7 @@ The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run 
 
 | Job | Started by | What |
 |---|---|---|
-| Stock prices | **Update prices** on the Portfolio page, or System status | The last few days' closes of every stock that isn't archived, from Yahoo Finance (§6.6). An archived instrument holds nothing |
+| Stock prices | **Update prices** on the Investments page, or System status | The last few days' closes of every stock that isn't archived, from Yahoo Finance (§6.6). An archived instrument holds nothing |
 | MF NAV | The same button (a separate request), or System status | The latest NAV of every fund that isn't archived (mfapi.in, AMFI's file as fallback) |
 
 **Later (Phase 14, owner's idea, v0.14):** fetch prices and exchange rates automatically when a page opens, showing that the data is updating, to replace or back up the button and the FX job (prices moved to a button in v0.16). The fetches still go through the Worker for stocks: Yahoo sends no CORS header and refuses a browser's User-Agent; mfapi.in allows any origin (checked 2026-12-18).
@@ -625,9 +694,11 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | Entity | Purpose | Key fields |
 |---|---|---|
 | `account` | Bank, card, wallet, cash, lent | type, currency, last4, cards (debit, add-on or replaced; v0.24), names on the account (v0.23), status, opened/closed dates |
-| `category` | Two-level expense and income categories | parent, name, kind, archived, system flag |
+| `category` | Two-level expense and income categories | parent, name, kind, archived, system flag, icon and colour (v0.30, U3) |
+| `category_limit` | A category's monthly limit from a month on (v0.30, §6.11, U5) | category, start month, amount and currency (none = no limit), base amount and rate, pacing (linear / due at once) |
 | `transaction` | Every money movement | type, date, time (v0.23), account, counter_account, amounts (original / account / counter / base), fx_rate, category, merchant, ref_no, latitude/longitude (v0.23), source, status, is_adjustment |
 | `raw_message` | Every captured SMS, as received | channel, sender, body, received_at and the phone's UTC offset, latitude/longitude, text hash, status (pending / confirmed / merged / ignored, v0.27), transaction_id. Parsed in the app, not stored parsed |
+| `message_event` | One decision on an Inbox item, append-only (v0.30, §6.7, U2) | kind (confirmed / merged / ignored / restored / unconfirmed), message ids, how they were grouped, template ids and parser version, the proposal with the text spans of each field, the result, the changed fields, confirmed from the form or the card, ignore reason, transaction |
 | `sms_template` | The owner's own regex parsing rules (Phase 9c); the built-in ones ship with the app | institution, pattern, field mapping, the bank's time zone, twin templates, active |
 | `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
 | `label` | Free-text label for trips and events (v0.7) | name; linked to transactions many-to-many |
@@ -642,6 +713,8 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `report_rate` | Month-end rate kept only for the reports' currency view (v0.8) | month, currency, rate, rate date, source |
 | `job_run` | Log of scheduled job runs | job, started/finished, status, message |
 | `import_batch` | One run of a history import | source file hash, kind, counts |
+
+The v0.30 additions are additive (new tables and columns only).
 
 All money is stored as **integers in minor units, with a currency code**. All user-data records have `created_at` / `updated_at` / `deleted_at` (for sync) and are soft-deleted or archived, never hard-deleted.
 
@@ -669,7 +742,8 @@ The step-by-step plan, with checklists, owner actions and a verification test fo
 | **B. Replace the cash sheet** | 3 Multi-currency & exchange rates · 4 Month-end close & tally · 5 History import · 6 Reports & trends | Monthly cash sheet retired; history since 2020 in the app |
 | **C. Replace the portfolio sheet** | 7 Investments · 8 Automatic prices, Kite holdings check & net worth | Portfolio sheet retired |
 | **D. Automatic capture** | 9 Inbox & SMS parsing (9a accounts ready for SMS: cards, grouping; 9b the Inbox; 9c Make template) · 10 Capture channels · 11 Statement import framework · 12 Remaining parsers | Most expenses arrive automatically; month end takes minutes |
-| **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, budgets, XIRR, CAS import, … |
+| **E. Polish** | 13 Offline-first · 14 Extras backlog | Offline entry, XIRR, CAS import, … |
+| **F. UX overhaul** (v0.30) | U0–U16 in [UX_PLAN.md](UX_PLAN.md): decisions, number format, message decision log, design foundation, app shell, budgets, Home, Add, Inbox, Transactions, Accounts, Net worth, Investments, Stats, Month close, setup pages, final pass | An app designed for the iPhone and for the Mac; budgets; a training dataset of message decisions |
 
 The MVP is built and tested locally first (Phase 1) and deployed second (Phase 2). Each phase is small enough for an AI agent to complete, and is verified by the owner before the next one starts.
 
@@ -803,6 +877,22 @@ Placed in `data/` (never committed):
 | 2026-12-21 | **`POST /api/inbox` also takes a single message as a flat object, and reads the UTC offset from `receivedAt`** (v0.28) | In Shortcuts, a flat JSON body is one row per variable, while `{ messages: [ { … } ] }` needs an Array holding a Dictionary. A wrong nesting level fails silently in a background automation, which would only show as missing transactions. The ISO 8601 date the Shortcut sends already carries the offset. For the same reason the endpoint forgives the forms a Shortcut field produces (an empty string, a number as text), and a flat message defaults to `shortcut`: a 400 there loses the SMS with no visible error. A `Z` time leaves the offset empty because `toISOString()` always ends in `Z`, whatever the device's zone |
 | 2026-12-21 | **The service token is a Service Auth policy on the existing Access application, and the Worker accepts it only for `POST /api/inbox`** (v0.28) | Cloudflare issues one browser token per Access application (`aud`). A second application for `/api/inbox` would need its own login, which the installed app's background requests can't complete. Its overlap with the whole-app application isn't documented either. The Worker check (tested) is the scope: a leaked token can only add pending messages and can't read any |
 | 2026-12-21 | **The Mac sweep is run by hand from a terminal console, not hourly by `launchd`: the owner types how many days back to scan, and no position is saved; the server's raw deduplication drops what is already stored. The service token is kept in the Mac's Keychain** (v0.29; replaces the hourly job of v0.22–v0.28) | Owner: they run it when they choose (daily, weekly or monthly) and decide how far back. The server already stores one copy of a text within 24 hours of the same time, and a scan sends each SMS with its received time, so a re-scan needs no state on the Mac. The terminal app gets Full Disk Access once, rather than a background job. The Keychain keeps the secret encrypted and out of the repo, as for the backup job's Cloudflare token |
+| 2026-12-21 | **Milestone F, the UX overhaul (v0.30): the owner accepted every recommendation D1–D15 of UX_PLAN.md §7** | Owner's review of the app on 2026-12-21: it looks like a web page resized for each screen, Home mixes spending with wealth, Add has too many fields, and the Inbox doesn't show what will be recorded. The decisions below shape every screen, so they are settled once before anything is rebuilt |
+| 2026-12-21 | **D1 Navigation: phone tabs Home · Transactions · Inbox · Wealth · More, with a round add button beside the tab bar; Wealth = Net worth · Accounts · Investments; on the Mac a grouped sidebar** (v0.30, §6.12) | One job per tab; Accounts and Portfolio were hidden in More. Five tabs is the most an iPhone tab bar shows; the add button stays within thumb reach without taking a tab |
+| 2026-12-21 | **D2 Number format: Indian grouping by default for every currency; whole units in totals, exact amounts in lists and balances; compact only on chart axes and small tiles** (v0.30, §6.12) | Owner reads amounts in lakhs and crores. Mixed paise in totals made figures side by side inconsistent. "Cr" also means credit on Indian statements, so compact figures stay out of lists |
+| 2026-12-21 | **D3 Add offers Expense · Income · Transfer up front; Refund, Buy and Sell investment under More; Record refund on an expense; Invest and Redeem also on an instrument's page** (v0.30, §6.2) | Three types cover almost every entry; six in a grid slowed every add. Rarer types stay one tap away (Apple HIG, NN/g: three segments at most up front) |
+| 2026-12-21 | **D4 "Other" at the sub-category level records the parent category itself, shown as "Food › Other"** (v0.30, §6.2) | No new rows under every category, and totals per category are unchanged |
+| 2026-12-21 | **D5 A sub-category under several categories is a separate sub-category with the same name, shown with its parent** (v0.30, §6.2) | Already allowed by the schema. Linking one sub-category to several parents would make totals per parent ambiguous |
+| 2026-12-21 | **D6 Budgets: a monthly limit per top-level category, carried forward until changed (from this month or only this month), entered in any currency and converted once when saved; linear pace with Due at once for fixed bills; no rollover and no income budgets; the total is the sum of the limits plus Unbudgeted** (v0.30, §6.11) | The owner's request (set once, moves to every month, any currency, spent vs limit vs linear pace). Dated rows carried forward keep history without a month-start job. Converting once matches how transactions are converted. Rollover and sub-category limits can be added later |
+| 2026-12-21 | **D7 Bank logos are downloaded once from public-domain or CC0 sources or the institution's own site icon and bundled with the app; a coloured monogram otherwise; never fetched at runtime** (v0.30, §6.1) | Works offline, needs no API key, and no third party learns which banks are used. Brandfetch's free tier forbids storing its logos; logo.dev needs a key |
+| 2026-12-21 | **D8 Amount entry: an in-app keypad with + − × ÷ on touch screens; a text field that accepts sums on the Mac** (v0.30, §6.2) | The iPhone's decimal keyboard has no operators and overlays part of the form in a home-screen web app |
+| 2026-12-21 | **D9 Inbox bulk confirm: "Confirm N ready" for complete items without warnings, at most 25 at a time, with one Undo** (v0.30, §6.7) | Most items need only a glance; complete items with no warning are safe to batch, and Undo replaces a confirmation dialog |
+| 2026-12-21 | **D10 Message decision log kept for good; exported only to a file saved on the Mac; no hosted service** (v0.30, §6.7, §6.10) | The data is for training a small local model later; every decision counts, and nothing private leaves the owner's devices (R10) |
+| 2026-12-21 | **D11 Theme follows the system, with Light or Dark per device in Settings** (v0.30, §6.12) | The system default stays; a per-device override costs little |
+| 2026-12-21 | **D12 iOS-style surfaces, the system font, and the existing teal accent** (v0.30, §6.12) | Looks like an app on the iPhone; the teal is already the app icon and theme colour |
+| 2026-12-21 | **D13 Add and Edit open as a side panel from 1024 px, a centred dialog at 640–1023 px, a sheet on phones** (v0.30, §6.2) | On the Mac the list stays visible while entering; on the phone a sheet keeps the page underneath and its scroll position |
+| 2026-12-21 | **D14 Limits are edited on a Budgets page and with Edit limit in a category's sheet on Home** (v0.30, §6.11) | One place to plan the month, and a shortcut where a category's spending is seen |
+| 2026-12-21 | **D15 Stats and Investments offer both YTD (January–December) and FY (April–March); realised P&L is shown for the FY** (v0.30, §6.6, §6.9) | A calendar year suits spending trends; the Indian financial year (April–March) is the one that matters for realised gains |
 | 2026-12-19 | **No email capture channel; bank messages arrive by SMS (iPhone Shortcut, Mac sweep) or paste, and statements are the safety net** (v0.22; drops the Gmail → Apps Script channel, Q6) | Owner: the banks and cards don't send an email alert for every debit, so email can't back up SMS, and the script would be one more thing to maintain. The `email` value of a transaction's `source` stays (no schema change) but is unused |
 | 2026-12-19 | **Update value on every account, with a required reason** (v0.21): the difference is one adjustment on the chosen date, in "Unaccounted" on Total Cash accounts and in a new system category "Value change" on `other` accounts, which is neither income nor spending. It also settles how an `other` account's value is entered between closes (Phase 8.7) | Owner's choice: when a balance is wrong, override it and note why. As a transaction it keeps the ledger, the month close and the reports in agreement, and reuses the locked-month rules, editing and the history. Money missing from a cash account is still spending nobody recorded, so it stays visible as Unaccounted |
 | 2026-12-19 | **Live months' Asset Value = holdings at month-end prices + `other` accounts' closing balances** (v0.21); a month locks only with a price for every held instrument, fetched in its own request when the close opens and editable until the lock | Market gain becomes real (Phase 8.7). Fetching about 30 prices during the month page's own load would break the Workers 10 ms CPU limit |
@@ -851,6 +941,7 @@ Placed in `data/` (never committed):
 | 2026-12-18 | v0.8 | §6.9 rewritten for Phase 6: the Reports page (period, filters, currency), month figures for imported and live months (report scope = every account, savings and savings rate, recorded and unexplained Unaccounted), the charts (including spending by label and an account's balance over time), filters, quarterly bars for long periods, drill-down, the currency view at month-end rates. §6.10: CSV format and an in-app Download backup. §5, §6.2, §6.3 and §8 (`report_rate`) updated to match. |
 | 2026-12-18 | v0.9 | Phase 5 decisions: labels can change in locked months (§6.2, §6.4); imported months can be unlocked and keep the sheet's figures when locked again; re-run rules with stable ids (§6.5). |
 | 2026-12-18 | v0.10 | Phase 6 checked against what Phase 5 built: in reports, a combined month's transactions count in the next month; an edited imported month keeps the sheet's Savings, and its unexplained Unaccounted absorbs the change in spending (§6.5, §6.9); imported months show their figures and savings rate while unlocked. |
+| 2026-12-21 | v0.30 | Milestone F, the UX overhaul ([UX_PLAN.md](UX_PLAN.md)): the owner accepted D1–D15 as recommended (decision log). §4 one app, two designs; §5 F9 renamed Stats, new F11 Budgets and F12 Message decision log; §6.1 logos (D7), account cards and pages; §6.2 category icons and colours, "Other" (D4), shared sub-category names (D5), the new Add and Edit (D3, D8, D13); §6.3 currency chip; §6.4 the close as a checklist then a review; §6.6 Portfolio renamed Investments, net worth on its own page, YTD and FY (D15); §6.7 items shown as their record, Confirm all ready (D9), message decision log (D10); §6.9 Stats with drill-down and why net worth changed; §6.10 Message dataset, last backup time; new §6.11 Budgets (D6, D14); new §6.12 Layout and navigation (D1, D2, D11, D12); §8 `category_limit`, `message_event`, category icon and colour; §10 Milestone F. |
 | 2026-12-21 | v0.29 | §6.7 channel 2: the Mac sweep is a terminal console run by hand (`pnpm sms:sweep`): how many days back, counts and an optional list, a confirm, no saved position; raw deduplication covers re-scans, and a pasted copy carries the paste time; §4, §7.1, §7.3 no hourly job; §7.5 the token in the Mac's Keychain. |
 | 2026-12-21 | v0.28 | §6.7 what a channel sends: one flat message (channel `shortcut` by default) or a list, the UTC offset read from `receivedAt` (`Z` leaves it empty), empty strings and numeric-text coordinates accepted; §7.5 a Service Auth policy on the existing Access application, and the Worker accepting the token (by its Client ID) only on `POST /api/inbox`. |
 | 2026-12-21 | v0.27 | §6.7 where the work runs (the app parses, the server stores), account matching by digits with bank aliases, raw duplicates within 24 hours, Ignore with Undo, the Inbox tab in place of Accounts, Make template moved to Phase 9c; §8 `raw_message` status, `sms_template` for the owner's own templates; §10 9c. |

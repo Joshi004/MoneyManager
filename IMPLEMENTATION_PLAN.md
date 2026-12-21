@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
-| **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) |
+| **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) · [UX_PLAN.md](UX_PLAN.md) (Milestone F, the UX overhaul: phases U0–U16) |
 | **Last updated** | 2026-12-21 |
-| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production |
+| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production. Milestone F: U0 🔍 (SPEC v0.30); U1 next |
 
 ## How to read this document
 
@@ -44,6 +44,7 @@ It has two readers:
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
 | 14 | Extras backlog | E | varies | ⬜ | |
+| U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🟨 U0 🔍 | |
 
 **Size:** **S** about one agent session · **M** one or two sessions · **L** several sessions.
 
@@ -55,7 +56,8 @@ It has two readers:
 | **B. Replace the cash sheet** | Phase 6 | You stop updating the monthly cash sheet; history since 2020 is in the app |
 | **C. Replace the portfolio sheet** | Phase 8 | You stop updating the portfolio sheet |
 | **D. Automatic capture** | Phase 12 | Most expenses arrive by themselves; month end takes minutes |
-| **E. Polish** | Phase 14 | Offline entry, budgets and extras |
+| **E. Polish** | Phase 14 | Offline entry and extras |
+| **F. UX overhaul** | Phase U16 ([UX_PLAN.md](UX_PLAN.md)) | The app is designed for the iPhone and for the Mac separately: a spending-first Home with budgets, a faster Add, an Inbox that shows what will be recorded, a Wealth area (net worth, accounts, investments), Stats with drill-down, and a dataset of your decisions on bank messages |
 
 ---
 
@@ -1398,7 +1400,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Item | What it does | Notes |
 |---|---|---|
-| Budgets | A monthly budget per category, with progress bars and an alert near the limit | |
+| Budgets | Moved to [UX_PLAN.md](UX_PLAN.md) U5 (SPEC v0.30 §6.11). An alert near a limit waits for notifications (10c) | Moved |
 | Auto-confirm rules | Trusted recurring items (e.g. Netflix on the HDFC card) skip the Inbox | Opt-in per rule |
 | Month-end reminder | A notification on the 1st: "Close last month" | Needs 10c |
 | XIRR | True annual return per holding and overall | |
@@ -1454,6 +1456,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-21 | Milestone F, the UX overhaul (SPEC v0.30): phases U0–U16 planned in UX_PLAN.md, with one row in the status dashboard; the owner accepted D1–D15 as recommended (U0). Phase 14's Budgets item moved to U5 |
 | 2026-12-21 | Phase 10b ✅ on the owner's word |
 | 2026-12-21 | Phase 10b reworked (SPEC v0.29): the Mac sweep is a terminal console run by hand (`pnpm sms:sweep`) that asks how many days back to scan; no launchd job and no saved position; the token in the Keychain. Checklist 10b.1–10b.5, 🙋 and 🧪 rewritten |
 | 2026-12-17 | First version: milestones A–E, phases 1–14, agent rules, Definition of Done, owner actions and verification for every phase |

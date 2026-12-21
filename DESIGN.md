@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **What this is** | How the app is built: structure, data model, API, screens, calculations and key decisions |
-| **Read with** | [SPEC.md](SPEC.md) (what and why) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (phases) · [AGENTS.md](AGENTS.md) (rules) |
-| **Last updated** | 2026-12-19 (Phase 8) |
+| **Read with** | [SPEC.md](SPEC.md) (what and why) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (phases) · [UX_PLAN.md](UX_PLAN.md) (Milestone F, the UX overhaul) · [AGENTS.md](AGENTS.md) (rules) |
+| **Last updated** | 2026-12-21 (Milestone F planned, SPEC v0.30; §24 stub) |
 
 Every phase updates this document for the tables, endpoints, screens and jobs it adds or changes.
 
@@ -913,3 +913,19 @@ SPEC §6.7 channel 2, v0.29. A terminal console the owner runs by hand: `pnpm sm
 - **Console** (`cli.ts`): a status header (server, token, database readable, last scan) and a menu: 1 scan, 2 set or replace the token, 3 forget it, 4 server address, q. A scan asks how many days back (default: back to the day of the last scan, or 1), prints received → passing → filtered counts, what was left out and skipped, offers the list (time, sender, first line), confirms, sends, and prints new vs already in the app with the Inbox link. Its own line queue keeps piped answers (readline drops lines that arrive while no question is waiting).
 - **Secrets** (`keychain.ts`): generic passwords `money-manager-inbox` / `client-id` and `client-secret` in the login Keychain, through `security`. The secret is typed at `security add-generic-password … -w`'s own hidden prompt (readline is closed while it has the terminal), so it never appears in argv, on screen, in a file or in a log.
 - **Settings** (`config.ts`): `~/Library/Application Support/MoneyManager/sms-sweep.json` (or `--config`) holds `serverUrl` and `lastScan` (`at`, `days`, `sent`, `added`, `duplicates`), no secrets. A last scan is recorded only when everything was sent (or nothing passed).
+
+## 24. Layout and navigation (Milestone F)
+
+SPEC §6.12, v0.30; the target, wireframes and phases are in [UX_PLAN.md](UX_PLAN.md) §5–§6. **Stub:** nothing here is built yet. U3 fills in the design system and U4 the shell; until then §7 describes the screens as they are.
+
+**Target structure**
+- Three layouts over one set of routes: phone (width < 640 px or height < 500 px; tab bar and a round add button, bottom sheets), tablet or narrow window (640–1023 px; icon rail, centred dialogs), desktop (≥ 1024 px; grouped sidebar, side panels ≈ 440 px, keyboard shortcuts, ⌘K). A `useLayout()` hook (width, height, `pointer`) decides only these structural swaps; everything else is CSS (container queries, `pointer-coarse:` / `pointer-fine:`).
+- Phone tabs: Home · Transactions · Inbox · Wealth (Net worth · Accounts · Investments) · More. The desktop sidebar groups Wealth, Planning (Budgets, Stats, Month close) and Setup.
+- Routes added or renamed: `/net-worth`, `/accounts/:id`, `/investments…` (was `/portfolio…`), `/budgets`, `/stats` (was `/reports`), `/dev/gallery` (development builds only). `/reports…` and `/portfolio…` redirect for good, query kept. The month, filters, selection and the open sheet or panel live in the URL; `/add` and `/transactions/:id` open over the page they came from (background location).
+
+**Component kit (U3)**
+- Tokens in `index.css`: type scale per pointer, spacing on an 8 pt rhythm, neutral greys and the teal accent, meaning colours (income, warning, over budget), twelve category colours and fixed wealth-class colours, each with a light and a dark value; theme System / Light / Dark per device (D11).
+- Primitives in `components/ui/` (Radix as today), plus a draggable sheet and the ⌘K list on `@base-ui/react`; `CategoryIcon` (a curated set of about 60 lucide icons on a coloured tile), `InstitutionLogo` (bundled files listed in a `SOURCES.md`, monogram fallback; D7), `MoneyInput` with the currency chip, `Disclosure`; skeletons, empty and error states; toasts with Undo.
+- Development only: `@axe-core/playwright`, `@vite-pwa/assets-generator`; a Playwright screenshot set at 430 × 932 and 1440 × 900, light and dark.
+
+**Who owns the shared files** (UX_PLAN.md §5.6): `index.css` and `components/ui/` belong to U3; `app-shell.tsx`, `page-header.tsx`, `router.tsx` and `routes/more.tsx` to U4. Later phases add to them but don't restyle them.

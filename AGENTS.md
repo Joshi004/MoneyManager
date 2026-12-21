@@ -7,10 +7,12 @@ Read these before doing anything:
 | [SPEC.md](SPEC.md) | **What and why**: the single source of truth for behaviour |
 | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | Phases in order, each with a checklist, owner actions and verification. Its §3 "Rules for AI agents" is authoritative; this file summarises it |
 | [DESIGN.md](DESIGN.md) | **How it's built**: tables, endpoints, screens, calculations, decisions. Keep it current |
+| [UX_PLAN.md](UX_PLAN.md) | Milestone F, the UX overhaul: phases U0–U16, run exactly like the phases above (same rules, Definition of Done and completion record), with the owner's decisions D1–D15 (SPEC v0.30) |
+| [docs/ux/research/](docs/ux/research/) | The research notes behind UX_PLAN.md; each U-phase links the sections it needs |
 
 ## How to work
 
-- Work on **one phase**: the one the owner names, otherwise the first phase that isn't ✅. Read the previous phase's completion record first.
+- Work on **one phase**: the one the owner names, otherwise the first phase that isn't ✅. Read the previous phase's completion record first. U-phases (UX_PLAN.md) follow the order of its §1 dashboard.
 - Build only what the phase lists as in scope. If something from a later phase seems needed, ask.
 - At a 🙋 item, stop and ask the owner. Never pretend an owner step was done.
 - To change what gets built: update **SPEC.md first** (changelog + decision log), then IMPLEMENTATION_PLAN.md, then the code.

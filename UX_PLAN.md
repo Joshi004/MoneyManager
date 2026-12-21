@@ -1,0 +1,1710 @@
+# MoneyManager: UX overhaul plan (Milestone F)
+
+| | |
+|---|---|
+| **What this is** | The plan to redesign how the app looks and works on the iPhone and on the Mac: what changes, in what order, and why. Each phase is sized for one agent session (S) or a few (M, L) |
+| **Read with** | [SPEC.md](SPEC.md) (behaviour, the source of truth) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (rules R1–R24 in §3, Definition of Done in §4, phase template in §6) · [DESIGN.md](DESIGN.md) (how it's built) · research notes in [docs/ux/research/](docs/ux/research/) |
+| **Status** | Proposed 2026-12-21. The owner accepted every decision in §7 as recommended (2026-12-21); SPEC.md v0.30 records them (Phase U0 🔍). Nothing else is built yet |
+| **Sources** | The owner's review of the app on 2026-12-21 (§2); an audit of the code and of screenshots at 430 × 932 (iPhone 15 Pro Max) and 1440 × 900 (§3); web research per area, December 2026 ([docs/ux/research/](docs/ux/research/), summarised in each phase) |
+
+## How to use this plan
+
+- **U-phases run exactly like the phases in IMPLEMENTATION_PLAN.md**: the same rules (R1–R24), the same Definition of Done, the same completion record. Until U0 has updated SPEC.md, SPEC.md wins wherever the two disagree.
+- **Starting a phase** (fresh agent session):
+  ```
+  Read AGENTS.md, SPEC.md, IMPLEMENTATION_PLAN.md, DESIGN.md and UX_PLAN.md.
+  Implement Phase U<N> of UX_PLAN.md, following the "Rules for AI agents" in IMPLEMENTATION_PLAN.md §3.
+  Read the research notes the phase links to. Start by summarising what you will build and listing anything you need from me.
+  ```
+- **One phase at a time**, in the order of §1, each verified by the owner before the next (R1, R24). Phases marked *parallel-safe* touch disjoint files and may run in separate worktrees if the owner asks for it.
+- **Nothing disappears silently** (R2): every feature that exists today stays reachable. When a phase moves something, its 🧪 steps say where it went.
+- **Tests follow the screens**: E2E specs find elements by accessible name (`getByLabel('Amount')`, `getByRole('button', { name: 'Add expense' })`, `getByRole('navigation', { name: 'Main' })`). Keep those names where the meaning is unchanged; when a control changes kind (a native `<select>` becoming a sheet), update `e2e/helpers.ts` and the affected specs **in the same phase**. Every phase adds or updates E2E tests for what it changes (AGENTS.md).
+- **Screens are checked at two sizes**: 430 × 932 (iPhone 15 Pro Max, touch) and 1440 × 900 (Mac, pointer), in light and dark. From U3 on, each phase adds its screens to the Playwright screenshot set (U3.9) and the agent looks at the images before handing over (R23).
+- **Agents tick checklist items** as they finish them, so a later session can resume. Deviations go in the completion record; behaviour changes go in SPEC.md first (R4).
+
+---
+
+## 1. Status dashboard
+
+| Phase | Name | Size | Depends on | Status | Verified on |
+|---|---|---|---|---|---|
+| U0 | Decisions and spec | S | — | 🔍 | |
+| U1 | Indian number format everywhere | S | U0 | ⬜ | |
+| U2 | Message decision log (data for a future model) | M | U0 | ⬜ | |
+| U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | ⬜ | |
+| U4 | App shell and navigation | M | U3 | ⬜ | |
+| U5 | Budgets: monthly limits per category | M | U4 | ⬜ | |
+| U6 | Home: this month's spending | M | U5 | ⬜ | |
+| U7 | Add and edit a transaction | L | U4 | ⬜ | |
+| U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
+| U9 | Transactions list | M | U7 | ⬜ | |
+| U10 | Accounts | M | U4 | ⬜ | |
+| U11 | Net worth | M | U10 | ⬜ | |
+| U12 | Investments (was Portfolio) | M | U4 | ⬜ | |
+| U13 | Stats (was Reports) | L | U11 | ⬜ | |
+| U14 | Month close | M | U5, U10, U11 | ⬜ | |
+| U15 | Categories, Settings, Backup & export, System status | M | U4 | ⬜ | |
+| U16 | Final pass: accessibility, performance, consistency | M | U1–U15 | ⬜ | |
+
+**Status values** as in IMPLEMENTATION_PLAN.md: ⬜ Not started · 🟨 In progress · ⏸️ Waiting on owner · 🔍 Ready for your review · ✅ Done.
+
+**Build order:** U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U11 → U12 → U13 → U14 → U15 → U16.
+
+**Why this order**
+1. **U0 first.** A handful of choices (§7) shape every screen: the tab bar, what Add offers, how budgets behave, where logos come from. Settling them once avoids rebuilding screens.
+2. **U1 and U2 are small and independent of the redesign**, and each pays off at once. U2 goes early on purpose: every day without it is a day of the owner's decisions on messages that isn't recorded.
+3. **U3 and U4 come before any page.** Every later page then uses the same tokens, components, icons, logos and navigation, so no page is redesigned twice.
+4. **U5–U9 are the daily screens**, in the order of the owner's feedback: Home with budgets, then Add, the Inbox and the list.
+5. **U10–U12 are the wealth area**: accounts, net worth, investments.
+6. **U13–U14 explain the money**: Stats reuses the net-worth figures of U11; the month review reuses budgets (U5) and account cards (U10).
+7. **U15–U16 finish**: setup pages, then one pass over accessibility, performance and consistency.
+
+**Where it fits with IMPLEMENTATION_PLAN.md**
+- Phases 8 and 9a are built and await the owner's 🧪 verification; that can happen at any time.
+- 9c (Make template), 10c (notifications), 11–12 (statements) and 13 (offline) don't depend on this plan. Recommended: U0–U9 first, then 9c and 11, because they add actions to the redesigned Inbox (U8) and Month close (U14) rather than to screens about to be replaced.
+- Phase 14's **Budgets** item moves here (U5). Its **Worker CPU** item gets a head start from U6: Home stops loading every account balance on each visit.
+- **Parallel-safe** after U4 (disjoint files): U10 ∥ U12, U12 ∥ U15, U13 ∥ U15.
+
+---
+
+## 2. What the owner asked for (2026-12-21)
+
+The owner's notes (`tod0.md`, 2026-12-21), restated precisely, with the phase that delivers each. This table is the acceptance list for the milestone. FB numbers name feedback items; SPEC's F1–F10 name features.
+
+| # | Feedback | Phase |
+|---|---|---|
+| FB1 | Show numbers in the Indian number system | U1 |
+| FB2 | Home shows the current month's spending so far, for every category | U6 |
+| FB3 | A monthly limit per category, set once and carried to every following month until changed; entered in any currency and converted to the base currency internally, as transactions are; for each category show the amount spent so far, the limit, and what would have been spent by today if spending were linear through the month | U5, U6 |
+| FB4 | Home is for managing expenses: add or fix an expense quickly and see this month's spending. No account list, portfolio or investment figures there; recent transactions if there is room | U6 |
+| FB5 | Inbox: see at a glance exactly what each message will add. Tapping an item opens the same form as Edit, prefilled, so anything can be changed | U8 |
+| FB6 | Add: drop the "Redeem" type unless it's really needed. No "Paid in another currency" option: tap the currency on the amount (e.g. "INR") to change it, and the app converts. Show categories only; after one is tapped, show its sub-categories only, with "Other" at both levels. A sub-category may appear under more than one category. Merchant matters little: when filled in, keep it collapsed and expandable. Overall: professional, quick, pleasant | U7 |
+| FB7 | For every captured message, keep the raw message and what was done with it (what it became, or that it was ignored), as data to train a small model later | U2 |
+| FB8 | Rework the whole experience so it works well in a laptop browser and on a phone, each designed for its screen rather than one layout resized, and looks like a mobile app, not a web page | U3, U4, every page |
+| FB9 | Redesign Accounts: each account as a card, used wherever accounts appear, with its bank's logo (from the internet) so it's recognisable at a glance | U3, U10 |
+| FB10 | Rename Portfolio to Investments: a page only about stocks and mutual funds, designed separately for mobile and desktop | U12 |
+| FB11 | A Net worth page: bank accounts, credit cards, investments and every other asset in one unified, professional view | U11 |
+| FB12 | Rename Reports to Stats; rethink its UX and which charts it shows; clicking a chart point shows what happened there, with drill-down (e.g. why net worth fell in a month) | U13 |
+| FB13 | Rethink the month close: more value from the page, easier to read, more professional | U14 |
+| FB14 | Rethink Categories, Settings, Backup & export and System status | U15 |
+| FB15 | Rethink where everything sits across the app, researched for laptop and phone separately: adding expenses, seeing what's happening with the accounts, overall visibility | U0, U4 |
+
+---
+
+## 3. Where the app is today
+
+Audit of the code (`apps/web/src`, ~12,800 lines) and of the running app with the owner's local data, at 430 × 932 and 1440 × 900.
+
+**Structure and layout**
+- Every screen is one centred column, `max-w-3xl` (`max-w-6xl` on Portfolio), on every screen size. The desktop is the phone layout with wide empty margins; nothing uses the width (no side panels, no multi-column dashboards, no tables except Portfolio's holdings).
+- Phone tab bar: Home · Transactions · ＋ (Add) · Inbox · More (`components/app-shell.tsx`). Accounts, Portfolio, Reports, Month close, Categories, Settings, Backup & export and System status are all one level down in More, a plain list.
+- Desktop sidebar: the same five items in tab order (Add transaction as a filled button between Transactions and Inbox; More listed although its items follow it), then Accounts, Portfolio, Reports. Month close and the setup pages are only inside More.
+- Add, Edit and the Inbox's Edit are full pages; returning loses the scroll position of the page you came from. Dialogs become bottom sheets on phones (`components/ui/dialog.tsx`) but can't be dragged to dismiss and have no detents.
+- Many headers carry "Updated just now" and a refresh button (`SyncIndicator`), which reads as a web page and adds noise on every screen.
+
+**Visual language**
+- Plain bordered cards on a near-white background, grey uppercase section titles, outline buttons and chips; the teal accent is used for the tab bar's ＋ and for links.
+- No visual identity for categories (no icons, no colours) or accounts (no logos). Transaction rows lead with a generic arrow per type (`components/transaction-row.tsx`).
+- Filters are native `<select>`s: four on Transactions (two rows on a phone), five on Reports.
+- Empty states are dashed boxes with a small icon; loading is grey bars.
+
+**Numbers**
+- Digit grouping is international by default (`DEFAULT_SETTINGS.digitGrouping = 'international'` in `packages/core/src/schemas.ts`): ₹1,234,567.89 rather than ₹12,34,567.89. An "Indian" option exists in Settings.
+- Chart axes ignore that setting: `compactTick` in `apps/web/src/lib/chart-format.ts` always gives K and M ticks (500K, 1M, 1.5M), never lakh or crore.
+- Decimals are inconsistent: totals show paise when they aren't whole, so a tile reading ₹1,234,567.89 sits next to one reading ₹987,654 (Reports). Long P&L figures wrap mid-number on the phone, the percent sign falling onto its own line (Portfolio).
+- System status prints dates with the browser's `toLocaleString()`.
+
+**Screen by screen**
+- **Home** (`routes/home.tsx`): month picker; spending and income totals; spending by category (bars); every account balance grouped by type; net worth with its parts; an Investments card; the last 10 transactions. No budgets, no pace, no prompt for the Inbox. On a month with nothing recorded yet, the first screen is an empty dashed box followed by a list of balances.
+- **Add / Edit** (`routes/transaction-form.tsx`, 1,328 lines): six types in a 3 × 2 grid (Expense, Income, Transfer, Refund, Invest, Redeem); three shortcut chips (Pay card bill, Lend, Get repaid); the amount with a static currency label; a "Paid in another currency" chip that opens a second currency select and amount; about 25 category chips (six recent ones labelled "Parent › Child", then every top-level category, then the chosen category's sub-categories); a native account `<select>`; a native date input; merchant, note and labels, all expanded. The sticky Save button covers the category chips while scrolling.
+- **Inbox** (`routes/inbox.tsx`): each card shows a title (merchant, else category, else type), the type, day and time, the amount, badges (flags, account name, "2 messages"), the raw SMS clamped to two lines, inline selects for anything missing, and Confirm / Edit / Merge / Ignore. The category and the account that will be recorded aren't shown together as the resulting record; Edit opens the full-page form and comes back.
+- **Transactions** (`routes/transactions.tsx`): month picker, search, four native selects, rows grouped by day; no daily totals.
+- **Accounts** (`routes/accounts.tsx`): list rows (name, type, balance) in groups with totals; add/edit in a long dialog with cards, names and Update value. No account page of its own: tapping an account on Home opens the filtered transaction list.
+- **Portfolio** (`routes/portfolio.tsx`, `instrument.tsx`): totals card, stocks and funds cards, Check with Kite and Update prices, warnings, a Holdings / Allocation switch, rows on phones and the sheet's eleven columns on wide screens.
+- **Reports** (`routes/reports.tsx`, 1,130 lines): native selects for period, currency and three filters; summary tiles; eight charts stacked in one long column, each with a Table view; tapping a bar selects a month and shows links. Net worth appears only as one line in "Total Cash and net worth", with no explanation of a month's change.
+- **Month close** (`routes/months.tsx`, `month-close.tsx`): a list of months with "Imported" and "Locked" badges on every row; the month page is tables of figures (accounts, tally, sheet figures, categories); the wizard has three steps (Balances, Review, Lock).
+- **More, Categories, Settings, Backup & export, System status**: plain lists and cards. Settings shows digit grouping and a base-currency note that still refers to Phase 3 ("Until then, totals are shown separately for each currency").
+
+**Technical facts that shape the plan**
+- Data reaches screens only through hooks in `apps/web/src/data/` (R18); redesigns change screens and components, not the data layer.
+- The main JavaScript chunk is ~763 kB: `@mm/parsers` loads on every screen for the Inbox badge (Phase 9b known issue). Recharts is already split into the Reports chunk.
+- `GET /api/summary` (Home) loads every confirmed transaction to compute all account balances on each request (`apps/api/src/routes/summary.ts`); the Phase 14 "Worker CPU" item measured it at 7–19 ms of CPU.
+- `GET /api/reports` month figures (`ReportMonth` in `packages/core/src/reports.ts`) carry income, spending, recorded and unexplained unaccounted, savings, net invested, Total Cash and CashAsset Eq, but not the FX effect or market gain that explain a change in net worth. `month_closes` stores both for locked months (`fx_effect`, `market_gain`).
+- Category totals in the summary are rolled up to top-level categories (`CategoryTotal` in `packages/core/src/schemas.ts`).
+- Sub-categories already may share a name across different parents: names are unique only among active siblings (DESIGN.md §3 `categories`).
+- The parsers already name each message's bank (`Parsed.institution`, keys such as `hdfc`, `axis`, `sbi`, `pnb`, `mashreq`, `dcb`, `indiapost` in `BANK_ALIASES`, `packages/parsers/src/match.ts`) and its template (`Parsed.template`).
+- E2E: 79 tests in 18 specs, run in order against one database. Nine assertions use amounts of ₹1,00,000 or more in international grouping (`01-owner-scenario`, `10-reports`); `03-categories-settings` tests the Indian option.
+
+---
+
+## 4. Principles
+
+These hold in every phase. A phase that has to break one says so in its completion record.
+
+1. **Two designs, one app.** The phone (touch, one hand, sheets, a tab bar) and the Mac (pointer and keyboard, a sidebar, several panes) get layouts designed for each, over the same routes, hooks and components. Components switch by viewport and pointer, not by scaling.
+2. **One job per screen.** Home: this month's spending. Transactions: the ledger. Inbox: review captured messages. Wealth: what you own and owe. Stats: understand the trends. Month close: reconcile and review a month. Setup pages: configure.
+3. **Recognisable at a glance.** Every category has an icon and a colour; every account shows its bank's logo; every amount follows the same sign and colour rules (R22).
+4. **Numbers come first.** Indian grouping, tabular figures, one decimal policy (whole rupees in totals, exact amounts where they matter), large amounts that never wrap.
+5. **Summaries first, details on request.** The default view answers the common question; details sit one tap away (disclosure, sheet, side panel), never in a wall of fields.
+6. **The fast path is short.** An expense in three taps after typing the amount: smart defaults (today, the last account, a suggested category), nothing optional in the way.
+7. **Calm and professional.** One accent colour, restrained use of colour for meaning, consistent spacing and motion, no decorative clutter, no web-page chrome.
+8. **Native where it counts.** Safe areas, sheets that can be dragged, tab bars that remember scroll position, no input zoom, instant feedback on tap, the system pickers where they are better.
+9. **Accessible.** 44 px tap targets (R21), contrast, labels on every control (the E2E suite depends on them too), reduced motion respected.
+
+---
+
+## 5. Target structure
+
+### 5.1 Three layouts over one set of routes
+
+| Layout | When | Navigation | Where Add, Edit and details open |
+|---|---|---|---|
+| **Phone** | Width < 640 px, or height < 500 px (a phone held sideways) | Tab bar and a round add button | Bottom sheets that drag to dismiss; closing a month is full screen |
+| **Tablet or narrow window** | 640–1023 px | Icon rail on the left | Centred dialogs; pickers as popovers |
+| **Desktop** | ≥ 1024 px (the Mac at 1440 × 900) | Grouped sidebar, keyboard shortcuts, ⌘K | Side panels beside the list (≈ 440 px); pickers as popovers |
+
+- One `useLayout()` hook (width, height, `pointer`) decides only these structural swaps; everything else is CSS (container queries, `pointer-coarse:` / `pointer-fine:`). Density follows the pointer: rows ≥ 44 px with touch, 32–36 px with a mouse.
+- The month, filters, the selection and the open sheet or panel live in the URL: Back closes a sheet, reloading keeps the view, and a link opens the same view on the other device.
+- Sheets never stack: a picker opened from the Add sheet replaces its content and shows a back chevron.
+
+### 5.2 Phone
+
+```
+┌─────────────────────────────────────┐
+│▓▓▓▓▓▓▓▓▓▓ status bar ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│  drawn under the status bar; header padded by the safe area
+│ December                        ⋯   │  large title; shrinks into the bar as the page scrolls
+│                                     │
+│   …page…                            │
+│                                     │
+│ ╭───────────────────────────────╮╭─╮│
+│ │ ⌂     ≡      ✉³     ◔     ⋯  ││+││  translucent tab bar + the add button (56 px),
+│ │Home Trans.  Inbox Wealth More ││ ││  above the home indicator
+│ ╰───────────────────────────────╯╰─╯│
+└─────────────────────────────────────┘
+```
+- **Tabs (D1):** Home · Transactions · Inbox (badge: items waiting) · Wealth · More. Each tab keeps its scroll position and last sub-page; tapping the current tab returns to its top.
+- **Add button:** "Add transaction", at the bottom right of every root page (thumb reach); hidden while a sheet or the keyboard is open.
+- **Wealth:** a segmented control at the top, **Net worth · Accounts · Investments** (`/net-worth`, `/accounts`, `/investments`); the tab reopens the last segment.
+- **More:** a grouped list. *Planning*: Budgets, Stats, Month close (showing "November is ready to close" when due). *Setup*: Categories, Settings. *Data*: Backup & export, System status (showing the worst job state).
+
+### 5.3 Desktop
+
+```
+┌──────────────────┬──────────────────────────────────────────────────────────────┐
+│ MoneyManager     │ Transactions     ‹ Dec 2026 ›    [🔍 Search   /]          ⋯   │
+│ [+ New        N] │─────────────────────────────────────────────┬────────────────│
+│ [⌕ Go to…    ⌘K] │ table or list                               │ side panel     │
+│                  │                                             │ (Add, Edit, a  │
+│ Home             │                                             │ selected item) │
+│ Transactions     │                                             │                │
+│ Inbox         12 │                                             │                │
+│ WEALTH           │                                             │                │
+│ Net worth        │                                             │                │
+│ Accounts         │                                             │                │
+│ Investments      │                                             │                │
+│ PLANNING         │                                             │                │
+│ Budgets          │                                             │                │
+│ Stats            │                                             │                │
+│ Month close      │                                             │                │
+│ SETUP            │                                             │                │
+│ Categories       │                                             │                │
+│ Settings         │                                             │                │
+│ Backup & export  │                                             │                │
+│ System status    │                                             │                │
+└──────────────────┴─────────────────────────────────────────────┴────────────────┘
+```
+- **Keys:** `N` new transaction · `/` search · ⌘K go to a page or run an action · `j`/`k` move in a list · Enter open or save · ⌘Enter save and add another · Esc close · `?` list the keys.
+- Pages use the width: Home and Stats in two columns, Transactions and Investments as tables, the Inbox and Accounts as list and detail side by side.
+
+### 5.4 Pages and routes
+
+| Route | Page | Phone | Desktop | Phase |
+|---|---|---|---|---|
+| `/` | Home: this month's spending | Home tab | Two columns: categories; chart, Inbox, recent | U6 |
+| `/transactions` | Transactions | Tab; rows by day; filter chips | Table; `?txn=<id>` opens the side panel | U9 |
+| `/add`, `/transactions/:id` | Add, Edit | Sheet over the page it came from | Side panel (a dialog at 640–1023 px) | U7 |
+| `/inbox`, `/inbox/paste` | Inbox | Tab; cards by day | List and form side by side | U8 |
+| `/net-worth` **(new)** | Net worth | Wealth › Net worth | Page | U4 (moved cards), U11 |
+| `/accounts`, `/accounts/:id` **(new)** | Accounts, one account | Wealth › Accounts; an account as a pushed page | List and account side by side | U10 |
+| `/investments`, `/investments/:id`, `/investments/kite` | Investments (was Portfolio) | Wealth › Investments | Table | U4 (rename), U12 |
+| `/budgets` **(new)** | Budgets | More | Page with in-place editing | U5 |
+| `/stats` | Stats (was Reports) | More | Grid of cards; side panel for a selection | U4 (rename), U13 |
+| `/months`, `/months/:month`, `/months/:month/close` | Month close | More; closing is full screen | Page; closing in two columns | U14 |
+| `/more` | More | Tab | Its items are in the sidebar | U4 |
+| `/more/categories`, `/more/settings`, `/more/backup`, `/more/system` | Setup pages | More | Page | U15 |
+| `/dev/gallery` | Component gallery (development builds only) | | | U3 |
+
+**Redirects**, kept for good (R2): `/reports` → `/stats` and `/portfolio…` → `/investments…`, query strings kept.
+
+### 5.5 What moves where (R2)
+
+| Today | After | Phase |
+|---|---|---|
+| Home: account balances by type, net worth, the Investments card | The Net worth page | U4 |
+| Home: this month's income | Stats (Income and spending); Transactions filtered by Income | U6 |
+| ＋ inside the tab bar | A round add button beside the tab bar; `N` and **New** on the Mac | U4 |
+| More › Accounts, Portfolio | The Wealth tab (Accounts, Investments) | U4 |
+| More › Reports | More › Stats | U4 |
+| "Updated just now" and refresh in headers | A banner only when offline or a refresh failed; **Refresh** in More and ⌘K | U4 |
+| Add: Refund, Invest, Redeem as types | Add's **More** menu; **Record refund** on an expense; Invest and Redeem on an instrument's page | U7 |
+| Add: "Paid in another currency" | The currency chip on the amount | U7 |
+| Inbox: Edit as a full page | Tap the card: the form as a sheet (a pane on the Mac) | U8 |
+| Transactions: four selects | Filter chips with sheets | U9 |
+| Reports: eight charts in a column | Stats' cards (U13 maps each one) | U13 |
+| Month close: three steps | A checklist of four sections, then the month's review | U14 |
+
+### 5.6 Who owns the shared files
+
+So phases don't collide: `index.css` and `components/ui/` belong to U3; `app-shell.tsx`, `page-header.tsx`, `router.tsx` and `routes/more.tsx` to U4. Later phases add to them (a route, a component) but don't restyle them.
+
+---
+
+## 6. Design system direction
+
+U3 builds this; DESIGN.md §24 records it.
+
+| Area | Direction |
+|---|---|
+| **Feel** | Native on the iPhone: grouped inset lists on a grey page, large titles, sheets, a floating tab bar. A calm desktop app on the Mac: flat panes, 1 px separators, tables, side panels; shadows only on popovers and panels |
+| **Type** | The system font (SF Pro on Apple devices). Phone: body 17/22, secondary 15/20, captions 13/18 (minimum 11), large titles 34/41. Desktop: body 14/20, tables 13, titles 22–26. Every amount in `tabular-nums` and never wrapped: a long figure steps down one size instead of breaking |
+| **Colour** | Neutral greys and one accent, today's teal (D12), for primary actions, selection and links. Meaning: income green (a darker green for text, ≈ 4.5:1 on white; the bright one for bars and dots), expenses in the text colour, transfers muted (R22), warning amber, over budget red; a status always carries a word or an icon too. Twelve category colours of equal lightness; fixed colours for the wealth classes (cash, stocks, mutual funds, lent, other assets, card debt), the same on every page. A light and a dark value for each; AA contrast |
+| **Icons** | lucide for the interface. Each category: an icon from a curated set of about 60, on a coloured rounded tile. Each account: its institution's logo, or a monogram; cash, lent and other assets: a type icon |
+| **Numbers** | U1's policy (D2): Indian grouping; exact amounts in lists and wherever figures are compared with a statement; whole units in summaries; compact (₹12.3L) only on chart axes and small tiles, never in lists ("Cr" also means credit on Indian statements) |
+| **Space** | 8 pt rhythm; 16 px page margins on the phone, 24–32 px on the desktop; tap targets ≥ 44 px with touch (R21) |
+| **Motion** | Sheets and panels 200–250 ms ease-out; page push and pop with View Transitions (a slide on the phone, a fade on the desktop); none when the system asks for reduced motion. No animation library |
+| **Feedback** | A visible pressed state on every tap; toasts with Undo instead of a confirmation where an action can be undone (at the top on the phone, so the tab bar doesn't hide them; bottom right on the desktop); a confirmation only for destructive actions (R22) |
+| **States** | Loading: skeletons shaped like the content. Empty: one sentence and one action. Errors: inline, with Retry. Offline: one quiet banner |
+| **Theme** | System by default; Light or Dark per device in Settings (D11) |
+| **Libraries** | Keep Radix (today's primitives), Recharts (lazy-loaded), lucide, sonner. Add `@base-ui/react` for the draggable sheet and the ⌘K list (Vaul is unmaintained; cmdk is unmaintained and pulls in another dialog). Development only: `@axe-core/playwright`, `@vite-pwa/assets-generator`. No Motion, no Vaul, no cmdk |
+
+---
+
+## 7. Decisions for the owner
+
+U0 records the answers in SPEC.md (v0.30). Answer each with its letter or "as recommended"; the **Decided** column then gets the answer and the date.
+
+| # | Decision | Recommended | Other options | Phases | Decided |
+|---|---|---|---|---|---|
+| D1 | Phone navigation | **(a)** Tabs Home · Transactions · Inbox · Wealth · More, and a round add button at the trailing end of the tab bar. Wealth = Net worth · Accounts · Investments. More = Budgets, Stats, Month close, Categories, Settings, Backup & export, System status. On the Mac, the grouped sidebar of §5.3 | (b) Four tabs (Home · Transactions · Inbox · More), with Wealth's pages inside More as today. (c) Keep ＋ inside the tab bar (Home · Transactions · ＋ · Inbox · More) | U4 | (a) as recommended, 2026-12-21 |
+| D2 | Number format | **(a)** Indian grouping by default for every currency (the International option stays); whole units in totals, budgets and net worth, exact amounts in lists and balances; compact (₹12.3L) only on chart axes and small tiles | (b) Indian grouping for INR only. (c) Paise everywhere | U1 | (a) as recommended, 2026-12-21 |
+| D3 | Types on Add | **(a)** Expense · Income · Transfer up front; **More** holds Refund, Buy investment and Sell investment; an expense's page offers **Record refund**; Invest and Redeem also stay on an instrument's page | (b) All six types up front, as today. (c) Selling only from an instrument's page | U7 | (a) as recommended, 2026-12-21 |
+| D4 | "Other" sub-category | **(a)** Records the parent category itself, shown as "Food › Other" | (b) A real "Other" sub-category under each category | U7, U15 | (a) as recommended, 2026-12-21 |
+| D5 | A sub-category under several categories | **(a)** Separate sub-categories with the same name (allowed today), each shown with its parent in pickers and search ("Fuel · Transport") | (b) One sub-category linked to several parents (a schema change; totals per parent become ambiguous) | U7, U15 | (a) as recommended, 2026-12-21 |
+| D6 | Budgets | **(a)** A monthly limit per top-level category, carried forward until changed ("from this month" or "only this month"); entered in any currency and converted once when saved; linear pace, with **Due at once** for fixed bills such as rent; no rollover, no income budgets; the total is the sum of the limits, plus an "Unbudgeted" line | (b) Limits on sub-categories too. (c) Leftovers roll over to the next month. (d) One overall monthly budget | U5, U6 | (a) as recommended, 2026-12-21 |
+| D7 | Bank logos | **(a)** Downloaded once from public-domain or CC0 sources (Wikimedia Commons, Simple Icons) or the institution's own site icon, and bundled with the app; a coloured monogram where there's no file; never fetched while the app runs (works offline; no third party learns which banks you use) | (b) Fetched at runtime from a logo service (logo.dev, Brandfetch): an API key, a network dependency and a privacy cost; Brandfetch's free tier forbids storing | U3 | (a) as recommended, 2026-12-21 |
+| D8 | Amount entry on the phone | **(a)** An in-app keypad with + − × ÷; on the Mac a text field that also accepts sums | (b) The iPhone's decimal keyboard (no operators; it covers part of the form) | U7 | (a) as recommended, 2026-12-21 |
+| D9 | Inbox bulk confirm | **(a)** "Confirm N ready" for complete items without warnings, at most 25 at a time, with one Undo | (b) One at a time only | U8 | (a) as recommended, 2026-12-21 |
+| D10 | Message decision log | **(a)** Kept for good; exported only to a file you save on the Mac (`data/`); no hosted service | (b) Keep the last 12 months only | U2 | (a) as recommended, 2026-12-21 |
+| D11 | Theme | **(a)** Follow the system, with Light or Dark per device in Settings | (b) System only, as today | U3 | (a) as recommended, 2026-12-21 |
+| D12 | Look and accent | **(a)** iOS-style surfaces and the system font; keep the teal accent (today's app icon and theme colour) | (b) A new accent colour | U3 | (a) as recommended, 2026-12-21 |
+| D13 | Add and Edit on the Mac | **(a)** A side panel at ≥ 1024 px (the list stays visible), a centred dialog at 640–1023 px, a sheet on phones | (b) Always a centred dialog | U7 | (a) as recommended, 2026-12-21 |
+| D14 | Where limits are edited | **(a)** A Budgets page (More; the sidebar), plus **Edit limit** in each category's sheet on Home | (b) The Budgets page only | U5, U6 | (a) as recommended, 2026-12-21 |
+| D15 | "This year" in Stats and Investments | **(a)** Both periods offered: YTD (January–December) and FY (April–March); realised P&L shown for the FY | (b) Calendar year only. (c) Financial year only | U12, U13 | (a) as recommended, 2026-12-21 |
+
+---
+
+## 8. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| iOS web-app quirks: the status-bar style is read only at install; a system blur over the top on iOS 27.2; the keyboard overlays the page; a landscape layout bug on 27.3 | Glitches on the owner's iPhone that emulation doesn't show | U4's on-device checklist; re-add the Home Screen icon after meta changes; nothing tappable in the top 70 px; re-check after each iOS update ([01 §1](docs/ux/research/01-shell-native-feel.md#1-the-iphone-home-screen-app-ios-27-standalone)) |
+| The new sheet (Base UI's Drawer) misbehaves on iOS | Sheets that jump or don't dismiss | U3 builds it first, in the gallery, and the owner tries it on the iPhone before pages use it; fallback: today's Radix dialog sheet |
+| E2E churn: 79 tests find elements by label and role | Phases slow down; tests get weakened | Keep accessible names; update `e2e/helpers.ts` and the specs in the same phase; never delete a test without an equivalent |
+| Old and new pages side by side for weeks | An inconsistent look between phases | U3 restyles the shared primitives, so old pages pick up the new look; the daily pages come first |
+| Schema changes (`message_events`, category icon and colour, `category_limits`) | Production migrations | Additive only; backup first (R7); with approval (R6) |
+| Worker CPU (10 ms; today `/accounts` up to 27 ms, `/summary` up to 19 ms) | Error 1102 if exceeded consistently | Home stops loading balances (U6); new endpoints are SQL aggregates; CPU measured with `wrangler tail` after each deploy; Phase 14's Worker CPU item stays |
+| Bundle size (main chunk ≈ 763 kB) | A slow first load on the phone | Parsers out of the main chunk and lazy routes (U4); a size budget checked in U16 |
+| Logos: trademarks and licences, in a public repository | A takedown request; a registry revealing the owner's banks | Public-domain or CC0 files and the institutions' own icons only, each listed in `SOURCES.md`; a registry of about 30 common institutions, not only the owner's |
+| Private data in docs and screenshots | Real figures committed (R10) | Screenshots and examples come from the E2E database or are made up, never from the owner's local data |
+| Recharts on touch | Tooltips that vanish or sit under the finger | A fixed readout instead of floating tooltips; a tap selects through the chart's `onClick`; every chart keeps its table |
+| Scope creep | Phases that never finish | Each phase lists what's out; new ideas go to its completion record's follow-ups |
+
+**Left out on purpose** (each can be added later on request): hiding amounts behind an eye toggle; merging categories (locked months make it more than a bulk update); income budgets, rollover and sub-category limits (D6); haptics (iOS 27 allows them only on real switch taps); push notifications and an app badge (Phase 10c); rearranging Home's sections; Sankey, calendar-heatmap and day-of-week charts in Stats; XIRR (Phase 14); searching everything from ⌘K (it jumps to pages and actions and hands text to the Transactions search).
+
+---
+
+# The phases
+
+Each phase follows the template of IMPLEMENTATION_PLAN.md §6, with three extra parts for the agent: **Context** (what exists today and which files), **Research and decisions** (what the research found and which §7 decisions apply) and **Design** (the target on the phone and on the Mac). Wireframes are schematic: they fix content, order and hierarchy, not pixels.
+
+## Phase U0: Decisions and spec
+
+**Status:** 🔍 · **Size:** S · **Depends on:** — · **Feedback:** FB15
+
+### In plain words
+You read this plan and answer the decisions in §7, or accept the recommendations. The agent writes your answers into SPEC.md as version 0.30, so every later phase builds on agreed behaviour. Nothing is built in this phase.
+
+### 🙋 Your actions
+- **Before:** read §2–§6, then answer each decision in §7 (its letter, or "as recommended").
+- **After:** read SPEC v0.30's changelog line and the new sections.
+
+### Scope
+**In:** SPEC.md, §7 of this file, pointers in IMPLEMENTATION_PLAN.md and DESIGN.md.
+**Out:** any code.
+
+### 🤖 Agent checklist
+- [x] U0.1 Walk the owner through §7. Record each answer, with the date, in the **Decided** column.
+- [x] U0.2 SPEC.md v0.30 (status line, changelog, one decision-log row per decision):
+  - §4: the phone and the Mac get layouts designed for each (FB8).
+  - §5: SPEC's feature F9 (Reports and trends) becomes **Stats**; new features **Budgets** (U5) and **Message decision log** (U2), numbered after SPEC's last feature.
+  - §6.1: an account's institution decides its logo (bundled files, monogram fallback, D7); each account has its own page (U10).
+  - §6.2: each category has an icon and a colour; "Other" at the sub-category level records the parent itself; the same sub-category name may exist under several parents (D4, D5); the quick-add paragraph is replaced by the new Add (D3, D8).
+  - §6.3: the currency of a spend is picked on the amount; the conversion rules are unchanged.
+  - §6.4: closing a month is a checklist that can be done in any order and is saved as it goes, followed by the month's review (U14).
+  - §6.6: Portfolio is renamed **Investments**; the Home investments card and Home's net worth move to the Wealth area (D1).
+  - §6.7: each Inbox item is shown as the record it will create; bulk confirm with undo (D9); every decision on a message is recorded and can be exported (D10).
+  - §6.9: Reports is renamed **Stats**; drill-down on every chart; a month's change in net worth is explained by its parts (U13). Replace "Home keeps the current month's totals and category bars (Phase 1)".
+  - §6.10: the Message dataset export (U2); the time of the last downloaded backup (U15).
+  - New §6.11 **Budgets** (D6).
+  - New §6.12 **Layout and navigation**: §5 of this plan (the three layouts, tab bar and add button, sidebar, routes, what moved where), the number format (D2), the theme (D11).
+  - §8: the new data: decisions on messages (U2), a category's icon and colour (U3), monthly limits (U5).
+  - §10: Milestone **F. UX overhaul**, phases U0–U16, pointing to UX_PLAN.md.
+- [x] U0.3 IMPLEMENTATION_PLAN.md: the Milestone F rows of the status dashboard; Phase 14's Budgets row reads "moved to UX_PLAN.md U5"; a changelog line. AGENTS.md: UX_PLAN.md and `docs/ux/research/` in its table of documents.
+- [x] U0.4 DESIGN.md: a §24 **Layout and navigation (Milestone F)** stub naming the target structure and the component kit to come; "Last updated".
+- [x] U0.5 Completion record; status 🔍.
+
+### 🧪 How you verify
+1. SPEC.md's changelog has v0.30, listing your decisions.
+2. §7 of this file shows each decision with your answer and the date.
+
+### Completion record
+- Completed on: 2026-12-21
+- Decisions recorded (SPEC sections changed): D1–D15 all (a), as recommended (owner, 2026-12-21), each a row in SPEC §15. SPEC v0.30 changes the header, §4 (one app, two designs), §5 (F9 Stats, F11 Budgets, F12 Message decision log), §6.1 (logos, account cards and pages), §6.2 (category icons and colours, "Other", shared sub-category names, the new Add and Edit), §6.3 (currency chip), §6.4 (checklist then review), §6.6 (Investments, net worth page, YTD and FY), §6.7 (items as their record, Confirm all ready, message decision log), §6.9 (Stats, drill-down, why net worth changed), §6.10 (Message dataset, last backup), new §6.11 Budgets and §6.12 Layout and navigation, §8 (`category_limit`, `message_event`, category icon and colour), §10 (Milestone F), §15, §17. Also: IMPLEMENTATION_PLAN.md (header, a Milestone F dashboard row and milestone row, Phase 14's Budgets row, changelog), AGENTS.md (documents table, U-phase order), DESIGN.md (header, §24 stub).
+- Deviations from this plan: IMPLEMENTATION_PLAN.md's dashboard gets one Milestone F row pointing to §1 here, not a row per U-phase, so the status lives in one place. SPEC's message decision log sits in §6.7 (with its export in §6.10) rather than a section of its own; F12 names it in §5.
+- Owner verified on:
+
+---
+
+## Phase U1: Indian number format everywhere
+
+**Status:** ⬜ · **Size:** S · **Depends on:** U0 · **Feedback:** FB1 · **Research:** [03 §5](docs/ux/research/03-budgets-home-numbers.md#5-indian-number-format) · **Decisions:** D2
+
+### In plain words
+Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, ₹1.2L, ₹3.4Cr, totals show whole rupees, and long figures never break over two lines. The International option stays in Settings. Dates and times read the same on every page.
+
+### 🙋 Your actions
+- **After:** approve the deploy. Production has "International" stored explicitly (the seed wrote it), so open **Settings → Number format → Indian** once; new databases start in Indian. Then run 🧪.
+
+### Context
+- `DEFAULT_SETTINGS.digitGrouping = 'international'` (`packages/core/src/schemas.ts`). The seed writes every setting with `INSERT OR IGNORE` (`apps/api/src/db/seed.ts`), so a new default reaches only new databases.
+- `formatMoney` (`packages/core/src/money.ts`): `Intl.NumberFormat('en-IN' | 'en-US')`, `.00` stripped, the default `signDisplay` (so "-₹0" can appear).
+- `useMoney` / `useUnits` (`apps/web/src/lib/format.ts`) and `routes/settings.tsx` fall back to `'international'` while settings load.
+- `compactTick` (`apps/web/src/lib/chart-format.ts`) uses `Intl.NumberFormat('en', { notation: 'compact' })` in every chart (Reports, Portfolio, an instrument's page).
+- `routes/system-status.tsx` prints dates with `toLocaleString()`.
+- E2E: nine assertions use amounts of ₹1,00,000 or more in international grouping (`01-owner-scenario` lines 18, 29, 44, 64, 77, 134; `10-reports` lines 195, 196, 204); `03-categories-settings` switches to Indian.
+
+### Research and decisions
+- Node 24, Safari's engine (macOS 27) and Chrome 159 all give "₹12,34,567.89" for `en-IN`, and the same grouping for AED and USD. Avoid `currencySign: 'accounting'` (it drops Indian grouping) and `compactDisplay: 'long'` (engines disagree). `en-IN`'s own compact notation gives two significant digits ("₹12L"); an own formatter gives one decimal and carries 99,950 up to "₹1L" (03 §5).
+- **D2** (recommended): Indian grouping by default for every currency, with the policy below.
+
+### Design
+| Where | Format | Example |
+|---|---|---|
+| Transactions, balances, month-close figures, prices | Exact; paise only when not whole | ₹1,23,456.50 · ₹1,23,456 |
+| Totals, budgets, net worth, P&L, summary tiles | Whole units | ₹12,34,568 |
+| Chart axes, small tiles | Compact, one decimal | ₹50K · ₹1.2L · ₹3.4Cr |
+| Other currencies | The same grouping and policy, with the code | AED 1,23,456.50 |
+| Zero | Never "-₹0" | ₹0 |
+
+`formatCompact(minor, currency, grouping)` (core): below 1,000 the plain number; then K, L and Cr with one decimal, carrying 99,950 to ₹1L and 99,95,000 to ₹1Cr; with international grouping, `en-US` compact with one decimal (₹1.2M). Display only: the amount becomes a number just to be formatted (R13).
+
+### Scope
+**In:** the default; `formatMoney`'s sign and a `whole` option; `formatCompact` on every chart axis; whole units on today's summary figures (Home's totals and net worth, Reports' tiles, Portfolio's totals and P&L); amounts that never wrap; one date and time formatter; the Settings wording; E2E updates.
+**Out:** grouping while an amount is typed (U7); any layout change.
+
+### 🤖 Agent checklist
+- [ ] U1.1 Core: `DEFAULT_SETTINGS.digitGrouping = 'indian'`; `formatMoney` with `signDisplay: 'negative'` and a `whole` option; `formatCompact`. Unit tests: the sample table of 03 §5, negatives, zero and −0, JPY (no decimals), AED, rounding to whole units.
+- [ ] U1.2 Web: `useMoney` / `useUnits` and Settings fall back to `DEFAULT_SETTINGS`; `compactTick` replaced by `formatCompact` in every chart; `whole` on the summary figures listed in Scope; amounts `whitespace-nowrap` and `tabular-nums` (Portfolio's P&L stays on one line at 430 px).
+- [ ] U1.3 One `formatDateTime` helper in the style transaction rows already use; System status uses it.
+- [ ] U1.4 Settings: the section is named **Number format**, each option with an example (12,34,567.89 · 1,234,567.89); the stale base-currency note ("Until then, totals are shown separately for each currency") removed.
+- [ ] U1.5 Tests: the nine E2E assertions in Indian grouping (the E2E database starts with the new default); `03-categories-settings` switches to International and back; web helper tests.
+- [ ] U1.6 DESIGN.md (§4 formatting, §7, a §8 decision row), completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Settings → Number format → **Indian** → Home and Reports show amounts such as ₹12,34,567; Reports' axes read ₹50K, ₹1.2L, ₹1Cr.
+2. Totals and net worth show whole rupees; a ₹1,234.50 transaction still shows its paise.
+3. On the iPhone, Portfolio's P&L stays on one line.
+4. Switch to **International** → amounts and axes follow (₹1,234,567; ₹1.2M); switch back.
+5. System status shows dates in the same style as the rest of the app.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U2: Message decision log (data for a future model)
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U0 · **Feedback:** FB7 · **Research:** [02 §4](docs/ux/research/02-add-inbox-dataset.md#4-data-for-a-future-local-model) · **Decisions:** D10
+
+### In plain words
+From now on the app keeps, for every bank message, **what it proposed** (type, amount, account, category, merchant, date and time, and where in the text each value was found) and **what you did**: confirmed it unchanged, changed some fields and confirmed (which ones), merged it, ignored it (optionally why), or undid that. A transaction made from a message shows the message. Backup & export gains **Message dataset**, one file with all of it, for training a small model on your Mac later. Nothing leaves your devices and no model reads anything now (SPEC v0.23).
+
+### 🙋 Your actions
+- **After:** approve the production migration and deploy; run 🧪 with real messages.
+
+### Context
+- `raw_messages` keeps each message with `status` (`pending` · `confirmed` · `merged` · `ignored`), `transaction_id` and `decided_at` (DESIGN.md §3). Restore overwrites `status`, so an ignore followed by Undo leaves no trace.
+- The proposal exists only in the browser: `buildInbox` (`packages/parsers/src/items.ts`) turns messages into `InboxItem`s, each with a `draft: InboxDraft`, `parsed` (`template`, `institution`, …), `flag`, `why`, `suggestIgnore`, `recordedAs`. Nothing of it reaches the server.
+- A confirmed transaction can be edited later, so `transaction_id` alone gives today's record, not what was confirmed.
+- Inbox actions: `POST /api/inbox/confirm`, `/merge`, `/ignore`, `/restore` (`apps/api/src/routes/inbox.ts`); the form confirms through `useConfirmInbox` in inbox mode (`apps/web/src/routes/transaction-form.tsx`). "Add as transaction" on an unparsed message confirms with a blank draft.
+- The backup reads tables through `GET /api/export/:table` (`EXPORT_TABLES` in `packages/core/src/backup.ts`); Backup & export is `apps/web/src/routes/backup.tsx`.
+
+### Research and decisions
+- Keep the raw message unchanged; append one event per decision; derive the current state from the events (02 §4).
+- Record **capture spans** now: compiling the templates with the `d` flag gives each named group's start and end (`match.indices.groups`, supported by Safari since 15), so every parse labels its fields in the text for free.
+- A model could learn only what the text holds (is it a transaction, direction, amount, currency, original amount and currency, digits, counterparty, time, balance, reference). Account, category and labels depend on the owner's setup and stay rules. Ignored messages are negative examples.
+- One-tap confirms are weaker labels than confirms from the form: record which it was.
+- D10 (recommended): keep the events for good; export only to a file the owner saves under `data/` on the Mac (R10); no hosted labelling or training service.
+
+### Design
+**`message_events`** (append-only; soft delete only; migration `0010_ux_message_events.sql`, additive):
+
+| Column | Type | Notes |
+|---|---|---|
+| id | text PK | UUIDv7 |
+| kind | text | `confirmed` · `merged` · `ignored` · `restored` · `unconfirmed` (CHECK). `unconfirmed` is for U8's bulk Undo; it is in the CHECK now because SQLite can't alter a CHECK later without rebuilding the table |
+| message_ids_json | text | The raw message ids of the item (1–90) |
+| group_kind | text? | How the parsers grouped them (single, twins, re-sent, own-account transfer, investment pair, FASTag, refund link) |
+| template_ids_json | text? | One template id per message, `null` for a message no template read |
+| parser_version | text | `TEMPLATES_VERSION` (below) |
+| proposal_json | text? | The draft, the flag, `why`, `suggestIgnore`, `recordedAs`, the missing fields and, per message, the spans `[{ field, start, end }]`. Null for `restored` and `unconfirmed` |
+| result_json | text? | What was saved: the `TransactionCreate` body (confirmed) or `{ transactionId }` (merged). Null otherwise |
+| changed_fields_json | text? | The draft fields the owner changed (core computes it from proposal and result) |
+| editor_opened | integer (bool) | Confirmed from the form (1) or with one tap on the card (0) |
+| ignore_reason | text? | `not_transaction` · `duplicate` · `not_mine` · `other` (U8 adds the menu; U2 sends null) |
+| transaction_id | text? FK → transactions | |
+| created_at, updated_at, deleted_at | text | |
+
+Indexes: `transaction_id`, `created_at`. Each JSON column is capped by its Zod schema (16 KB).
+
+**`TEMPLATES_VERSION`**: a string constant in `packages/parsers`, plus a unit test that hashes the template list and fails when the templates change without the constant being bumped, so every proposal names the exact template set that made it.
+
+**Source message on a transaction**: `GET /api/transactions/:id` gains `sourceMessages: [{ id, body, sender, channel, receivedAt }]`: the raw messages confirmed into or merged with it. The edit form shows them in a collapsed **From message** section (U7 restyles it).
+
+**Message dataset** (`money-manager-messages-YYYY-MM-DD.jsonl`), built in the browser (R19) from paged `GET /api/export/raw_messages`, `…/message_events` and `…/transactions`: one JSON line per message group:
+```json
+{ "input": { "messages": [{ "body": "…", "sender": "…", "channel": "shortcut", "receivedAt": "…", "utcOffset": 240 }] },
+  "proposal": { "templateIds": ["hdfc-card-spent"], "parserVersion": "…", "draft": { … }, "spans": [[{ "field": "amount", "start": 12, "end": 19 }]] },
+  "decision": { "kind": "confirmed", "at": "…", "editorOpened": true, "changedFields": ["categoryId"], "ignoreReason": null },
+  "result": { … },
+  "current": { … } }
+```
+`current` is the transaction as it is today (it may have been edited after the decision). Messages decided before U2 have no event: they are exported with `proposal: null`, their status, and the linked transaction as `result` and `current`.
+
+### Scope
+**In:** the table, events on every Inbox decision, spans and `TEMPLATES_VERSION`, source messages on a transaction, the dataset export.
+**Out:** any model or training (later, local only); the Ignore-reason menu and bulk confirm (U8); a re-styled form (U7).
+
+### 🤖 Agent checklist
+- [ ] U2.1 Migration `0010_ux_message_events.sql` (drizzle-kit, additive); Drizzle schema; `message_events` in `EXPORT_TABLES` and the backup's table order.
+- [ ] U2.2 Core: `MessageEventInSchema` (with the size caps), `changedFields(proposal, result)`, `buildMessageDataset(messages, events, transactions)`; unit tests (unchanged confirm, changed category, merge, ignore then restore, a pre-U2 message, a transaction edited after confirm).
+- [ ] U2.3 Parsers: compile templates with the `d` flag; `Parsed.spans`; `TEMPLATES_VERSION` and its hash test. `pnpm sms:report` on the real history (local only) still reads 1,576 of 1,576 with no overlaps, and takes about as long.
+- [ ] U2.4 API: confirm, merge, ignore and restore accept an optional `event` and write it in the same D1 batch as the decision (a rule error writes neither); a request without `event` still works (an older cached app). `GET /api/transactions/:id` returns `sourceMessages`. Tests.
+- [ ] U2.5 Web: the Inbox sends the event for every action (`editorOpened: false`); the form in inbox mode sends it with `editorOpened: true`; "Add as transaction" sends template ids of `null`; the edit form shows **From message**; Backup & export gets **Message dataset**.
+- [ ] U2.6 E2E: change a pasted message's category in the form and confirm → the transaction shows its message, and the downloaded dataset has the proposal, the result and `changedFields: ["categoryId"]`; ignore and Undo → two events.
+- [ ] U2.7 DESIGN.md (§3 table and migration, §6 API, §17 export, §22 Inbox), README (the dataset), completion record. 🙋 Backup, production migration and deploy with approval (R6, R7).
+
+### 🧪 How you verify
+1. Paste a bank SMS, open it, change its category and confirm → open the transaction: **From message** shows the SMS.
+2. Backup & export → **Message dataset** → open the file: that message's line shows the proposed and the chosen category, and `changedFields` lists the category.
+3. Ignore a message, then Undo → the file shows both events.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U3: Design foundation: tokens, components, category icons, bank logos
+
+**Status:** ⬜ · **Size:** L · **Depends on:** U1 · **Feedback:** FB8, FB9 (logos) · **Research:** [01 §5–7](docs/ux/research/01-shell-native-feel.md#5-libraries-keep-the-set-small), [04 §1](docs/ux/research/04-accounts-networth-investments.md#1-institution-logos) · **Decisions:** D7, D11, D12
+
+### In plain words
+The building blocks every redesigned page will use: colours, type sizes and spacing for light and dark; a set of components (sheets you can drag down, grouped lists, segmented controls, chips, amounts, budget bars, empty states); an icon and a colour for every category; and each account's bank logo. Pages keep their layout for now but pick up the new look through the shared parts, and transaction and account rows start showing icons and logos. A Theme choice appears in Settings.
+
+### 🙋 Your actions
+- **Before:** answer D7, D11 and D12.
+- **During:** approve the list of institutions and the logo file proposed for each (U3.6); try the new sheet on your iPhone (U3.4) before pages use it.
+- **After:** approve the production migration and the deploy; run 🧪.
+
+### Context
+- Tokens: `apps/web/src/index.css` (Tailwind 4 `@theme`, OKLCH, shadcn-style background/foreground pairs, teal accent). Components: `components/ui/` (`button`, `confirm`, `dialog`, `input`, `misc` with `Card`, `Skeleton`, `Badge`, `sonner`) on `radix-ui`. On phones `Dialog` is a bottom sheet without drag or detents.
+- `categories` has no icon or colour (`id, name, parent_id, kind, is_system, archived_at, sort_order`); starter categories have fixed seed ids (`0194f000-0000-7000-8000-…`).
+- Accounts have a free-text `institution` (nullable, ≤ 60 characters; `AccountCreateSchema` in `packages/core/src/schemas.ts`). The parsers name banks by key (`BANK_ALIASES` in `packages/parsers/src/match.ts`: hdfc, hdfcmf, axis, axismf, sbi, pnb, mashreq, dcb, indiapost, fastag).
+- No component gallery; no screenshot set; no accessibility checks in the E2E suite.
+
+### Research and decisions
+- Base UI's Drawer (behind shadcn's Drawer since July 2026) gives snap points, swipe to dismiss and a keyboard inset; Vaul is unmaintained; no animation library is needed, as swipe rows can use CSS scroll-snap (01 §5).
+- Apple's system green fails AA as text on white: a darker green for income text (01 §6).
+- Logos: files from public-domain or CC0 sources, or the institution's own site icon, bundled; a monogram otherwise; a registry with `resolveInstitution(text)`; never fetched at runtime (04 §1, **D7**).
+- A development-only gallery route (`*.gallery.tsx`) gives screenshots and axe checks a target (01 §7).
+- **D11** (recommended): System, Light or Dark per device. **D12** (recommended): keep the teal accent.
+
+### Design
+- **Tokens** (`index.css`): the colours of §6 (`--income`, `--income-strong`, `--transfer`, `--warning`, `--over`, `--cat-1…12`, six wealth-class colours), each with a dark value; type sizes for touch and pointer; radii; spacing; elevation; motion durations.
+- **Theme:** a per-device preference (System · Light · Dark) in `data/local-prefs.ts`, applied by a small inline script in `index.html` before the first paint (no flash); a **Theme** section in Settings.
+- **Components** (`components/ui/`, each with a gallery file):
+
+| Component | What it does |
+|---|---|
+| `Sheet` | Bottom sheet on Base UI's Drawer: medium and large detents, grabber, drag to dismiss, close button, Back closes it (a history entry), keyboard inset, asks before discarding unsaved changes |
+| `ResponsivePanel` | One API: a sheet on phones, a centred dialog at 640–1023 px, a side panel at ≥ 1024 px |
+| `GroupedList`, `Row` | iOS-style inset groups; a row with icon tile, title, detail, trailing value and chevron; ≥ 44 px with touch |
+| `SegmentedControl` | 2–5 options, keyboard accessible |
+| `Chip`, `FilterChip`, `ChipScroller` | Choice and filter chips (a set filter shows ✕); a row of chips scrolls sideways |
+| `Money` | An amount: sign and colour by R22, its currency, exact / whole / compact (U1), never wraps |
+| `MoneyInput`, `CurrencySheet` | A text amount with grouping on blur and a currency chip; the sheet lists the account's currency, recent ones, the common list (`COMMON_CURRENCIES`) and search by code |
+| `BudgetBar` | A bar filled to spent ÷ limit, a tick at the expected point, a status word |
+| `CategoryIcon` | The category's icon on its colour tile (24, 32, 40 px) |
+| `InstitutionLogo` | The logo on a white rounded tile with a hairline border (both themes); a monogram fallback; type icons for cash, lent and other assets; a small badge marking a card |
+| `StatTile` | A figure with its change against a reference ("+₹4,200 vs Nov") |
+| `SwipeRow` | Swipe-to-reveal actions with CSS scroll-snap; the same actions also as buttons |
+| `EmptyState`, `Skeleton…`, `Disclosure` | One sentence and one action; skeletons shaped like rows and cards; a collapsible section whose summary lists what's inside |
+
+- **Category icons and colours:** migration `0011_ux_category_style.sql` (the next free number) adds nullable `icon` and `color` to `categories`. `icon` is a key from a curated list of about 60 lucide icons, `color` one of `c1…c12`, both validated by Zod. Starter categories get fixed values in the seed; a category without them gets one from `suggestCategoryStyle(name)` (core, by keyword: "food" → utensils, "fuel" → fuel pump, …) at read time, until the owner picks. The category dialog gets an icon grid and colour swatches.
+- **Institution registry** (`packages/core/src/institutions.ts`): about 30 entries (Indian and UAE banks, card issuers, brokers, fund houses, wallets): `{ key, name, aliases, domains (old and .bank.in), kind, color, logo?, monogram }`. `resolveInstitution(text)` normalises (lowercase; no punctuation; without bank, ltd, limited, the), tries aliases, then tokens, else null. Logo files in `apps/web/src/assets/institutions/` (SVG where possible, optimised), with `SOURCES.md` giving each file's source URL, licence and download date. The account form's Institution becomes a picker over the registry with an "Other…" free-text entry; the value stays text, so there's no data migration.
+- **Gallery:** `/dev/gallery`, development builds only (`import.meta.glob('/src/components/**/*.gallery.tsx')`).
+- **Screenshots and accessibility:** `pnpm screens` (its own Playwright config, against the E2E database) writes `test-results/screens/<phone|desktop>-<light|dark>/<page>.png` for every route and the gallery, at 430 × 932 and 1440 × 900; on each page an axe check (`@axe-core/playwright`, WCAG 2.2 AA tags) fails on serious or critical issues.
+
+### Scope
+**In:** tokens and theme; the components; the shared primitives restyled; category icons and colours (data, seed, picker); the registry and logos; icons and logos in today's transaction rows, account lists and account selects; the gallery; screenshots and axe.
+**Out:** page layouts (U4 onwards); the Categories page redesign (U15); account cards (U10).
+
+### 🤖 Agent checklist
+- [ ] U3.1 Tokens and theme in `index.css`; the theme preference, the no-flash script and the Theme section in Settings.
+- [ ] U3.2 Restyle `Card`, `Button`, `Badge`, `Input`, `Dialog`, `Skeleton` and the toasts to the tokens without changing page layouts; every page still renders (screenshots).
+- [ ] U3.3 The components above, each with a gallery file; unit tests for any logic in them.
+- [ ] U3.4 `Sheet` on Base UI's Drawer (`@base-ui/react`, listed in the completion record) and `ResponsivePanel`; every phone dialog becomes a `Sheet`. 🙋 The owner tries it on the iPhone (drag, detents, keyboard, Back) before U4.
+- [ ] U3.5 Category style: migration, Drizzle schema, Zod (`icon`, `color` on create and update), seed values, `suggestCategoryStyle` with tests, `CategoryIcon`, the pickers in the category dialog; the backup carries the new columns.
+- [ ] U3.6 The registry and `resolveInstitution` with tests (every `BANK_ALIASES` key resolves; `.bank.in` domains; "HDFC Bank Ltd" → hdfc; an unknown name → null). 🙋 The agent proposes the institutions and, for each, the file, its source and licence; the owner approves before files are added. `InstitutionLogo`; the account form's picker.
+- [ ] U3.7 Today's transaction rows lead with the category icon (transfers keep theirs); account lists and selects show the logo.
+- [ ] U3.8 The gallery route.
+- [ ] U3.9 `pnpm screens` with the axe check; the agent reviews the screenshots.
+- [ ] U3.10 DESIGN.md new §24 (tokens, components, registry, logos and their sources, gallery, screens), §3 categories, §10 dependencies; README (`pnpm screens`); completion record; 🙋 backup, production migration and deploy with approval (R6, R7).
+
+### 🧪 How you verify
+1. Transactions: each row starts with its category's icon in its colour. Change Food's icon in Categories → the rows follow.
+2. Accounts: each account shows its bank's logo (a coloured monogram where there's none). Edit an account → pick its institution from the list.
+3. Settings → Theme → Dark, Light, System: the whole app follows, with no white flash on reload.
+4. On the iPhone, open any dialog (e.g. Add account): it's a sheet with a grabber; dragging it down closes it, and so does Back.
+5. Skim every page on both devices: nothing broken, one consistent look.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U4: App shell and navigation
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U3 · **Feedback:** FB8, FB10 and FB12 (the renames), FB15 · **Research:** [01 §1–4](docs/ux/research/01-shell-native-feel.md) · **Decisions:** D1
+
+### In plain words
+The frame of the app changes. On the iPhone: a floating tab bar with Home, Transactions, Inbox, Wealth and More, a round + button beside it, large titles that shrink as you scroll, the app drawn under the status bar like a native one, and smooth slides between pages. On the Mac: a sidebar grouped into Wealth, Planning and Setup, a New button, keyboard shortcuts and ⌘K to jump anywhere. Portfolio becomes **Investments** and Reports becomes **Stats** (old links still work). Account balances, net worth and the investments summary move from Home to the new **Net worth** page in Wealth (redesigned in U11), so from now on Home is about spending.
+
+### 🙋 Your actions
+- **Before:** answer D1.
+- **After:** approve the deploy. On the iPhone, **delete the app's Home Screen icon and add it again** from Safari (iOS reads the status-bar style only at install). Run 🧪 on both devices.
+
+### Context
+- `components/app-shell.tsx`: the phone tab bar (Home, Transactions, ＋ Add, Inbox, More) and the desktop sidebar, both `navigation` named "Main"; the Inbox badge from `useInboxCount` (`data/inbox.ts`), which imports `@mm/parsers` and so puts the parsers in the main chunk (≈ 763 kB; a Phase 9b known issue).
+- `components/page-header.tsx`: `PageHeader` (title, back, actions) and `SyncIndicator` ("Updated just now", refresh).
+- `router.tsx`: `/reports`, `/portfolio`, `/portfolio/kite` and `/portfolio/:id` are lazy; everything else is in the main chunk.
+- `routes/more.tsx`: Accounts, Portfolio, Reports, Month close, Categories, Settings, Backup & export, System status.
+- `routes/home.tsx`: `NetWorthCard` (`useAccounts` + `usePortfolio`), the balances by account type, `PortfolioCard` ("Investments").
+- `apps/web/index.html`: `viewport-fit=cover`, status bar `default`, `theme_color` `#0f766e`.
+- E2E: `04-phone` (tab bar, More, Add from the tab bar), `15-net-worth` and `16-month-prices` (Home's net worth), `10`–`14` and `16` (Reports and Portfolio by name and URL).
+
+### Research and decisions
+- iOS web apps: `black-translucent` is the only way to draw under the status bar and is read at install; the document should be the scroller (tap-to-top, bounce); safe-area padding; `:active` needs a `touchstart` listener; inputs ≥ 16 px; hide the bars while the keyboard is open; React 19.3's `<ViewTransition>` for push and pop, skipped on the iOS back swipe (01 §1).
+- Tab bars are for navigation, not actions; none of the finance apps studied puts "add" in the tab bar; a detached round button at the trailing end echoes iOS 26 (01 §2–3).
+- Desktop finance apps: a grouped sidebar, ⌘K, single-key shortcuts (01 §3).
+- **D1** (recommended): (a), as drawn in §5.
+
+### Design
+§5.1–§5.5. Details:
+- **Tab bar:** a translucent pill (≈ 85 % opaque, blurred) holding five links in `navigation` "Main"; the Inbox badge counts items and hides at 0. The add button ("Add transaction", 56 px) opens `/add` (today's page; a sheet from U7). Both hide while a sheet or the keyboard is open (`visualViewport`). Tapping the current tab scrolls it to the top, or back to its root.
+- **Scroll memory:** each tab keeps its scroll position and last sub-page (React Router's scroll restoration, keyed per tab).
+- **Large-title header** (`LargeTitleHeader`, replacing `PageHeader`): a 34 pt title in the page that collapses into a 17 pt title in a translucent bar on scroll (`animation-timeline: scroll()`, with an IntersectionObserver fallback); at most two actions, trailing.
+- **Under the status bar:** `black-translucent`, safe-area padding, `theme-color` per colour scheme, light and dark splash images from `@vite-pwa/assets-generator`, the touch styles of 01 §1.
+- **Transitions:** `<ViewTransition>` around the outlet: a slide on push and pop on phones, a fade on the desktop, nothing with reduced motion.
+- **Desktop:** the sidebar of §5.3; **New** (and `N`) opens Add; **⌘K** opens a palette (Base UI Autocomplete in a dialog) of pages and actions: Add expense / income / transfer, Paste SMS, Close last month, Update prices, Check with Kite, Download backup, Refresh data, and "Search transactions for '…'" (`/transactions?q=…`); `?` lists the keys.
+- **Tablet (640–1023 px):** an icon rail with the five destinations and the add button.
+- **More:** a `GroupedList` as in §5.2, with live details (the month ready to close, the worst job state).
+- **Wealth:** `SegmentedControl` Net worth · Accounts · Investments at the top of those pages on phones and tablets.
+- **Net worth page** (`/net-worth`, lazy): Home's net-worth card, balances by type and Investments card, moved as they are.
+- **Renames:** Portfolio → Investments, Reports → Stats (titles, links, More, sidebar), with the redirects of §5.4.
+- **Sync state:** `SyncIndicator` leaves the headers; a quiet banner appears only when offline or when a refresh failed (with Retry); **Refresh** sits in More and ⌘K.
+- **Smaller first load:** `useInboxCount` loads `@mm/parsers` with a dynamic import after the first render; Net worth, Investments, Stats, Month close, Backup, Settings, Categories and System status become lazy routes.
+
+### Scope
+**In:** everything above.
+**Out:** page redesigns (U6 onwards); the Add sheet (U7); notifications and a badge on the Home Screen icon (Phase 10c).
+
+### 🤖 Agent checklist
+- [ ] U4.1 `useLayout()` (width, height and pointer; `matchMedia` with `useSyncExternalStore`) and the three layouts of §5.1.
+- [ ] U4.2 Phone: tab bar, add button, badge, hiding under sheets and the keyboard, re-tap behaviour, scroll memory per tab.
+- [ ] U4.3 `LargeTitleHeader` everywhere `PageHeader` was (same props), back buttons where pages have them today.
+- [ ] U4.4 `index.html` and the manifest: status bar, `theme-color` per scheme, splash images (`@vite-pwa/assets-generator`, dev dependency); touch styles in `index.css`.
+- [ ] U4.5 View transitions, reduced motion respected.
+- [ ] U4.6 Desktop sidebar, tablet rail, `N`, the ⌘K palette, `?`.
+- [ ] U4.7 Routes: `/net-worth` with the moved cards; `/stats` and `/investments…` with redirects from the old paths (query strings kept); More as a grouped list; Wealth's segmented control.
+- [ ] U4.8 The sync banner and Refresh; `SyncIndicator` out of the headers.
+- [ ] U4.9 Parsers out of the main chunk; lazy routes; chunk sizes before and after in the completion record.
+- [ ] U4.10 Tests: `04-phone` (five tabs, the add button, Wealth's segments, More's groups), `15-net-worth` and `16-month-prices` (net worth on its page), every spec using Reports or Portfolio by name or URL; new E2E: the redirects, `N` and ⌘K on the desktop, scroll memory between tabs.
+- [ ] U4.11 Screenshots reviewed; an on-device checklist for the owner in the completion record (status bar, safe areas, keyboard, rotation, a dark-mode cold start); DESIGN.md §7 (shell, routes) and §24; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. iPhone, after re-adding the Home Screen icon: the app runs under the status bar with nothing hidden behind it; five tabs and a round + at the bottom right.
+2. Scroll Transactions, switch to Home and back → Transactions is where you left it; tap Transactions again → it scrolls to the top.
+3. Wealth → Net worth shows the net worth and account balances that used to be on Home; Accounts and Investments are one tap away.
+4. More → Stats opens what used to be Reports; an old link to `/reports` or `/portfolio` still opens the right page.
+5. Mac: the grouped sidebar; press **N** → Add opens; **⌘K** → type "stats" → Enter opens Stats; type "swiggy" → "Search transactions" lists them.
+6. Airplane mode → a small "Offline" banner; back online → it goes.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U5: Budgets: monthly limits per category
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U4 · **Feedback:** FB3 · **Research:** [03 §1–3](docs/ux/research/03-budgets-home-numbers.md) · **Decisions:** D6, D14
+
+### In plain words
+Give any category a monthly limit once, in any currency: it applies to every following month until you change it ("from this month" or "only this month"), and past months keep the limit they had. A limit in AED is converted to rupees when you save it, as a transaction is. For each category the app then knows what you've spent, the limit, and what you'd have spent by today at an even pace; a category such as rent can be marked **Due at once**. A Budgets page lists every limit with the month's totals; Home shows them in U6.
+
+### 🙋 Your actions
+- **Before:** answer D6 and D14.
+- **After:** approve the production migration and the deploy; set your limits on the Budgets page; run 🧪.
+
+### Context
+- This replaces Phase 14's **Budgets** item (IMPLEMENTATION_PLAN.md).
+- Spending per category: the summary's `CategoryTotal`s (`packages/core/src/summary.ts`, `GET /api/summary`), rolled up to top-level categories; counted expense = expenses − refunds (SPEC §6.4); Value change left out (DESIGN.md §21). Budgets use the same figure, in the base currency.
+- Conversion: a transaction stores `base_rate` and `base_amount`, converted once (SPEC §6.3); the form picks the rate by the rate rule (the latest rate at most 7 days old, else the owner types one). Limits do the same, through `convert()` (R13).
+- Categories: two levels; `kind` expense, income or both; system categories (Uncategorized, Unaccounted, Value change, …).
+
+### Research and decisions
+- Dated rows carried forward (Copilot's rule): the limit for month M is the latest row starting at or before M; no month-start job, no copied rows, history kept (03 §1).
+- Pace: linear expected E = round(L · d / D); "upfront" for fixed bills (E = L); per day = floor((L − S) / days left, today included); no "over pace" before day 5 (03 §2).
+- Convert once on save and show both currencies; "Re-convert at today's rate" writes a new row; never re-convert silently (03 §3).
+- **D6** and **D14** (recommended): §7.
+
+### Design
+**`category_limits`** (migration `0012_ux_category_limits.sql`, the next free number; additive):
+
+| Column | Type | Notes |
+|---|---|---|
+| id | text PK | UUIDv7 |
+| category_id | text FK → categories | A top-level category of kind expense or both (checked by the API) |
+| start_month | text | `YYYY-MM` |
+| amount | integer? | Minor units in `currency`; NULL = no limit from this month |
+| currency | text | |
+| base_amount | integer? | In the base currency, converted when saved |
+| base_rate | integer? | As `transactions.base_rate`; NULL when `currency` is the base currency |
+| pacing | text | `linear` · `upfront` (CHECK) |
+| created_at, updated_at, deleted_at | text | |
+
+Unique (`category_id`, `start_month`) among live rows.
+
+**Rules**
+- The limit for month M is the live row with the largest `start_month` ≤ M (none, or a NULL `amount`: no limit).
+- Saving **from this month** writes the row for M (inserting it, or updating the row that already starts in M). **Only this month** also writes M+1 with the previous values, when M+1 has no row. Rows of earlier months are never changed; the editor offers the current month and later ones.
+- **Spent** = the category's expenses − refunds in M, sub-categories included, in the base currency. **Total budget** = Σ limits. **Unbudgeted** = spending in categories without a limit (Uncategorized and Unaccounted included).
+- **Status:** over budget (S > L) · over pace (linear, from day 5, S > E) · on track · no limit. A past month uses d = D, a future month d = 0.
+
+**Core** (`packages/core/src/budgets.ts`): `limitForMonth(rows, categoryId, month)`, `budgetLine({ limit, pacing, spent, month, today })` → `{ expected, left, perDay, daysLeft, status }`, `budgetTotals(lines, unbudgeted)`. Integer arithmetic only.
+
+**API**
+- `GET /api/category-limits?month=YYYY-MM` → the limits in effect in M (`startMonth`, the amount and currency entered, the base amount, pacing).
+- `GET /api/category-limits/history?categoryId=` → every row of one category, newest first.
+- `PUT /api/category-limits` `{ categoryId, month, amount | null, currency, baseRate?, pacing, scope: 'from_month' | 'only_month' }`.
+
+**Budgets page** (`/budgets`: More on phones, the sidebar on the Mac)
+```
+Budgets                                ‹ Dec 2026 ›
+┌──────────────────────────────────────────────┐
+│ ₹48,200 spent of ₹70,000                     │
+│ ███████████████░░░░░░│░░░░                   │  the tick = expected by today
+│ ₹21,800 left · ₹1,981/day for 11 days        │
+│ + ₹3,100 unbudgeted                          │
+└──────────────────────────────────────────────┘
+🍔 Food                  ₹8,200 / ₹10,000   ›
+   ███████████│░░░  On track
+🏠 Rent  Due at once    ₹45,000 / ₹45,000   ›
+   ████████████████  Spent
+✈️ Travel           AED 1,500 · ₹34,000      ›
+🛍 Shopping                       Set limit  ›
+```
+**Edit sheet:** the amount with the currency chip (`MoneyInput`); for another currency, the rupee equivalent and rate ("≈ ₹34,000 at 1 AED = ₹22.67, 21 Dec · Re-convert at today's rate"); **Due at once**; **From this month** / **Only this month**; **Remove limit**; the history of changes. On the Mac the list is a table with amounts edited in place.
+
+### Scope
+**In:** the table, the rules and their tests, the API, the Budgets page and edit sheet, backup and export of the table.
+**Out:** Home's display (U6); alerts or notifications near a limit (Phase 10c); limits on sub-categories, rollover, income budgets (D6).
+
+### 🤖 Agent checklist
+- [ ] U5.1 Migration, Drizzle schema, `EXPORT_TABLES` and the backup's table order.
+- [ ] U5.2 Core: schemas and the functions above; tests (carry forward, only this month, removal, a later row unaffected by an earlier change, past, current and future months, upfront, the day-5 rule, refunds above expenses, February, a foreign limit).
+- [ ] U5.3 API with validation (top-level, kind, not archived, a rate for a foreign currency) and tests.
+- [ ] U5.4 Hooks in `data/budgets.ts` (R18).
+- [ ] U5.5 The Budgets page and edit sheet on the U3 components; More and the sidebar link to it.
+- [ ] U5.6 E2E: a limit from this month reaches next month; only this month leaves next month's alone; a USD limit shows both amounts; Due at once; removing a limit.
+- [ ] U5.7 DESIGN.md (§3, §4, §6, §7), README, Phase 14's Budgets row in IMPLEMENTATION_PLAN.md; completion record; 🙋 backup, production migration and deploy with approval.
+
+### 🧪 How you verify
+1. Budgets → Food → 10,000 → **From this month** → December shows it; › to January → still 10,000.
+2. Food → 15,000 → **Only this month** → December 15,000, January 10,000.
+3. Travel → tap **INR** → AED → 1,500 → the rupee amount and rate appear; next month shows the same rupee amount.
+4. Rent → **Due at once** → its expected amount is the whole limit from the 1st.
+5. Remove Food's limit from February → February counts Food under "unbudgeted"; December keeps its limit.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U6: Home: this month's spending
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U5 · **Feedback:** FB2, FB3, FB4 · **Research:** [03 §2, §4](docs/ux/research/03-budgets-home-numbers.md#4-an-expense-first-home) · **Decisions:** D6, D14
+
+### In plain words
+Home answers one question: how is this month's spending going? At the top, what you've spent against your total limit, a mark where an even pace would put you, and what you can still spend per day. Then every category with its bar, the ones over their limit or moving too fast first. Tap a category to see its sub-categories and transactions, change its limit or add an expense to it. A card appears when the Inbox has messages. Your latest transactions sit at the bottom. On the Mac the categories fill the left column; the right shows a chart of this month's spending against last month and your limits.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- After U4, `routes/home.tsx` holds the month picker, `CloseMonthPrompt`, `TotalsCard` (spending, income), `CategoryBreakdown` and the latest transactions.
+- `useSummary(month)` → `GET /api/summary`, which also computes every account's balance (7–19 ms of CPU; Phase 14 "Worker CPU"). Home needs no balances after U4.
+- Budgets: `data/budgets.ts` and `packages/core/src/budgets.ts` (U5). The add button (U4); from U7 the Add sheet accepts `?categoryId=`.
+
+### Research and decisions
+- An expense-first Home: the total against the plan with its pace, a review prompt when items wait, categories ordered by urgency, the latest transactions (03 §4; Copilot's dashboard).
+- Status words with the bar colours; amounts in the text colour (R22) (03 §2).
+- **D6**, **D14** (recommended).
+
+### Design
+**iPhone**
+```
+December                                       ⋯
+Day 21 of 31                                 ‹ ›
+┌───────────────────────────────────────────────┐
+│ ₹48,200                                       │
+│ spent of ₹70,000                              │
+│ ███████████████░░░░░│░░░░                     │
+│ ₹21,800 left · ₹1,981/day for 11 days         │
+│ ₹2,100 over pace · + ₹3,100 unbudgeted        │
+└───────────────────────────────────────────────┘
+┌ ✉ 4 messages to review                      › ┐   only when the Inbox has items
+┌ 🔒 November is ready to close                › ┐   early in a month, as today
+CATEGORIES
+🛍 Shopping       ₹9,400 / ₹8,000              ›
+   ████████████████  ₹1,400 over
+🍔 Food           ₹8,200 / ₹10,000             ›
+   ██████████████│░  ₹500 over pace
+🚕 Transport      ₹2,100 / ₹4,000              ›
+   ███████│░░░░░░░░  On track
+💊 Health         ₹1,200                       ›   no limit: the amount only
+All categories (14) ›
+RECENT                                  See all ›
+🍔 Swiggy · Food › Food delivery           −₹450
+…  (5 rows)
+                                            ╭─╮
+                                            │+│
+```
+- **Category sheet** (tap a category): this month's total, limit and status; its sub-categories with amounts; its latest transactions with **See all** (`/transactions?categoryId=&month=`); **Edit limit** (U5's sheet); **Add expense** (Add with the category set).
+- **Empty month:** ₹0 against the limits and "No spending yet". **No limits yet:** a card "Set monthly limits" → Budgets.
+- **Past months** (‹): final figures; no pace, no per-day line.
+
+**Mac**
+```
+┌ Home · December 2026   ‹ › ─────────────────────────────────────────────────────┐
+│ ₹48,200 spent of ₹70,000               │ Spending this month                     │
+│ ████████████░░░░│░░  ₹21,800 left      │ ₹ ┐             ╱ limit pace (dotted)   │
+│                                         │   │          ╱‾‾ this month            │
+│ Category     Spent   Limit    Left   ›  │   │      ╱‾‾    last month (grey)       │
+│ 🛍 Shopping  9,400   8,000  −1,400   ›  │   └──────────────────────────── day    │
+│ 🍔 Food      8,200  10,000   1,800   ›  │ ✉ 4 messages to review               › │
+│ … (a limit is edited in place)          │ Recent transactions … See all        › │
+└─────────────────────────────────────────┴─────────────────────────────────────────┘
+```
+
+**Data:** a new `GET /api/spending?month=YYYY-MM` → `{ month, baseCurrency, total, byCategory: [{ categoryId, amount }], daily: [{ date, amount }], unconvertedCount }`, every category at its own level in the base currency, computed with SQL `GROUP BY` and no balances; the web rolls categories up through the category tree. The chart uses this month's and last month's `daily` (cumulative) and draws the limit as a line from 0 to the total limit (upfront limits counted from day 1). Spending follows the summary's rules exactly.
+
+### Scope
+**In:** the new Home on both layouts, the category sheet, `/api/spending`, the chart (lazy-loaded), empty and past-month states.
+**Out:** income and savings on Home (they're on Stats, R2); account balances, net worth and investments (Wealth, U4); sections the owner can rearrange.
+
+### 🤖 Agent checklist
+- [ ] U6.1 Core and API: `GET /api/spending`, with tests that its totals equal the summary's for the same month (expenses, refunds, foreign amounts, Value change left out, Unaccounted counted).
+- [ ] U6.2 `useSpending(month)`; Home stops calling `/api/summary` (it stays for now; U16 removes it if nothing uses it).
+- [ ] U6.3 Phone: the summary card with `BudgetBar`, the Inbox and close-month cards, category rows (over budget, then over pace, then by amount; 8, then All categories), the 5 latest transactions.
+- [ ] U6.4 Category sheet with Edit limit and Add expense.
+- [ ] U6.5 Desktop: the editable table and the cumulative chart (lazy).
+- [ ] U6.6 Tests: `01-owner-scenario` and other specs that read Home's figures; new E2E: over-budget ordering, the per-day line, Add expense from the category sheet sets the category, a past month without pace. CPU of `/api/spending` measured locally and after deploy (`wrangler tail`).
+- [ ] U6.7 Screenshots reviewed; DESIGN.md §6 (the endpoint), §7 (Home); completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Home shows the month's spending against your limits, the per-day amount, and the categories with bars; a category over its limit comes first.
+2. Tap Food → its sub-categories and transactions; **Edit limit** → change it → the bar follows; **Add expense** → the form opens with Food.
+3. Paste an SMS in the Inbox → Home shows "1 message to review".
+4. ‹ to November → final figures, no per-day line.
+5. This month's income is on Stats (Income and spending), no longer on Home.
+6. Mac: the table on the left, the chart on the right; change a limit in the table.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U7: Add and edit a transaction
+
+**Status:** ⬜ · **Size:** L · **Depends on:** U4 · **Feedback:** FB6 · **Research:** [02 §1–2, §5](docs/ux/research/02-add-inbox-dataset.md), [01](docs/ux/research/01-shell-native-feel.md) (sheets, keyboard) · **Decisions:** D3, D4, D5, D8, D13
+
+### In plain words
+Adding an expense becomes: type the amount, tap a category, done; the account you used last and today's date are already filled in.
+- The **currency is a chip on the amount**. Tap it to pay in USD or AED; the app shows what it comes to in the account's currency and at what rate, and you can enter the actual charge later.
+- **Categories are icons.** Tapping one shows only its sub-categories, plus **Other** (which records the category itself).
+- **Account and date are chips** you tap to change. Merchant, note, labels and time fold into one **Details** line that shows what's in them.
+- Only **Expense, Income and Transfer** are up front. Refund and buying or selling an investment sit under **More** (D3); Pay card bill, Lend and Get repaid appear when you pick Transfer.
+- On the iPhone it's a sheet over the screen you were on, with a keypad that also adds up (120+45). On the Mac it's a side panel driven by the keyboard. Editing uses the same form.
+
+### 🙋 Your actions
+- **Before:** answer D3, D4, D5, D8 and D13 in U0 if not done.
+- **After:** add a few real expenses on the iPhone and the Mac; run 🧪.
+
+### Context
+- `apps/web/src/routes/transaction-form.tsx` (1,328 lines) serves `/add`, `/transactions/:id` and Inbox mode (router state `inbox: { messageIds, draft, text }`). Keep its logic (foreign spend estimate/actual, the rate line and rate rule, cross-currency transfers, investment and redemption fields, dividend "Paid by", locked months, labels saving in a locked month, `?accountId=&date=&type=&categoryId=&folioId=&instrumentId=&returnTo=`); replace its presentation. Split it into smaller files under `components/transaction-form/`.
+- The category picker (`CategoryPicker` in that file, `categoriesForPicker` in `lib/categories.ts`) shows recent categories as "Parent › Child", every top-level category, then the chosen parent's sub-categories.
+- Shortcuts: `lib/shortcuts.ts` (`shortcutPrefill`: card, lend, repay). Last account: `data/local-prefs.ts` (`mm.lastAccountId`).
+- The amount is parsed by `parseAmount` (core) from what is typed; amounts never pass through floats (R13).
+- E2E helpers `fillTxn`, `addTxn`, `selectAccount` (`e2e/helpers.ts`) drive the form by label: the type radio, `Amount`, a category button by name, `Account`/`From`/`To` selects, `Merchant`, `Date`, and the button `Add <type>`.
+
+### Research and decisions
+- Leading apps put the type first, then amount, category and account; date, note, labels and payee are optional. Currency is switched by tapping it on the amount, and the converted amount and rate are shown (Toshl, Money Lover, Cashew). Calculators on the amount are common (YNAB, Actual) (02 §1).
+- `inputmode="decimal"` on iOS gives digits and a separator only (no operators, no minus), and Safari overlays the keyboard on the page; `interactive-widget` is only in the iOS 27.3 beta. An in-app keypad avoids both on touch screens (02 §1, 01).
+- Three segments at most up front; rarer types one level down (Apple HIG, NN/g) (02 §2).
+- "Other" at the sub-level records the parent itself, shown as "Food › Other"; same-named sub-categories under different parents stay separate rows (02 §5).
+- **D3** (recommended): Expense · Income · Transfer up front; **More** holds Refund, Buy investment and Sell investment. An expense's edit page gets **Record refund** (prefills a refund with its category, account and merchant). Invest and Redeem stay on an instrument's page. Editing a rare type always shows it.
+- **D4** (recommended): "Other" records the parent category; no new rows.
+- **D5** (recommended): same-named sub-categories under several parents, as separate rows (already allowed); pickers and search show the parent ("Fuel · Transport").
+- **D8** (recommended): an in-app keypad on touch screens (`pointer: coarse`), a text input that accepts expressions on the Mac.
+- **D13** (recommended): a side panel at ≥ 1024 px, a centred dialog at 640–1023 px, a sheet below 640 px (§5.1).
+
+### Design
+**iPhone** (a sheet over the previous screen; the keypad shows while the amount is being entered)
+```
+┌───────────────────────────────────┐
+│              ───                  │  drag handle; drag down to dismiss
+│ ✕   [Expense│Income│Transfer]  ⋯  │  ⋯ = More: Refund · Buy · Sell investment
+│                                   │
+│              ₹1,250               │  large, Indian grouping as you type
+│      [INR ▾]       120+45 = 165   │  currency chip · the expression being typed
+│  ≈ ₹1,712.40 · 1 USD = ₹85.62 · 21 Dec · Actual charge ›   (only in another currency)
+│                                   │
+│  Suggested  (🍔 Food›Delivery) (🛒 Groceries) (All ▾)       │
+│  (🏦 HDFC ··4321 ▾)  (📅 Today ▾)  │
+│  ▸ Details   Swiggy · 1 label     │  merchant · note · labels · time
+│ ┌───┬───┬───┬───┐                 │
+│ │ 1 │ 2 │ 3 │ ⌫ │                 │  keypad: real buttons, 56 px
+│ │ 4 │ 5 │ 6 │ + │                 │
+│ │ 7 │ 8 │ 9 │ − │                 │
+│ │ . │ 0 │ × │ ÷ │                 │
+│ └───┴───┴───┴───┘                 │
+│ [          Add expense          ] │  disabled until amount and category are set
+└───────────────────────────────────┘
+```
+Tapping **All** (or the category line) hides the keypad and shows the grid; tapping the amount brings the keypad back.
+```
+│  Category                    ‹ All │
+│  🍔 Food   🛒 Groceries  🚕 Transport  🏠 Rent      │  top-level icons, 4 per row,
+│  💡 Utilities  🛍 Shopping  ❤️ Health  ✈️ Travel    │  in the owner's sort order
+│  …                    ⋯ Other                       │
+│  → after tapping Food:                              │
+│  ‹ Food   (Restaurants) (Food delivery) (Coffee & snacks) (Other) │
+```
+**Mac** (side panel, ≥ 1024 px; the page behind stays usable)
+```
+┌──────────────── Add transaction ── ✕ ┐
+│ [Expense│Income│Transfer]   More ▾    │
+│ Amount    [INR ▾][ 1,250          ]   │  text; accepts 120+45; Indian grouping on blur
+│ Category  [ 🔍 type to search…    ]   │  type-ahead: "gro" → 🛒 Groceries, Food › …
+│ Account   [ 🏦 HDFC ··4321      ▾ ]   │
+│ Date      [ Today ▾ ]  Time [     ]   │
+│ ▸ Details   Swiggy · 1 label          │
+│ [Add expense ⏎]  [Add and new ⌘⏎]     │
+└───────────────────────────────────────┘
+```
+- **Currency sheet:** the account's currency first, then recently used ones, then the common list (`COMMON_CURRENCIES`), then search by code. Picking the account's currency turns the foreign spend off. For a transfer the chip shows the From account's currency and can't change; **Received** appears when To is in another currency (as today).
+- **Rate line:** under the conversion, "1 USD = ₹85.62 (21 Dec) · Change"; the rate rule is unchanged (the input opens by itself when there's no rate at most 7 days old).
+- **Account sheet:** accounts grouped by type (SPEC v0.24) with logos, last 4 digits and balances; the last used first. **Date sheet:** Today, Yesterday, a date picker (the native one inside the sheet), and the time.
+- **Suggested categories:** from the Inbox, the payee's last category (`payeeCategories`); otherwise the most recent ones.
+- **Details:** collapsed by default, its summary lists what's filled ("Swiggy · 1 label"); expanding shows merchant, note, labels (the label picker) and the time.
+- **Edit:** title "Edit expense"; ⋯ holds Delete (with confirmation) and Record refund; **From message** (U2) is collapsed above Details; a locked month is read-only with **Unlock month**, as today.
+
+### Scope
+**In:** the new form and its pickers on phone and desktop, expressions, the type layout of D3, Record refund, keyboard shortcuts, the sheet and panel presentation of `/add` and `/transactions/:id`.
+**Out:** the Inbox's own screen (U8); the list's master–detail (U9); new transaction types or fields; recurring entries.
+
+### 🤖 Agent checklist
+- [ ] U7.1 Core: `evaluateAmount(text, currency)`: digits with or without grouping, `.`, `+ − × ÷` (also `* /`), × and ÷ before + and −; operands parsed to minor units; multiplication and division by plain numbers; half-away-from-zero rounding to the currency's decimals; clear errors ("Enter an amount", "Can't divide by 0"). Integer/BigInt maths only (R13). Tests, including JPY and Indian grouping ("1,23,456.50").
+- [ ] U7.2 Components, on the U3 kit (reusing its `Sheet`, `MoneyInput`, `CurrencySheet`, `CategoryIcon`, `InstitutionLogo` and `Disclosure`): `AmountPad` (touch keypad; real buttons; the amount announced through a live region), `AmountField` (the large display with grouping and the expression), `CategoryPicker` (grid → sub-categories + Other; suggested row; type-ahead on desktop), `AccountSheet` (U10 later swaps its rows for `AccountCard`), `DateSheet`.
+- [ ] U7.3 The form, split out of `transaction-form.tsx`: the D3 type layout and More menu; transfer presets as chips under Transfer; investment and redemption fields; dividend "Paid by"; the foreign spend through the currency chip (estimate and **Actual charge**); cross-currency **Received**; the rate line; locked months; Inbox mode; Edit mode with ⋯ (Delete, Record refund) and **From message**.
+- [ ] U7.4 Presentation: `/add` and `/transactions/:id` open as a sheet over the page they were opened from (React Router's background-location pattern); opened directly, they show over Home. Desktop: side panel (≥ 1024 px) or dialog (640–1023 px). Shortcuts: `N` anywhere opens Add; Enter saves; ⌘Enter saves and starts another; Esc closes.
+- [ ] U7.5 Defaults: the last account per type and currency (`data/local-prefs.ts`), the suggested category, today.
+- [ ] U7.6 Keep the accessible names the E2E suite uses where the meaning is the same (`Amount`, the type names, category buttons by name, `Account`, `From`, `To`, `Merchant`, `Date`, `Add expense`); update `fillTxn` and `selectAccount` for the chips and sheets, and every spec that breaks.
+- [ ] U7.7 E2E: a USD spend through the currency chip (estimate, then Actual charge); Food → Other saves Food; an expression on a phone viewport; Details collapsed with a merchant prefilled from the Inbox; the desktop panel with Enter and ⌘Enter; Record refund; an investment from an instrument's page still works.
+- [ ] U7.8 Screenshots (phone and desktop, light and dark) reviewed; DESIGN.md §7 (Add/Edit form) rewritten; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. iPhone: ＋ → type 450 → Food → Food delivery → **Add expense** → saved with today and your last account; no more than four taps after the amount.
+2. Tap **INR** → USD → 20 → the line shows the rupee amount, rate and date → save → the row shows "USD 20.00 · est."; open it → **Actual charge** 1,712.40 → saved as actual.
+3. Food → **Other** → saved as Food, shown as "Food › Other".
+4. Keypad: 120 + 45 → the amount reads 165.
+5. Pick Transfer → Pay card bill, Lend and Get repaid appear; a transfer to the AED account asks for **Received**.
+6. Mac: press **N** → the panel opens over the current page; type the amount, Tab, type "gro", Enter, Enter → saved; ⌘Enter keeps the panel open.
+7. Open an expense → ⋯ → **Record refund** → a refund prefilled with its category, account and merchant.
+8. From an instrument's page, **Invest** still records a buy with its quantity and charges.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U8: Inbox: see what will be recorded
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U2, U7 · **Feedback:** FB5 · **Research:** [02 §3](docs/ux/research/02-add-inbox-dataset.md#3-inbox-review-queue) · **Decisions:** D9
+
+### In plain words
+Each Inbox item looks exactly like the transaction it will become: category icon, merchant, amount, account logo, date and time. Chips say what's missing or unusual (Category?, Not your account, Possible duplicate). **Confirm** records it in one tap; tapping the item opens the same form as Edit, filled in. **Ignore** (or a swipe to the left) dismisses it, with Undo. **Confirm all ready** records every complete item at once, with one Undo. On the Mac the list sits on the left and the form on the right, driven by the keyboard.
+
+### 🙋 Your actions
+- **After:** approve the deploy; review a day's messages on the iPhone and on the Mac; run 🧪.
+
+### Context
+- `apps/web/src/routes/inbox.tsx`: `ItemCard` shows a title (merchant, else category, else type), type · day · time, the amount, badges (flags, account name, "Partly recorded", "N messages"), `why`, "Probably nothing to record", the raw SMS clamped to two lines, inline selects for missing fields, and Confirm, Edit (navigates to `/add` with router state), Merge with each candidate, Ignore (Undo in the toast). `OtherMessages` lists unparsed messages with Add as transaction, Ignore and Ignore all.
+- `missingFields`, `mergeCandidates` and the item fields come from `packages/parsers/src/items.ts`. Items arrive oldest first.
+- `transaction-row.tsx` renders saved transactions; it takes a `Transaction`, not a draft.
+
+### Research and decisions
+- Draw the card with the ledger row's own renderer from the same draft that Save writes, so the preview can't drift from the record (02 §3).
+- Status chips that name the problem; visible Confirm and Ignore with swipe only as a shortcut; Undo instead of confirmation dialogs; tap opens the prefilled editor; group by day; end with "All caught up" (Monarch, Copilot, Simplifi, Origin).
+- Bulk confirm only for complete items with no warnings, listed first, with one Undo and a cap (Copilot: 25).
+- **D9** (recommended): bulk confirm with Undo, at most 25 items per batch.
+
+### Design
+**iPhone**
+```
+Inbox                                  [Paste]
+12 to review · 8 ready            [Confirm 8 ready]
+TODAY
+┌──────────────────────────────────────────┐
+│ 🍔  Swiggy                        −₹450  │  ← the ledger row, from the draft
+│     Food › Food delivery · 🏦 ··4321     │
+│     13:05 · ✓ Ready         [Ignore] [Confirm] │
+└──────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│ ❔  UPI · 98xxxx@ybl            −₹1,200  │
+│     🏦 ··4321 · 11:40                    │
+│     Category? [Pick ▾]       [Ignore] [Confirm] │  ← one missing field: fix on the card
+└──────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│ ⇄   HDFC → Axis                ₹25,000   │
+│     Transfer · 2 messages · Possible duplicate: ₹25,000 on 19 Dec [Merge] │
+└──────────────────────────────────────────┘
+YESTERDAY …
+OTHER MESSAGES (5) ▸                [Ignore all]
+```
+- Swipe left = Ignore (with Undo); a long press or ⋯ on Ignore offers a reason (Not a transaction, Duplicate, Not mine, Other) for U2's `ignore_reason`.
+- Tap = the U7 form in Inbox mode (sheet), with the SMS under **From message**, and Confirm, Merge and Ignore in its footer.
+- Empty: "All caught up", with the time and channel of the last message received ("Last message 13:05 · iPhone Shortcut"), which also shows that capture works.
+
+**Mac**: two panes. Left: the list (420 px) with day groups. Right: the selected item in the U7 form, the SMS above it, Confirm / Merge / Ignore below. Keys: `j`/`k` or arrows to move, Enter to confirm, `I` to ignore, ⌘Z to undo.
+
+### Scope
+**In:** the card on the ledger renderer, chips, quick fixes, the form for an item, swipe and Ignore reasons, bulk confirm with Undo, day groups, the desktop two-pane layout and keys, Other messages and Paste restyled.
+**Out:** Make template (9c), notifications (10c), auto-confirm rules (Phase 14).
+
+### 🤖 Agent checklist
+- [ ] U8.1 `TransactionRow` renders a draft as well as a saved transaction (one renderer); `InboxItemCard` is built on it, with the status chips.
+- [ ] U8.2 Quick fixes on the card when exactly one field is missing (the category or account sheet from U7); otherwise **Review** opens the form.
+- [ ] U8.3 Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
+- [ ] U8.4 Ignore by button and by swipe (U3's swipe row), Undo in the toast; the reason menu writes `ignore_reason` (U2).
+- [ ] U8.5 Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
+- [ ] U8.6 Day groups, newest first; counts in the header; "All caught up" with the last message's time and channel.
+- [ ] U8.7 Desktop two-pane layout and keys.
+- [ ] U8.8 Other messages and Paste restyled (Paste opens as a sheet; `/inbox/paste` still works).
+- [ ] U8.9 Tests: parsers (the "ready" rule), API (confirm-many atomic; unconfirm; locked month; events), E2E `18-inbox.spec.ts` updated, plus bulk confirm and Undo, swipe to ignore on a phone viewport, tap → prefilled form, desktop keys.
+- [ ] U8.10 Screenshots reviewed; DESIGN.md §22; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Paste five bank SMS → each item reads like a ledger row: icon, merchant, category, account logo, amount, time.
+2. An item without a category shows **Category?** with a picker → pick one → it turns **Ready**.
+3. Tap an item → the form opens filled in → change the merchant → **Confirm** → it's in Transactions with your merchant.
+4. Swipe an item to the left → it goes, with **Undo** → Undo brings it back.
+5. **Confirm N ready** → the sheet lists them → Confirm → all are in Transactions; **Undo** → they're back in the Inbox and gone from Transactions.
+6. Mac: `j`/`k` move between items, Enter confirms, `I` ignores.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U9: Transactions list
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U7 · **Feedback:** FB8 · **Research:** [01](docs/ux/research/01-shell-native-feel.md) (lists, master–detail)
+
+### In plain words
+The list reads like a banking app: transactions grouped by day with each day's total, category icons and account logos on every row, a search field and filter chips instead of four drop-downs. On the Mac it becomes a table with the form in a side panel, so you can fix a transaction without leaving the list.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `apps/web/src/routes/transactions.tsx`: month picker, debounced search (`q`), four native selects (account, category, type, label), rows grouped by day, the range mode used by Reports' drill-down (`from`, `to`, `kind`, `merchant` with **Back to months**), Export CSV. Every filter lives in the URL (`lib/use-url-params.ts`); Home, Reports and the month pages link into it with those parameters.
+- `components/transaction-row.tsx` (U8 makes it render drafts too).
+
+### Design
+**iPhone**
+```
+Transactions                                [🔍]
+‹ December 2026 ›          Spent ₹48,250 · In ₹1,20,000
+(Account ▾) (Category ▾) (Type ▾) (Label ▾)        ← chips; a set filter is filled, with ✕
+TODAY                                       −₹1,650
+ 🍔 Swiggy                                   −₹450
+    Food › Food delivery · 🏦 HDFC · 13:05
+ 🚕 Uber                                     −₹320
+YESTERDAY                                   −₹3,200
+ …
+```
+- Each chip opens a sheet (accounts with logos; categories as the icon tree; types; labels). A drill-down range shows as one chip ("1–30 Nov · Food ✕").
+- Day headers stick while scrolling and show the day's net spending. Tapping a row opens the U7 form as a sheet.
+- ⋯ in the header: Export CSV.
+
+**Mac**
+```
+┌ Transactions   ‹ Dec 2026 ›   [🔍 search…]  (Account ▾)(Category ▾)(Type ▾)(Label ▾)   [Export] ┐
+│ Date      Time   Description          Category              Account          Amount  │
+│ 21 Dec    13:05  Swiggy               🍔 Food › Delivery     🏦 HDFC ··4321    −₹450  │ ← click: form in a side panel
+│ …                                                                                    │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+- The selected row is in the URL (`?txn=<id>`), so Back closes the panel. Keys: `j`/`k`, Enter to open, `/` to search, `N` to add, Esc to close.
+- Sorting by date (default) or amount, within the loaded month.
+
+### Scope
+**In:** the row's final look (category icon tile; for transfers both account logos; for trades the instrument), day groups and totals, filter chips and sheets, the header summary, the desktop table with side panel and keys.
+**Out:** bulk editing several transactions; saved filters.
+
+### 🤖 Agent checklist
+- [ ] U9.1 Row: category icon tile (expense, income, refund), transfer icon with both accounts' logos, the instrument for investments and redemptions; title, subtitle (category path · account), amount with the R22 sign and colour, the foreign amount or received amount, time, label chips, lock icon, Imported marker.
+- [ ] U9.2 Day groups with sticky headers and day totals (a pure helper with tests).
+- [ ] U9.3 Filter chips and sheets over the same URL parameters, so every existing link (Home, Stats, month pages) still lands on the right filter; the drill-down range as a chip.
+- [ ] U9.4 Header: month switcher, summary of the filtered list, search, ⋯ with Export CSV.
+- [ ] U9.5 Desktop table, side panel with the U7 form, `?txn=` in the URL, keys.
+- [ ] U9.6 Tests: helper tests; `02-transactions`, `08-labels`, `10-reports` (drill-down) updated where selects became chips; new E2E for filter chips, the desktop side panel and day totals.
+- [ ] U9.7 Screenshots reviewed; DESIGN.md §7; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. iPhone: Transactions shows days with their totals; tap **Category** → Food → the list filters and the chip reads "Food ✕".
+2. Search "swiggy" → only matching rows.
+3. Mac: click a row → the form opens beside the list; change the note → Save → the row updates and the list stays where it was; `j`/`k` move.
+4. From Stats or Home, a category's spending still opens exactly its transactions.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U10: Accounts
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U4 · **Feedback:** FB9 · **Research:** [04 §1–2](docs/ux/research/04-accounts-networth-investments.md#2-account-cards-and-the-accounts-list) · **Parallel-safe with:** U12
+
+### In plain words
+Every account becomes a card: its bank's logo, its name, the last four digits, its balance, and its rupee value when it's in another currency. Accounts are grouped (bank accounts, credit cards, wallets, cash, lent, other assets), each group with its subtotal; credit cards show what's outstanding as a positive amount. Each account gets its own page: the card at the top, its balance month by month, its latest transactions, the debit cards linked to it, and its actions (add, transfer, update value, edit, close). The same card appears wherever you pick an account.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `routes/accounts.tsx` (798 lines): groups with totals; the add/edit dialog (type, currency, institution, cards, names); Update value; close and reopen. `useAccounts` → `GET /api/accounts` (balances computed per request; up to 27 ms of CPU, Phase 14 "Worker CPU").
+- Types `bank`, `credit_card`, `wallet`, `cash`, `lent`, `other` (`ACCOUNT_TYPES`); cards on bank and credit-card accounts, closed rather than removed (SPEC v0.24, Phase 9a; `components/account-options.tsx`); Update value (SPEC §6.6, DESIGN.md §21).
+- One account's month-end balances: `GET /api/reports` with an account filter returns `balance.points` (month closes, the sheet, today), drawn on Reports as "‹name›: balance".
+- `InstitutionLogo` and the registry (U3); the Add form's `AccountSheet` (U7).
+
+### Research and decisions
+- One account card in three densities (row, tile, hero), reused everywhere; groups with subtotals; credit cards as "Outstanding ₹X", a labelled positive amount subtracted in totals; the native balance with the base value underneath; the last 4 digits and type, since a logo can't tell two accounts at one bank apart; lists over card grids on phones (04 §2).
+- An account's page: a hero card, the balance trend from month-end balances, recent transactions, linked cards, actions (04 §2).
+
+### Design
+**iPhone: Wealth › Accounts**
+```
+[ Net worth | Accounts | Investments ]
+Cash ₹8,42,000 · Card debt ₹38,500
+BANK ACCOUNTS                         ₹7,90,000
+┌────────────────────────────────────────────┐
+│ [ICICI] Savings              ₹5,40,000   › │
+│         ICICI Bank · ••4321                │
+│ [ENBD]  Salary              AED 12,400   › │
+│         Emirates NBD · ••0912  ≈ ₹2,81,000 │
+└────────────────────────────────────────────┘
+CREDIT CARDS                 Outstanding ₹38,500
+│ [KOTAK] Credit card     Outstanding ₹38,500 › │
+WALLETS · CASH · LENT · OTHER ASSETS …
+Closed (2) ›
+                                  [+ Add account]
+```
+**One account** (`/accounts/:id`; pushed on phones)
+```
+‹ Accounts                                    ⋯  (Edit · Close)
+┌────────────────────────────────┐
+│ ICICI BANK                     │  the hero card in the brand colour
+│ Savings              ••4321    │  (card-shaped for credit cards)
+│ ₹5,40,000                      │
+└────────────────────────────────┘
+[ + Add ]   [ ⇄ Transfer ]   [ ✎ Update value ]
+Balance at month-end   ▁▂▃▅▆▇   (12 months; tap for the figure)
+CARDS    Debit ••8891 · Active
+RECENT   … 10 rows · See all ›
+```
+**Mac:** the grouped list on the left (≈ 420 px), the selected account's page on the right; ↑/↓ move through the list.
+
+### Scope
+**In:** `AccountCard` (row, tile, hero); the grouped list with subtotals and the summary line; the account page with its trend and actions; the add/edit form as a sheet or panel on the U3 components; every account picker showing `AccountCard` rows (Add, transfers, Inbox fixes, filter sheets).
+**Out:** statements on the account page (Phases 11–12 add them here); credit limits and utilisation (no data); hiding amounts (§8).
+
+### 🤖 Agent checklist
+- [ ] U10.1 `AccountCard` in three densities: logo, last 4 digits, type badge, native and base amounts, "Outstanding" for credit cards, the closed state.
+- [ ] U10.2 The accounts list: groups in the order above with base subtotals, the summary line, Closed collapsed, Add account.
+- [ ] U10.3 `/accounts/:id`: hero; actions (Add with the account, Transfer from it, Update value, Edit, Close or Reopen with confirmation); the month-end trend (lazy chart, reports data); linked cards; recent transactions with See all.
+- [ ] U10.4 The add/edit form as a sheet (phone) or panel (Mac), same fields and rules.
+- [ ] U10.5 Every account picker shows `AccountCard` rows grouped by type (SPEC v0.24).
+- [ ] U10.6 Tests: `17-account-groups-cards`, `15-net-worth`, `06-multi-currency` and the helpers; new E2E for the account page (the trend, prefilled actions, closing a card).
+- [ ] U10.7 Screenshots reviewed; DESIGN.md §7; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Wealth → Accounts: each account shows its logo, last 4 digits and balance; a foreign account also shows its rupee value; credit cards show "Outstanding".
+2. Tap an account → its page: the card, its month-end balances, its transactions, its debit cards.
+3. **Add** on that page → the form opens with the account set; **Transfer** → From is set.
+4. Mac: click through the list → the page on the right follows.
+5. In Add, the account picker shows the same cards.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U11: Net worth
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U10 · **Feedback:** FB11 (and FB12's "why did net worth fall") · **Research:** [04 §3](docs/ux/research/04-accounts-networth-investments.md#3-the-net-worth-page), [05 §4](docs/ux/research/05-stats-close-setup.md#4-explaining-a-change-in-net-worth)
+
+### In plain words
+One page with everything you own and owe: today's net worth and its change since the last month-end; what it's made of (cash, stocks, mutual funds, money lent, other assets, card debt) as one bar with a row each; how it has grown since 2020; and **why it changed**: one sentence and a waterfall from last month-end's figure, through what you saved, market gains or losses, currency moves and unaccounted money, to today's.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `/net-worth` holds Home's former net-worth card, balances by type and Investments card (U4). Today's net worth: `netWorth` in core (`net-worth.ts`; SPEC §6.6; DESIGN.md §21) over `useAccounts` and `usePortfolio`.
+- Month-end net worth (CashAsset Eq = Total Cash + Asset Value) for every month: the month closes and the imported sheet, drawn today as Reports' "Total Cash and net worth".
+- A month's figures (DESIGN.md §4, Month-end tally): ΔTotal Cash = income − counted expense − unaccounted spend − net invested + FX effect; market gain = Asset Value − previous Asset Value − net invested. So **ΔNet worth = income − counted expense − unaccounted spend + FX effect + market gain**: net invested cancels. Locked months store all of them in `month_closes`; imported months store `fx_effect` 0 and `market_gain` = the sheet's Passive Income; an open month has them only in its live tally (`GET /api/months/:month`), and the months list shows null.
+
+### Research and decisions
+- One sentence first, then a waterfall of 4–6 bars anchored at the start and the end; always a residual so the bridge adds up; net invested only in the cash-versus-assets split, never as a driver; the open month labelled "so far"; history at the stored month-end prices and rates (04 §3, 05 §4).
+- Composition as one 100 % bar with rows, not a donut; the same class colours on every page (04 §3).
+
+### Design
+**iPhone: Wealth › Net worth**
+```
+[ Net worth | Accounts | Investments ]
+₹1,23,45,000
+▲ ₹1,85,000 (1.5 %) since 30 Nov · prices and rates as of 20 Dec
+┌ What it's made of ──────────────────────────────┐
+│ ██████████▓▓▓▓▓▓▓▓▒▒▒▒▒▒░░  (one bar)           │
+│ ● Cash           ₹42,10,000    34 %           › │  → Accounts
+│ ● Stocks         ₹38,40,000    31 %           › │  → Investments · Stocks
+│ ● Mutual funds   ₹30,20,000    24 %           › │
+│ ● Lent            ₹2,00,000     2 %           › │
+│ ● Other assets   ₹11,20,000     9 %           › │
+│ ● Card debt        −₹38,500                   › │
+└─────────────────────────────────────────────────┘
+┌ Why it changed · December so far ───────────────┐
+│ Up ₹1.85L: you saved ₹62K, investments gained   │
+│ ₹1.31L, currency −₹8K.                          │
+│ 30 Nov       ▕████████████████ ₹1,21,60,000     │
+│ Saved                         ▕██ +₹62K         │
+│ Market                          ▕████ +₹1.31L   │
+│ Currency                           ▕▏ −₹8K      │
+│ Unaccounted                        ▕ ₹0         │
+│ Today        ▕██████████████████ ₹1,23,45,000   │
+└─────────────────────────────────────────────────┘
+┌ History            [1Y] [3Y] [5Y] [All]         ┐
+│ month-end area chart; this month dashed          │
+│ tap a month → its waterfall (sheet)              │
+└─────────────────────────────────────────────────┘
+```
+- "Saved" = income − counted expense. Tapping a bar shows its parts (Saved → income and spending by category; Market → by instrument and other asset; Currency → by foreign account), with links to the transactions or holdings.
+- **Months without every figure** (imported, or ended and not closed): unknown parts read "not available", the residual carries the difference, and the month links to its close.
+
+**Mac:** the figure and composition on the left; the waterfall and history on the right; below them a month-by-month table (opening, saved, market, currency, unaccounted, closing) with the same drill.
+
+### Scope
+**In:** the page on both layouts; the composition; the bridge for the current month and any past month; the history with ranges; the drill into each part.
+**Out:** Stats' net-worth card (U13 reuses this one); forecasts; goals.
+
+### 🤖 Agent checklist
+- [ ] U11.1 Core: `netWorthBridge(figures)` → `{ opening, income, spending, unaccounted, marketGain, fxEffect, residual, closing }` with null for parts a month lacks; `bridgeSentence()`. Tests: the identity holds exactly for live tallies (residual 0); imported months; a negative market gain; the open month so far.
+- [ ] U11.2 Data: past months from `GET /api/months` (adding `assetValue` and `marketGain` to its items if missing); the current month from the live tally of `GET /api/months/:month`; today's figure from `netWorth`. CPU of both measured after deploy.
+- [ ] U11.3 Composition by class (U3's class colours) with links (Accounts by group, Investments by segment).
+- [ ] U11.4 The bridge: sentence, waterfall (floating bars), a drill sheet per part.
+- [ ] U11.5 History (lazy chart), ranges, this month dashed, a month's waterfall in a sheet.
+- [ ] U11.6 Tests: `15-net-worth`, `16-month-prices`; new E2E: Update value on an `other` account moves Other assets and shows as Market in the bridge; a month's waterfall from the history.
+- [ ] U11.7 Screenshots reviewed; DESIGN.md §21; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Wealth → Net worth: today's figure, the change since month-end, the bar of what it's made of; each row opens Accounts or Investments.
+2. "Why it changed" reads as one sentence, and its bars add up from the month-end figure to today's.
+3. Update the value of an "other" asset → net worth and the Market bar move; Saved doesn't.
+4. History → tap a past month → its waterfall opens.
+5. Mac: the month-by-month table agrees with the waterfalls.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U12: Investments (was Portfolio)
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U4 · **Feedback:** FB10 · **Research:** [04 §4](docs/ux/research/04-accounts-networth-investments.md#4-the-investments-page) · **Decisions:** D15 · **Parallel-safe with:** U10, U15
+
+### In plain words
+Investments is only about your stocks and mutual funds: what they're worth, what you put in, the gain or loss in rupees and percent, and how they moved since the last month-end. On the iPhone a clean list you can sort; on the Mac a proper table with sortable columns and a totals row. Allocation shows stocks against funds and stocks by sector. Every price shows its date; old or missing prices are flagged, never shown as zero. Check with Kite and Update prices stay one tap away.
+
+### 🙋 Your actions
+- **Before:** answer D15.
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `routes/portfolio.tsx` (557 lines; at `/investments` since U4): totals, stocks and funds cards, Check with Kite, Update prices, warnings, a Holdings / Allocation switch, rows on phones and the sheet's eleven columns on wide screens. `routes/instrument.tsx` (one instrument: lots, trades, Invest, Redeem, prices), `routes/kite-check.tsx`, `components/portfolio-dialogs.tsx`.
+- Core: `packages/core/src/investments.ts` (per position `invested`, `currentValue`, `unrealizedPnl` and its percentage, all-time `realizedPnl`), `prices.ts` (freshness), `month-prices.ts`. Instruments have `type`, `sector`, `amfi_code`, `isin`.
+- Kite is the truth for holdings; corporate actions are fixed in the data by an agent (the owner's rule).
+- XIRR is a Phase 14 item.
+
+### Research and decisions
+- Header: value, invested, unrealised P&L (₹ and %), since month-end, realised P&L. "Since month-end" = value − (last month-end value + net invested since); it replaces a day change, for which there's no daily data (04 §4).
+- Phone rows: the name with a chip ("Direct · Growth") and "qty × avg" muted; value and P&L with a sign and ▲/▼, never colour alone. Desktop: a sortable table with a sticky header and first column, a totals row, tabular figures (04 §4).
+- Every price with its date; stale prices flagged and counted; a missing price falls back to the last month-end price, then to cost, labelled (04 §4).
+- **D15** (recommended): realised P&L for the financial year (April–March), all time beside it.
+
+### Design
+**iPhone: Wealth › Investments**
+```
+[ Net worth | Accounts | Investments ]
+[ All | Stocks | Mutual funds ]
+₹68,60,000                          ⚠ 2 prices stale
+Invested ₹52,10,000
+▲ ₹16,50,000 (31.7 %) unrealised
+▲ ₹1,20,000 since 30 Nov · Realised this FY ₹45,000
+HOLDINGS                          Sort: Value ▾
+┌──────────────────────────────────────────────┐
+│ Flexi Cap Fund      Direct · Growth          │
+│ 1,234.567 × ₹62.10            ₹1,05,400      │
+│                         ▲ ₹28,800 (37.6 %)   │
+│ ABC Ltd                                      │
+│ 120 × ₹1,410                  ₹1,66,800      │
+│              ▼ −₹2,400 (−1.4 %) · ⚠ 18 Dec   │
+└──────────────────────────────────────────────┘
+ALLOCATION   Stocks 56 % ███████▒▒▒▒▒ Funds 44 %
+By sector ›
+[ Check with Kite ]   [ Update prices ]
+```
+**Mac:** the header figures in one row; the table Instrument · Qty · Avg cost · Price (date) · Invested · Value · P&L · P&L % · Since month-end · Weight, sortable, with a sticky header and first column and a totals row; allocation beside it (bars by type and by sector, or a treemap sized by value and coloured by P&L % if it reads well).
+**A holding** (`/investments/:id`): its value and P&L, lots and folio, trades, realised P&L, the price and its date, month-end prices as a small chart; Invest and Redeem, unchanged.
+
+### Scope
+**In:** the page on both layouts; segments; header figures (since month-end; realised for the FY); sorting; allocation by type and by sector (where instruments have one; "Unclassified" otherwise); price dates and staleness; the holding page, Kite check, Update prices and the portfolio dialogs on the U3 components.
+**Out:** XIRR (Phase 14); benchmarks; a sector data feed (sectors come from the instrument records).
+
+### 🤖 Agent checklist
+- [ ] U12.1 Core: since month-end (from the last month-end value and the net invested since); realised P&L within a period; tests.
+- [ ] U12.2 Header, segments, phone rows, the sort sheet.
+- [ ] U12.3 The desktop table: sortable columns, sticky header and first column, totals row.
+- [ ] U12.4 Price dates, the stale flag and count, the fallback labels.
+- [ ] U12.5 Allocation by type and by sector.
+- [ ] U12.6 The holding page, Kite check, Update prices and the dialogs restyled.
+- [ ] U12.7 Tests: `11-investments`, `12-portfolio`, `13-prices`, `14-kite`; new E2E: sorting, segments, a stale price flagged, since month-end after a buy.
+- [ ] U12.8 Screenshots reviewed; DESIGN.md §7, §18–§20; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Wealth → Investments: value, invested, gain in ₹ and %, since month-end; **Stocks** and **Mutual funds** filter the list.
+2. Sort by P&L % → the biggest gainers first.
+3. A holding with an old price shows its date and ⚠; the header counts it.
+4. Mac: sort the table by Value, then by P&L; the totals row matches the header.
+5. Check with Kite and Update prices work as before.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U13: Stats (was Reports)
+
+**Status:** ⬜ · **Size:** L · **Depends on:** U11 · **Feedback:** FB12 · **Research:** [05 §1–4](docs/ux/research/05-stats-close-setup.md) · **Decisions:** D15 · **Parallel-safe with:** U15
+
+### In plain words
+Stats answers "how am I doing over time?" in a few clear cards instead of eight stacked charts: the period's key figures (income, spending, saved, savings rate, change in net worth), each against the previous period and your average; where the money went; income against spending month by month; and net worth with what drove each month. Tap any bar or point and a panel shows that month or category, what's behind it, and links to its transactions, its month, or the explanation of a net-worth change. Filters become chips; the period is one control.
+
+### 🙋 Your actions
+- **Before:** answer D15 if U0 didn't.
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `routes/reports.tsx` (1,130 lines; at `/stats` since U4): native selects for period, currency, account, category and label; summary tiles; **Income and spending** (a tap on a bar shows links), **Savings rate**, **Spending by category** (stacked by month: the 8 largest and "Everything else"; sub-categories with a category filter), **Category breakdown**, **Total Cash and net worth**, **Unaccounted**, **‹account›: balance** (with an account filter), **Top merchants**, **Spending by label**; each with a Table view; CSV export. Data: `GET /api/reports` (`ReportMonth` in `packages/core/src/reports.ts`). Drill-downs link into Transactions (`from`, `to`, `kind`, `merchant`).
+- Imported months (2020–2025) have totals only.
+- The bridge and its drill (U11).
+
+### Research and decisions
+- A strip of key figures with comparisons; "Where it went"; a trend with a comparison line; net worth with its drivers (05 §1).
+- Recharts 3.11: a tap selects through the chart's `onClick` (`activeLabel`, `activeTooltipIndex`); `Tooltip` with `defaultIndex` and `trigger="click"`; the `responsive` prop; the accessibility layer is on by default. A fixed readout instead of floating tooltips; tables as the screen-reader path; no Brush (05 §2).
+- A tap selects, never navigates; the selection lives in the URL; a sheet (phone) or side panel (Mac) shows the figures, the change, the top drivers and links; breadcrumbs mark the drill path (05 §3).
+- Imported months shaded, "Totals only", no links to empty transaction lists (05 §1).
+- **D15** (recommended): YTD and FY among the periods.
+
+### Design
+**iPhone: More › Stats**
+```
+Stats
+[1M] [3M] [12M] [YTD] [FY] [All] [Custom]       ← one control
+(Account ▾) (Category ▾) (Label ▾) (INR ▾)       ← filter chips
+┌ Last 12 months ─────────────────────────────────┐
+│ Income ₹24.6L ▲ 8 %     Spent ₹14.2L ▼ 3 %      │  against the previous 12 months
+│ Saved ₹10.4L            Savings rate 42 %       │
+│ Net worth ▲ ₹18.2L                              │
+└─────────────────────────────────────────────────┘
+┌ Income and spending   [Amounts | Savings rate]  ┐
+│ bars by month; a dotted 12-month average         │
+│ Aug 2026 · In ₹2.1L · Out ₹1.3L              ›   │  the fixed readout under the chart
+└─────────────────────────────────────────────────┘
+┌ Where it went           [Ranked | By month]     ┐
+│ 🏠 Rent    ₹5.4L  ████████████████  38 %     ›   │
+│ 🍔 Food    ₹2.4L  ███████            17 %     ›   │
+└─────────────────────────────────────────────────┘
+┌ Net worth                                       ┐
+│ month-end line; each month's drivers as bars    │
+│ above and below zero; tap → its waterfall       │
+└─────────────────────────────────────────────────┘
+┌ Tracking: unaccounted by month                  ┐
+┌ Top merchants · Labels                          ┐
+┌ ‹account›: balance (with an account filter)     ┐
+```
+- **Selection sheet** (a month, a category, a merchant): the figure, its change against the previous period and the average, the top three drivers, and **View transactions** (today's links), **Open month**, **Explain change** (U11's waterfall). Breadcrumbs show the path (Stats › Aug 2026 › Food › Swiggy); Back steps out.
+- **URL:** e.g. `/stats?range=12m&month=2026-08&cat=<id>`. Period and view toggles replace the history entry; a drill adds one; defaults stay out of the URL. Old `/reports?…` links open the same view.
+- **Imported months:** shaded; the readout says "Totals only"; no transaction links.
+- **Every card** keeps a **Table** view; ⋯ in the header: Export CSV.
+
+**Mac:** the cards in a two-column grid with the period control at the top; a selection opens in a side panel that stays open while you click through months.
+
+**Where each of today's charts goes (R2)**
+
+| Today | In Stats |
+|---|---|
+| Summary tiles | The key-figures card, with comparisons |
+| Income and spending | Income and spending (Amounts) |
+| Savings rate | Income and spending (Savings rate) |
+| Spending by category (stacked by month) | Where it went (By month) |
+| Category breakdown | Where it went (Ranked); sub-categories in the selection sheet |
+| Total Cash and net worth | Net worth (Total Cash as a second line) |
+| Unaccounted | Tracking |
+| ‹account›: balance | The same card with an account filter (also on the account's page, U10) |
+| Top merchants, Spending by label | Top merchants, Labels |
+
+### Scope
+**In:** the page on both layouts; the period control and filter chips; the cards above; selection and drill-down; the URL state; imported months; tables and CSV.
+**Out:** Sankey, calendar-heatmap and day-of-week charts (§8); saved reports; forecasts.
+
+### 🤖 Agent checklist
+- [ ] U13.1 Core: period ranges (1M, 3M, 12M, YTD, FY, All, Custom); comparisons with the previous period and the 12-month average; each month's drivers from U11's bridge; tests.
+- [ ] U13.2 API: `ReportMonth` gains `fxEffect` and `marketGain` (stored for locked and imported months, null for open ones) unless U11 already added them; tests.
+- [ ] U13.3 Period control and filter chips with sheets, over the same URL parameters (old links keep working).
+- [ ] U13.4 The cards with their Table views; selection through the chart's `onClick`, the fixed readout.
+- [ ] U13.5 The selection sheet (phone) and side panel (Mac), breadcrumbs, drill links.
+- [ ] U13.6 Imported months shaded and without links.
+- [ ] U13.7 Tests: `10-reports` updated (renamed `10-stats`); new E2E: tap a month → sheet → View transactions shows that month; Explain change opens the waterfall; Back closes the sheet; a period switch keeps the filters; an old `/reports?…` link.
+- [ ] U13.8 Screenshots reviewed; DESIGN.md §7, §17; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. More → Stats → **12M**: income, spending, saved, savings rate and net-worth change, each with its comparison.
+2. Tap August in Income and spending → a sheet with August's figures → **View transactions** → August's transactions.
+3. Where it went → Food → its sub-categories and top merchants → a merchant → its transactions.
+4. Net worth → tap a month that fell → **Explain change** → its waterfall.
+5. Pick a 2023 month → "Totals only", no transaction link.
+6. Each card's **Table** shows the same figures.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U14: Month close
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U5, U10, U11 · **Feedback:** FB13 · **Research:** [05 §5](docs/ux/research/05-stats-close-setup.md#5-month-close-and-the-monthly-review)
+
+### In plain words
+Closing a month becomes a checklist you can do in any order and leave half-done: balances (one tap when a balance matches, or type the real one and see the difference as you type), exchange rates, prices, and the gaps left to explain. **Lock** becomes available once everything is resolved. After locking, the month's page becomes a review: what happened in one sentence, key figures against last month and your average, why net worth changed (the waterfall), how you did against your limits, the biggest changes and unusual expenses, and how well the month was tracked. The months list becomes one calm row per month.
+
+### 🙋 Your actions
+- **After:** approve the deploy; close the next month with it (December, early in January); run 🧪.
+
+### Context
+- `routes/months.tsx` (the list, with "Imported" and "Locked" badges on every row), `routes/month-close.tsx` (728 lines; Balances → Review → Lock through `?step=`), `components/tally.tsx`, `components/month-lock.tsx`; Home's `CloseMonthPrompt`.
+- API (`apps/api/src/routes/months.ts`): `GET /months`, `GET /months/:month`, `PUT /months/:month/snapshots`, `PUT /months/:month/rates`, `POST /months/:month/prices/fetch`, `PUT /months/:month/prices`, `POST /months/:month/adjustments` (Record gap: Unaccounted, or Value change on `other` accounts), `POST /months/:month/lock`, `POST /months/:month/unlock`. Each part is already saved on its own, so the checklist needs no new endpoint.
+- The tally and its rules (SPEC §6.4; DESIGN.md §4, §15); imported months (DESIGN.md §16); locked months are read-only.
+
+### Research and decisions
+- One question per account (does it match?), the difference shown as you type, a one-tap "Matches" and "All remaining match"; for a gap, "Find it" first and "Record as unaccounted" second; sections that save as you go instead of a strict wizard; lock only when everything is resolved (05 §5: YNAB, Actual, NN/g).
+- After locking: a review with a headline sentence, figures against last month and the 12-month average, the net-worth waterfall, the biggest changes, unusual items, tracking quality; neutral wording (05 §5).
+
+### Design
+**Closing** (phone: full screen, no tab bar · Mac: two columns, the live tally on the right)
+```
+✕  Close November 2026
+Balances 7/9 · Rates 1/1 · Prices 12/14 · Gaps 1
+BALANCES                           [All remaining match]
+[ICICI] Savings      expected ₹5,40,000   [ Matches ✓ ]
+[KOTAK] Credit card  expected ₹38,500     [ 38,950    ]  difference ₹450 → a gap
+RATES    USD 85.62 (fetched 30 Nov) ✓
+PRICES   12 fetched ✓ · 2 missing [enter]      market gain so far ₹1.31L
+GAPS     Kotak credit card · ₹450
+         [ Find it ]          opens Add for that account, dated in November
+         Record as unaccounted ›   (asks for a reason)
+[ Lock November ]   ← available when every row is resolved
+```
+**A locked month: the review**
+```
+November 2026                                     🔒  ⋯ (Unlock)
+You saved ₹62,000 (31 %). Net worth rose ₹1.85L, mostly from market gains.
+[Income ₹2.0L ▲ 4 %] [Spent ₹1.38L ▼ 6 %] [Saved 31 %] [Net worth ▲ ₹1.85L]
+Why net worth changed     U11's waterfall
+Budgets                   7 of 9 within their limit · Shopping ₹1,400 over
+Biggest changes           Travel ▲ ₹12,000 · Food ▼ ₹3,100 · …
+Unusual                   ₹18,000 Flights (2× the usual for Travel) · …
+Tracking                  Unaccounted ₹450 (0.3 % of spending) · 8 of 9 matched first time
+Details ›                 accounts, tally, rates, prices (today's tables)
+```
+**Months list:** one row per month: its name, a status only when it needs attention (Ready to close, Open), the month-end net worth and its change; earlier years collapsed; imported years as one group ("2020–2025 · imported").
+
+### Scope
+**In:** the checklist on both layouts, the review of a locked month, the months list, the restyled detail tables, Home's prompt opening the checklist.
+**Out:** statements (Phases 11–12 add "Import statement" to the balance rows); any change to the tally's rules.
+
+### 🤖 Agent checklist
+- [ ] U14.1 Core: `closeProgress(detail)` (counts per section, whether Lock is allowed) and `monthReview(month, previous, average, budgets)` (the sentence, biggest changes, unusual items: the largest transactions and categories above 1.5× their 12-month average, tracking quality); tests, including the neutral wording.
+- [ ] U14.2 The checklist: sections, live differences, Matches and All remaining match, Find it (Add prefilled with the account and a date in the month, returning to the checklist), Record as unaccounted with a reason, rates and prices with the implied market gain, Lock; `?section=` replaces `?step=` (old links still work).
+- [ ] U14.3 The review of a locked month (budgets from U5, the waterfall from U11), details collapsed; imported months keep their sheet-figures card.
+- [ ] U14.4 The months list.
+- [ ] U14.5 Full screen on phones; two columns on the Mac.
+- [ ] U14.6 Tests: `07-month-close`, `09-history-import`, `16-month-prices`; new E2E: close in a different order, leave and come back, All remaining match, Find it, the review after locking.
+- [ ] U14.7 Screenshots reviewed; DESIGN.md §7, §15; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Home → "November is ready to close" → the checklist; tap **Matches** on two accounts, leave, come back → they're still done.
+2. Type a wrong balance → the difference shows at once; **Find it** → add the missing expense → back in the checklist the gap is gone.
+3. **All remaining match** → Lock becomes available → lock.
+4. The month now reads as a review: a sentence, figures with comparisons, the waterfall, budgets, biggest changes, tracking.
+5. The months list shows one row per month; 2020–2025 sit in one collapsed group.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U15: Categories, Settings, Backup & export, System status
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U4 (with U3's icons, U5's limits and U6's spending endpoint) · **Feedback:** FB14 · **Research:** [05 §6](docs/ux/research/05-stats-close-setup.md#6-setup-pages), [02 §5](docs/ux/research/02-add-inbox-dataset.md#5-category-taxonomy) · **Decisions:** D4, D5, D11 · **Parallel-safe with:** U12, U13
+
+### In plain words
+The setup pages become proper settings screens: grouped lists with icons, short descriptions and a chevron, like the iPhone's Settings. Categories shows the tree with each category's icon and colour, this month's spending and its limit, and can be reordered (handles, or move up and down). Settings groups Appearance (theme, number format), Money, Inbox and Data. Backup & export says when a backup was last downloaded and what each export holds. System status puts any problem first, gives each job a state in words (OK, Late, Failed, No runs yet), and shows when bank messages last arrived from each channel.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `routes/categories.tsx` (355 lines): add, rename, archive (system categories can't be changed); Expense and Income; archived ones collapsed. `CategoryUpdateSchema` already accepts `sortOrder`, but no screen sets it; a category's parent can't be changed (that would rewrite history).
+- `routes/settings.tsx`: Number format (U1), Theme (U3), the base-currency note.
+- `routes/backup.tsx`: **Download backup** (built in the browser from `GET /api/export/:table`), **Export all transactions (CSV)**, **Message dataset** (U2).
+- `routes/system-status.tsx`: the jobs `fx-rates`, `stock-prices`, `mf-navs` (`JOB_NAMES`, `job_runs`; `GET /api/jobs`, `POST /api/jobs/:job/run`) and recent runs.
+- Messages arrive by `paste`, `shortcut` (iPhone) or `mac` (the sweep) (`raw_messages.channel`).
+
+### Research and decisions
+- Grouped lists with chevrons; reordering in an edit mode, with move up/down besides drag; archive rather than delete (05 §6).
+- Backup: the time and age of the last backup, what each export includes and leaves out, how to restore (05 §6).
+- Status: problems first; a word and an icon with every state; "No runs yet" isn't green (05 §6).
+- Categories: "Other" is the parent itself (D4); the same sub-category name under several parents, shown with its parent (D5) (02 §5).
+
+### Design
+- **Categories:** `[Expense | Income]`; each top-level category with its sub-categories indented; a row: icon tile, name, "₹8,200 this month · limit ₹10,000". Tap → a sheet: name, icon, colour, limit (opens U5's editor), Archive. **Edit** → reorder mode with handles and ↑/↓ (writes `sort_order`). Adding a sub-category suggests names used under other parents ("Fuel is also under Transport"). Archived (n), collapsed.
+- **Settings:** *Appearance*: Theme (System · Light · Dark), Number format (with examples). *Money*: the base currency (INR) and one line on how amounts are converted. *Inbox*: how messages arrive (iPhone Shortcut, Mac sweep), linking to their guides. *Data*: Backup & export ›, System status ›. *About*: the app's version and build date.
+- **Backup & export:** a status card ("Last backup downloaded 3 days ago, 21 Dec 13:05"; amber after 30 days); rows **Download backup** (every table, JSON), **Transactions (CSV)** (the columns, a date range), **Message dataset** (U2), each with a line on what it holds and what it leaves out; **How to restore** (the README's steps).
+- **System status:** one overall line ("All good" or "1 problem"); problems first; each job: a pill with an icon and a word (OK · Late · Failed · No runs yet), its last run (relative and exact), how often it should run, its last error, **Run now**; **Capture**: the last message received per channel ("iPhone Shortcut: today 13:05 · Mac sweep: 18 Dec · Paste: 2 Dec"); recent runs collapsed.
+
+### Scope
+**In:** the four pages on both layouts; reordering; the last-backup time; job states; the capture line.
+**Out:** merging categories (§8); changing a category's parent; a scheduled server backup; settings beyond theme and number format.
+
+### 🤖 Agent checklist
+- [ ] U15.1 Categories: the tree with icons and figures (U6's `/api/spending`, U5's limits), the edit sheet, reorder mode with ↑/↓, the name suggestions, the archived group; tests.
+- [ ] U15.2 Settings, grouped as above.
+- [ ] U15.3 Backup & export: a `lastBackupAt` setting written after a successful download (a new settings key: SPEC first, R4); the status card; rows with contents and exclusions; restore steps.
+- [ ] U15.4 System status: job states from the expected period plus a grace time (`jobState(job, now)` in core, tested for OK, Late, Failed, No runs yet); the capture line (`GET /api/jobs` gains the latest `received_at` per channel, one SQL `MAX … GROUP BY`).
+- [ ] U15.5 Tests: `03-categories-settings`; new E2E: reorder with ↑/↓ (Add and Home follow the order), the last-backup line after a download, a job shown as Late.
+- [ ] U15.6 Screenshots reviewed; DESIGN.md §7, §13, §14; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify
+1. Categories: icons, colours and this month's figures; **Edit** → move Food up → Add and Home follow the new order.
+2. Settings: Appearance holds Theme and Number format; Data opens Backup & export and System status.
+3. Backup & export → **Download backup** → the card reads "Last backup downloaded just now".
+4. System status: each job's state in words; the Capture line shows when the last SMS arrived on each channel.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Phase U16: Final pass: accessibility, performance, consistency
+
+**Status:** ⬜ · **Size:** M · **Depends on:** U1–U15 · **Feedback:** FB8 · **Research:** [01 §6–7](docs/ux/research/01-shell-native-feel.md#7-quality-tooling)
+
+### In plain words
+One pass over the whole app on both devices: every screen checked for accessibility (labels, contrast, keyboard, screen reader, reduced motion), for speed (what loads first and how big it is), and for consistency (words, numbers, icons, empty and error states). Leftovers of the old design are removed. You run a short checklist on your iPhone and Mac, and the milestone closes.
+
+### 🙋 Your actions
+- **After:** run the on-device checklist (🧪) on the iPhone and the Mac; approve the deploy; confirm Milestone F is done.
+
+### Context
+- `pnpm screens` with its axe check (U3.9); each phase's completion record lists its follow-ups.
+- The main chunk was ≈ 763 kB before U4; U4 recorded the sizes after.
+
+### Scope
+**In:** the checks and fixes below; removing dead code; the final documentation.
+**Out:** new features; anything a completion record moved to IMPLEMENTATION_PLAN.md.
+
+### 🤖 Agent checklist
+- [ ] U16.1 Axe on every route × phone and desktop × light and dark: no serious or critical issues. A keyboard-only run through Add, the Inbox, Transactions and Stats on the desktop; accessible names checked through the accessibility tree.
+- [ ] U16.2 Performance: the main chunk (Home, Transactions, Add, Inbox) and each lazy chunk measured; a size budget written into DESIGN.md §24 and checked by a script that fails above it; logos and icons precached.
+- [ ] U16.3 Consistency: one word per thing across pages; U1's number policy everywhere; icons and logos wherever a category or account appears; empty, loading and error states on every page; toasts and confirmations as in §6.
+- [ ] U16.4 Remove the old design's leftovers (unused components, `SyncIndicator`, `compactTick`, `/api/summary` if nothing uses it).
+- [ ] U16.5 The follow-ups of U0–U15: fixed, or moved to IMPLEMENTATION_PLAN.md with the owner's agreement.
+- [ ] U16.6 The on-device checklist (🧪) handed to the owner; findings fixed.
+- [ ] U16.7 DESIGN.md §24 complete; README screenshots (from the E2E database only, R10); SPEC changelog; Milestone F closed in IMPLEMENTATION_PLAN.md; completion record; 🙋 deploy with approval.
+
+### 🧪 How you verify (on the devices)
+1. iPhone: nothing hidden under the status bar or the home indicator; tab bar and add button within thumb reach; sheets drag down; the keyboard never covers the field being typed; rotate to landscape and back.
+2. iPhone in dark mode, from a cold start: no white flash; everything readable.
+3. iPhone in Airplane mode: the app opens and shows the pages it has cached (adding while offline comes with Phase 13).
+4. Mac: add an expense, review the Inbox and fix a transaction with the keyboard only.
+5. Both: every page looks like part of one app.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Notes for the next phase:
+- Owner verified on:
+
+---
+
+## Changelog
+
+| Date | Change |
+|---|---|
+| 2026-12-21 | First version: the owner's feedback (§2), audit (§3), principles (§4), target structure (§5), design system (§6), decisions (§7), risks (§8), phases U0–U16 with research notes in `docs/ux/research/` |
