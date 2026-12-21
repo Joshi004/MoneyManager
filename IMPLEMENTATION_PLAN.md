@@ -39,7 +39,7 @@ It has two readers:
 | 7 | Investments: holdings, trades, portfolio import | C | L | ✅ | 2026-12-18 |
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
-| 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a.1 done | |
+| 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ⬜, 10c ⬜ | 10a: 2026-12-21 |
 | 11 | Statement import: framework and first parser | D | L | ⬜ | |
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
@@ -1223,11 +1223,12 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 **10a. iPhone Shortcut**
 - [x] 10a.1 Machine access (SPEC v0.28): 🙋 the owner creates a service token and adds a **Service Auth** policy for it to the existing Access application, following the agent's steps. The Worker accepts a JWT whose `common_name` is that token's Client ID (a new secret, `INBOX_CLIENT_ID`) **only** on `POST /api/inbox`; every other route still needs the owner's email. Tests.
 - [x] 10a.2 `POST /api/inbox` also takes one message as a flat object (`body`, `sender`, `receivedAt`, `latitude`, `longitude`, `channel`), and reads `utcOffset` from the offset in `receivedAt` when none is given (SPEC v0.28). Tests. *(Done 2026-12-21: a flat message defaults to `shortcut`; `Z` leaves the offset empty; empty strings and numeric-text coordinates are accepted. `isoUtcOffset` in `packages/core/src/dates.ts`, `InboxPostSchema` in `schemas.ts`; tests in `dates.test.ts`, `schemas.test.ts`, `apps/api/test/inbox.test.ts`.)*
-- [ ] 10a.3 `docs/setup/iphone-shortcut.md`, with exact steps checked against the current iOS:
+- [x] 10a.3 `docs/setup/iphone-shortcut.md`, with exact steps checked against the current iOS:
   - The automation: "When I receive a message containing" a single space, Run Immediately.
   - The actions: Shortcut Input → Match Text with `scripts/sms/shortcut-filter.regex` → If it has any value → Get Current Location → Current Date as ISO 8601 → Get Contents of URL (POST, JSON body with the six fields, the two token headers).
   - How to test it, and what to check when nothing arrives.
-- [ ] 10a.4 DESIGN.md, completion line. 🙋 Deploy with approval; build the Shortcut; 🧪 10a.
+  - *Done 2026-12-21, checked on the owner's iPhone (iOS 27), whose labels the guide now uses. On iOS 27 the trigger is part of the shortcut ("When I receive a message where Message contains" a space; output token **Message** with **Content** and **Sender**), and Info › Privacy › Allow Running When Locked replaces Run Immediately. The time uses Format Date › Custom `yyyy-MM-dd'T'HH:mm:ssxxx` (always an offset, never `Z`). The guide adds a `curl` check of the token, and a temporary Show notification of the server's answer.*
+- [x] 10a.4 DESIGN.md, completion line. 🙋 Deploy with approval; build the Shortcut; 🧪 10a. *(Deployed and Shortcut built 2026-12-21; the first message arrived with its time (+04:00) and location. Owner verified 2026-12-21, including with the phone locked.)*
 
 **10b. Mac Messages sweep**
 - [ ] 10b.1 `scripts/mac/sms-sweep`, built from `scripts/sms/export-messages.mjs`: reads new messages from `~/Library/Messages/chat.db` since the last processed row; applies the Shortcut's filter regex; decodes the text from `attributedBody` when the `text` column is empty (recent macOS); posts batches to `/api/inbox` with the service token.
@@ -1246,7 +1247,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 - **10c:** a notification arrives on the iPhone after a payment; tapping it opens the Inbox.
 
 ### Completion record
-- 10a completed on: · verified on:
+- 10a completed on: 2026-12-21 · verified on: 2026-12-21 (owner: bank SMS arrive in the Inbox, also with the phone locked; marked done on the owner's word. The drop cases (OTP, "will be deducted", login alerts) weren't reported separately: the filter is checked against the history by `check-filter.mjs`). Service token accepted only on `POST /api/inbox` (`apps/api/src/lib/access.ts`, `auth.ts`; tests in `apps/api/test/auth.test.ts`); flat message and offset from `receivedAt` (`packages/core`); guide `docs/setup/iphone-shortcut.md`. No new dependencies. Known issue: if Shortcuts can't get a location, Get current location may stop the shortcut, and that message waits for the Mac sweep (10b) or a paste.
 - 10b completed on: · verified on:
 - 10c completed on: · verified on:
 - New dependencies:
