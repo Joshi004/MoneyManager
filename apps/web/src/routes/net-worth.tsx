@@ -3,7 +3,7 @@ import { ChevronRightIcon, PlusIcon, WalletIcon } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { InstitutionLogo } from '@/components/institution-logo';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/misc';
@@ -33,7 +33,7 @@ export function NetWorthPage() {
 
   return (
     <div>
-      <PageHeader title="Net worth" />
+      <LargeTitleHeader title="Net worth" />
       <WealthSegments />
 
       <NetWorthCard base={base} />

@@ -28,7 +28,7 @@ import {
 import { AccountOptions } from '@/components/account-options';
 import { ChartCard, TooltipBox, type TableView, type TooltipRow } from '@/components/charts';
 import { axisProps } from '@/lib/chart-format';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/input';
@@ -116,7 +116,7 @@ export function StatsPage() {
 
   return (
     <div>
-      <PageHeader title="Stats" />
+      <LargeTitleHeader title="Stats" />
 
       <div className="grid gap-2" role="group" aria-label="Report controls">
         <div className="grid grid-cols-2 gap-2">

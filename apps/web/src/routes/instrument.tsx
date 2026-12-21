@@ -15,7 +15,7 @@ import {
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import {
   FolioDialog,
   InstrumentDialog,
@@ -57,14 +57,14 @@ export function InstrumentPage() {
   if (detail.isPending)
     return (
       <div>
-        <PageHeader title="Holding" back="/investments" />
+        <LargeTitleHeader title="Holding" back="/investments" />
         <LoadingList rows={5} />
       </div>
     );
   if (detail.isError)
     return (
       <div>
-        <PageHeader title="Holding" back="/investments" />
+        <LargeTitleHeader title="Holding" back="/investments" />
         <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
       </div>
     );
@@ -103,7 +103,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
 
   return (
     <div>
-      <PageHeader
+      <LargeTitleHeader
         title={i.name}
         back="/investments"
         actions={

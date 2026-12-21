@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Label, Textarea } from '@/components/ui/input';
 import { usePasteMessages } from '@/data';
@@ -51,7 +51,7 @@ export function InboxPastePage() {
 
   return (
     <div>
-      <PageHeader title="Paste messages" back="/inbox" />
+      <LargeTitleHeader title="Paste messages" back="/inbox" />
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="messages">Bank messages</Label>

@@ -3,15 +3,14 @@
  * paged API reads, CSV exports of every transaction and of the monthly summaries, and the
  * Message dataset (U2).
  */
-import { backupSql, currentMonth, nowIso, todayLocal } from '@mm/core';
+import { currentMonth, todayLocal } from '@mm/core';
 import { ArchiveIcon, DownloadIcon, Loader2Icon, MessageSquareTextIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/misc';
 import {
-  fetchBackupTables,
   fetchMessageDataset,
   fetchReport,
   fetchTransactionsForExport,
@@ -21,7 +20,8 @@ import {
   useInstruments,
   useSettings,
 } from '@/data';
-import { CSV_TYPE, JSONL_TYPE, SQL_TYPE, saveFile } from '@/lib/download';
+import { downloadBackup } from '@/lib/backup';
+import { CSV_TYPE, JSONL_TYPE, saveFile } from '@/lib/download';
 import { monthsCsv, transactionsCsv } from '@/lib/csv';
 
 type Job = 'backup' | 'transactions' | 'months' | 'messages';
@@ -49,16 +49,10 @@ export function BackupPage() {
 
   const backup = () =>
     run('backup', async () => {
-      const tables = await fetchBackupTables((table, rows) =>
-        setProgress(`${table}: ${rows} rows`),
+      const { tables, rows } = await downloadBackup((table, n) =>
+        setProgress(`${table}: ${n} rows`),
       );
-      const total = tables.reduce((s, t) => s + t.rows.length, 0);
-      await saveFile(
-        `moneymanager-backup-${todayLocal()}.sql`,
-        backupSql(tables, nowIso()),
-        SQL_TYPE,
-      );
-      toast.success(`Backup saved: ${tables.length} tables, ${total} rows`);
+      toast.success(`Backup saved: ${tables} tables, ${rows} rows`);
     });
 
   const allTransactions = () =>
@@ -127,7 +121,7 @@ export function BackupPage() {
 
   return (
     <div>
-      <PageHeader title="Backup & export" back="/more" />
+      <LargeTitleHeader title="Backup & export" back="/more" />
       <Card className="divide-y">
         {items.map((i) => (
           <div key={i.job} className="flex items-center gap-3 px-4 py-3">

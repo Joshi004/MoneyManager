@@ -1,7 +1,7 @@
 import type { JobInfo, JobRun } from '@mm/core';
 import { RefreshCwIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/misc';
@@ -14,7 +14,7 @@ export function SystemStatusPage() {
   const jobs = useJobs();
   return (
     <div>
-      <PageHeader title="System status" back="/more" />
+      <LargeTitleHeader title="System status" back="/more" />
       <SectionTitle>Scheduled jobs</SectionTitle>
       {jobs.isPending ? (
         <LoadingList rows={2} />

@@ -9,6 +9,20 @@ export function resolveTheme(pref: ThemePref, systemDark: boolean): Theme {
   return pref;
 }
 
+/** The page colour (--background in index.css) per theme; index.html's theme-color metas. */
+export const THEME_COLORS: Record<Theme, string> = { light: '#f4f4f6', dark: '#070709' };
+
+/**
+ * The status bar area follows the page: each theme-color meta keeps its own scheme's colour
+ * under System, and both take the device's theme when it overrides the system's.
+ */
+function applyThemeColor(pref: ThemePref, theme: Theme) {
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const scheme: Theme = meta.media.includes('dark') ? 'dark' : 'light';
+    meta.content = THEME_COLORS[pref === 'system' ? scheme : theme];
+  }
+}
+
 const listeners = new Set<() => void>();
 let state: { pref: ThemePref; theme: Theme } | null = null;
 let media: MediaQueryList | null = null;
@@ -22,6 +36,7 @@ function update(pref: ThemePref) {
   const root = document.documentElement;
   root.dataset.theme = state.theme;
   root.style.colorScheme = state.theme;
+  applyThemeColor(pref, state.theme);
   for (const l of listeners) l();
 }
 

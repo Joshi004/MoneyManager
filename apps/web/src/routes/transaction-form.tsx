@@ -31,7 +31,7 @@ import { toast } from 'sonner';
 import { AccountOptions } from '@/components/account-options';
 import { LabelPicker } from '@/components/label-picker';
 import { LockedMonthBanner } from '@/components/month-lock';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -99,7 +99,7 @@ export function TransactionFormPage() {
   if (failed) {
     return (
       <div>
-        <PageHeader title={title} back="/" />
+        <LargeTitleHeader title={title} back="/" />
         <ErrorState error={failed.error} onRetry={() => queries.forEach((q) => q.refetch())} />
       </div>
     );
@@ -107,7 +107,7 @@ export function TransactionFormPage() {
   if (queries.some((q) => q.isPending)) {
     return (
       <div>
-        <PageHeader title={title} back="/" />
+        <LargeTitleHeader title={title} back="/" />
         <LoadingList rows={5} />
       </div>
     );
@@ -115,7 +115,7 @@ export function TransactionFormPage() {
   if (!id && !(accounts.data ?? []).some((a) => a.status === 'active')) {
     return (
       <div>
-        <PageHeader title={title} />
+        <LargeTitleHeader title={title} />
         <EmptyState
           icon={<WalletIcon className="size-6" />}
           title="Add an account first"
@@ -537,7 +537,7 @@ function TransactionForm({
 
   return (
     <div>
-      <PageHeader
+      <LargeTitleHeader
         title={title}
         back="/"
         actions={

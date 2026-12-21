@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
+  navDirection,
   redirectTarget,
   rememberPath,
   retapTarget,
@@ -112,5 +113,24 @@ describe('the navigation lists', () => {
     for (const page of SIDEBAR_GROUPS.flatMap((g) => g.pages)) {
       expect(tabFor(page.to), page.to).not.toBeNull();
     }
+  });
+});
+
+describe('navDirection', () => {
+  const at = (pathname: string, idx: number) => ({ pathname, idx });
+  it('pushes deeper and pops back within a tab', () => {
+    expect(navDirection(at('/more', 1), at('/stats', 2))).toBe('push');
+    expect(navDirection(at('/stats', 2), at('/more', 1))).toBe('pop');
+    expect(navDirection(at('/transactions', 3), at('/add', 4))).toBe('push');
+  });
+  it('switches tabs instantly', () => {
+    expect(navDirection(at('/', 1), at('/transactions', 2))).toBe('tab');
+    expect(navDirection(at('/net-worth', 4), at('/more', 3))).toBe('tab');
+  });
+  it("doesn't animate a first load, a new query, a replace or a browser-animated swipe", () => {
+    expect(navDirection(null, at('/', 0))).toBe('none');
+    expect(navDirection(at('/transactions', 1), at('/transactions', 2))).toBe('none');
+    expect(navDirection(at('/net-worth', 2), at('/accounts', 2))).toBe('none');
+    expect(navDirection(at('/stats', 2), at('/more', 1), true)).toBe('none');
   });
 });

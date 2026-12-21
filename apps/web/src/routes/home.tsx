@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,7 @@ export function HomePage() {
 
   return (
     <div>
-      <PageHeader title="Home" />
+      <LargeTitleHeader title="Home" />
       <CloseMonthPrompt />
       <MonthPicker month={month} onChange={setMonth} />
 

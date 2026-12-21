@@ -1,6 +1,7 @@
 /**
- * UX_PLAN U4: the app shell. Renamed pages and their redirects, the desktop sidebar, and on
- * the phone the tab bar's scroll memory, re-tap and hiding under a sheet.
+ * UX_PLAN U4: the app shell. Renamed pages and their redirects; the desktop sidebar, N, ⌘K and ?;
+ * the tablet rail; on the phone the tab bar's scroll memory, re-tap, hiding under a sheet, and
+ * the large title collapsing into the bar.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -40,6 +41,98 @@ test('the desktop sidebar groups the pages; Wealth has no segments there', async
 
   await page.locator('aside').getByRole('link', { name: 'New transaction' }).click();
   await expect(page).toHaveURL(/\/add$/);
+});
+
+test.describe('desktop keys', () => {
+  test('N opens Add, except while typing or with a dialog open', async ({ page }) => {
+    await page.goto('/inbox/paste');
+    const field = page.getByRole('textbox', { name: 'Bank messages' });
+    await field.click();
+    await page.keyboard.press('n');
+    await expect(field).toHaveValue('n');
+    await expect(page).toHaveURL(/\/inbox\/paste$/);
+
+    await page.goto('/accounts');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await page.keyboard.press('n');
+    await expect(page).toHaveURL(/\/add$/);
+  });
+
+  test('⌘K opens a page, an action, or a transaction search', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog', { name: 'Go to' });
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('stats');
+    await expect(palette.getByRole('option').first()).toHaveText(/Stats/);
+    await page.keyboard.press('Enter');
+    await expect(palette).toBeHidden();
+    await expect(page).toHaveURL(/\/stats$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+
+    // An action by its words: "add inc" → Add income.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('add inc');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/add\?type=income$/);
+
+    // Anything else searches the transactions; the sidebar's Go to… opens it too.
+    await page.locator('aside').getByRole('button', { name: /Go to/ }).click();
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('swiggy');
+    await palette.getByRole('option', { name: /Search transactions for “swiggy”/ }).click();
+    await expect(page).toHaveURL(/\/transactions\?q=swiggy$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeVisible();
+
+    // ⌘K again closes it.
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(palette).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(palette).toBeHidden();
+  });
+
+  test('? lists the keys', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    await page.keyboard.press('Shift+?');
+    const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(keys).toBeVisible();
+    await expect(keys).toContainText('New transaction');
+    await expect(keys).toContainText('Go to a page');
+  });
+});
+
+test.describe('on a tablet', () => {
+  test.use({ viewport: { width: 800, height: 900 } });
+
+  test('an icon rail replaces the sidebar and the tab bar', async ({ page }) => {
+    await page.goto('/');
+    const rail = page.getByTestId('nav-rail');
+    await expect(rail).toBeVisible();
+    await expect(page.locator('aside')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(1);
+
+    await rail.getByRole('link', { name: 'Wealth' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Net worth' })).toBeVisible();
+    await expect(rail.getByRole('link', { name: 'Wealth' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // Wealth's segments show on tablets.
+    await expect(page.getByRole('radiogroup', { name: 'Wealth' })).toBeVisible();
+
+    await rail.getByRole('button', { name: 'Search' }).click();
+    await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await rail.getByRole('link', { name: 'Add transaction' }).click();
+    await expect(page).toHaveURL(/\/add$/);
+  });
 });
 
 test.describe('on a phone', () => {
@@ -130,5 +223,22 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(nav).toBeVisible();
+  });
+
+  test('the large title collapses into the bar as the page scrolls', async ({ page }) => {
+    await page.goto('/transactions?month=2018-02');
+    await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeVisible();
+    // One heading: the bar's small title is hidden from assistive tech.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    const bar = page.getByTestId('compact-bar');
+    await expect(bar).not.toHaveAttribute('data-collapsed');
+    // Once the list has loaded (the scroll test above added it).
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+      .toBeGreaterThan(1500);
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await expect(bar).toHaveAttribute('data-collapsed', 'true');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(bar).not.toHaveAttribute('data-collapsed');
   });
 });

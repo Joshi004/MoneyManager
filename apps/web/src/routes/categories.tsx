@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CategoryIcon } from '@/components/category-icon';
 import { CategoryStylePicker } from '@/components/category-style-picker';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -67,7 +67,7 @@ export function CategoriesPage() {
 
   return (
     <div>
-      <PageHeader
+      <LargeTitleHeader
         title="Categories"
         back="/more"
         actions={

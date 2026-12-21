@@ -22,7 +22,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { AccountOptions } from '@/components/account-options';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Label, NativeSelect } from '@/components/ui/input';
@@ -67,7 +67,7 @@ export function InboxPage() {
   );
 
   const header = (
-    <PageHeader
+    <LargeTitleHeader
       title="Inbox"
       actions={
         <Button asChild variant="outline">

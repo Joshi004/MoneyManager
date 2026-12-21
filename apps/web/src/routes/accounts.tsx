@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { InstitutionInput } from '@/components/institution-input';
 import { InstitutionLogo } from '@/components/institution-logo';
 import { WealthSegments } from '@/components/wealth-segments';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -102,7 +102,7 @@ export function AccountsPage() {
 
   return (
     <div>
-      <PageHeader
+      <LargeTitleHeader
         title="Accounts"
         actions={
           <Button onClick={() => setCreating(true)}>

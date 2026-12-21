@@ -203,3 +203,29 @@ export function tabHref(tab: Tab): string {
 export function forgetPaths(): void {
   lastPath.clear();
 }
+
+/** How a navigation animates (UX_PLAN U4.5); `<html data-nav>`, read by index.css. */
+export type NavDirection = 'push' | 'pop' | 'tab' | 'none';
+
+export interface NavPoint {
+  pathname: string;
+  /** React Router's history index (`history.state.idx`). */
+  idx: number;
+}
+
+/**
+ * Deeper into history slides in, back slides out (phones; a fade elsewhere); a change of tab is
+ * instant, as are a new query on the same page, a replace (Wealth's segments) and a back swipe
+ * that the browser has already animated (`hasUAVisualTransition`, iOS).
+ */
+export function navDirection(
+  prev: NavPoint | null,
+  next: NavPoint,
+  browserAnimated = false,
+): NavDirection {
+  if (!prev || browserAnimated || prev.pathname === next.pathname) return 'none';
+  if (tabFor(prev.pathname) !== tabFor(next.pathname)) return 'tab';
+  if (next.idx > prev.idx) return 'push';
+  if (next.idx < prev.idx) return 'pop';
+  return 'none';
+}

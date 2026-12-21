@@ -30,7 +30,7 @@ export function TabBar({ inboxCount }: { inboxCount: number }) {
     <div
       data-hidden={hidden || undefined}
       className={cn(
-        'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]',
+        'pointer-events-none fixed inset-x-0 bottom-0 z-40 [view-transition-name:tab-bar] flex items-center gap-2 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]',
         'transition-[opacity,translate] duration-fast ease-app',
         'data-hidden:invisible data-hidden:translate-y-4 data-hidden:opacity-0',
       )}

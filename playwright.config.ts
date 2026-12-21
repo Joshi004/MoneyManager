@@ -37,7 +37,8 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `pnpm --filter @mm/web exec vite --port ${WEB_PORT} --strictPort`,
+      // Its own port and database, so it may run beside `pnpm dev` (Vite 8 locks one per project).
+      command: `pnpm --filter @mm/web exec vite --port ${WEB_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${WEB_PORT}`,
       env: { API_PORT },
       reuseExistingServer: false,

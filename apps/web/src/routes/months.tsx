@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Link, useParams } from 'react-router';
 import { UnlockMonthDialog } from '@/components/month-lock';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { CategoryList, ImportedFiguresCard, LegacyCard, TallyCard } from '@/components/tally';
 import { Button } from '@/components/ui/button';
@@ -25,7 +25,7 @@ export function MonthsPage() {
 
   return (
     <div>
-      <PageHeader title="Month close" back="/more" />
+      <LargeTitleHeader title="Month close" back="/more" />
       {months.isPending ? (
         <LoadingList />
       ) : months.isLoadingError ? (
@@ -83,7 +83,7 @@ export function MonthPage() {
   const detail = useMonth(month);
   return (
     <div>
-      <PageHeader title={monthLabel(month)} back="/months" />
+      <LargeTitleHeader title={monthLabel(month)} back="/months" />
       {detail.isPending ? (
         <LoadingList rows={6} />
       ) : detail.isLoadingError ? (

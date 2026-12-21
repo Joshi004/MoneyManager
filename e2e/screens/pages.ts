@@ -4,8 +4,13 @@ export function thisMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-/** Every page `pnpm screens` photographs: a file name and a path. Add new routes here. */
-export function screenPages(ids: { txn: string }): Array<{ name: string; path: string }> {
+/**
+ * Every page `pnpm screens` photographs: a file name, a path, and a key to press once it has
+ * loaded (the ⌘K palette, the list of keys). Add new routes here.
+ */
+export function screenPages(ids: {
+  txn: string;
+}): Array<{ name: string; path: string; press?: string }> {
   return [
     { name: 'home', path: '/' },
     { name: 'transactions', path: '/transactions' },
@@ -24,6 +29,8 @@ export function screenPages(ids: { txn: string }): Array<{ name: string; path: s
     { name: 'settings', path: '/more/settings' },
     { name: 'backup', path: '/more/backup' },
     { name: 'system', path: '/more/system' },
+    { name: 'palette', path: '/', press: 'ControlOrMeta+k' },
+    { name: 'keys', path: '/', press: 'Shift+?' },
     { name: 'gallery', path: '/dev/gallery' },
     // Panels open over the gallery: a sheet on the phone, a dialog or side panel on the desktop.
     ...['fit', 'detents', 'side', 'dirty', 'confirm'].map((open) => ({

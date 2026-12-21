@@ -11,7 +11,7 @@ import { AlertTriangleIcon, CheckIcon, CopyIcon, ScaleIcon } from 'lucide-react'
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -22,7 +22,7 @@ import { useMoney, useUnits } from '@/lib/format';
 
 export function KiteCheckPage() {
   const [result] = useState(() => readKiteFragment(window.location.hash));
-  const header = <PageHeader title="Kite check" back="/investments" />;
+  const header = <LargeTitleHeader title="Kite check" back="/investments" />;
   const again = (
     <Button variant="outline" onClick={startKiteCheck}>
       <ScaleIcon /> Check again

@@ -283,6 +283,35 @@
       sans-serif;
     font-feature-settings: 'tnum' 1;
   }
+  /* Touch (UX_PLAN U4.4): no double-tap zoom delay on controls; no text selection or callout
+     menu on the bars and buttons, which aren't text to copy. */
+  a,
+  button,
+  label,
+  summary,
+  input,
+  select,
+  textarea,
+  [role='button'],
+  [role='tab'],
+  [role='radio'],
+  [role='option'] {
+    touch-action: manipulation;
+  }
+  button,
+  nav,
+  .app-bar {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* iOS zooms into a field whose text is under 16 px. A floor for unstyled fields; Input is
+     text-base, and a utility (the large amount) still wins. */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
   /* The app's own stacking context, so portaled overlays always sit above it (Base UI). */
   #root {
     isolation: isolate;
@@ -303,4 +332,75 @@
 @utility duration-sheet {
   transition-duration: var(--motion-sheet);
   animation-duration: var(--motion-sheet);
+}
+
+/* Page transitions (UX_PLAN U4.5; router.tsx, components/page-transition.tsx). The whole screen
+   animates; the bars have their own view-transition-names and stay where they are. Phones slide
+   on push and pop; tablets and the desktop fade; a tab switch or a new query is instant; reduced
+   motion turns everything off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--motion-fast);
+  animation-timing-function: var(--ease-out-app);
+}
+:root[data-nav='none']::view-transition-group(*),
+:root[data-nav='none']::view-transition-old(*),
+:root[data-nav='none']::view-transition-new(*),
+:root[data-nav='tab']::view-transition-group(*),
+:root[data-nav='tab']::view-transition-old(*),
+:root[data-nav='tab']::view-transition-new(*) {
+  animation: none;
+}
+@keyframes page-in-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes page-out-to-start {
+  to {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes page-in-from-start {
+  from {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes page-out-to-end {
+  to {
+    transform: translateX(100%);
+  }
+}
+/* The phone layout (lib/layout.ts). */
+@media (max-width: 639.98px), (max-height: 499.98px) {
+  :root[data-nav='push']::view-transition-old(root),
+  :root[data-nav='push']::view-transition-new(root),
+  :root[data-nav='pop']::view-transition-old(root),
+  :root[data-nav='pop']::view-transition-new(root) {
+    animation-duration: var(--motion-sheet);
+    animation-fill-mode: both;
+    mix-blend-mode: normal;
+  }
+  :root[data-nav='push']::view-transition-old(root) {
+    animation-name: page-out-to-start;
+  }
+  :root[data-nav='push']::view-transition-new(root) {
+    animation-name: page-in-from-end;
+  }
+  :root[data-nav='pop']::view-transition-old(root) {
+    animation-name: page-out-to-end;
+    z-index: 1;
+  }
+  :root[data-nav='pop']::view-transition-new(root) {
+    animation-name: page-in-from-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }

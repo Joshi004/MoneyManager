@@ -9,7 +9,7 @@ import {
   TagsIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
 import { formatUpdatedAgo, useJobs, useMonths, useSyncStatus } from '@/data';
 import { monthLabel } from '@/lib/dates';
@@ -46,7 +46,7 @@ export function MorePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="More" />
+      <LargeTitleHeader title="More" />
 
       <GroupedList title="Planning">
         <Row

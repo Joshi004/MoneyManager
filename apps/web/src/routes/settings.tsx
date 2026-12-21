@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, formatMoney, type Settings } from '@mm/core';
 import { toast } from 'sonner';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { ErrorState } from '@/components/states';
 import { Card } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -42,7 +42,7 @@ export function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" back="/more" />
+      <LargeTitleHeader title="Settings" back="/more" />
       {settings.isLoadingError ? (
         <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
       ) : null}

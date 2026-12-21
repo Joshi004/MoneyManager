@@ -26,8 +26,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#ffffff',
-        theme_color: '#0f766e',
+        background_color: '#f4f4f6',
+        theme_color: '#f4f4f6',
         icons: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
@@ -41,6 +41,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // Launch images are read by iOS when the icon is added, not by the app.
+        globIgnores: ['splash/**'],
         // App routes (/transactions, /add, …) load the cached index.html. Not these paths:
         // the API, Cloudflare Access's own pages, and the "log in again" reload (?relogin=),
         // which must reach the network so Access can redirect to the Google login.

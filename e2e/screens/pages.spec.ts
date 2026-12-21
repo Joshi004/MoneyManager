@@ -31,11 +31,16 @@ test.beforeAll(async ({ request }) => {
 // The list is built from the seeded transaction's id, so it's read inside each test.
 for (const { name } of screenPages({ txn: '' })) {
   test(name, async ({ page }, info) => {
-    const { path } = screenPages({ txn }).find((p) => p.name === name)!;
+    const { path, press } = screenPages({ txn }).find((p) => p.name === name)!;
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     // Skeletons gone: the page shows its data (the gallery shows skeletons on purpose).
     if (!name.startsWith('gallery')) await expect(page.locator('.animate-pulse')).toHaveCount(0);
+    if (press) {
+      await page.keyboard.press(press);
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.waitForTimeout(400); // the panel's entrance
+    }
     // The first screen as seen, then the whole page (fixed bars sit mid-image in the full one).
     const dir = `test-results/screens/${info.project.name}`;
     await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });

@@ -6,7 +6,7 @@ import { AccountOptions } from '@/components/account-options';
 import { MonthPicker } from '@/components/month-picker';
 import { useMonthParam } from '@/lib/use-month-param';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
-import { PageHeader } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
 import { Button } from '@/components/ui/button';
@@ -115,7 +115,7 @@ export function TransactionsPage() {
 
   return (
     <div>
-      <PageHeader title="Transactions" />
+      <LargeTitleHeader title="Transactions" />
       {ranged ? (
         <div className="flex min-h-11 flex-wrap items-center gap-2 px-1" data-testid="range-chip">
           <span className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pr-1 pl-3 text-sm">

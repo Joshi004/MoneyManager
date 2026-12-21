@@ -7,11 +7,114 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- Installed app (PWA). The manifest link is added at build time by vite-plugin-pwa. -->
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png" />
-    <meta name="theme-color" content="#0f766e" />
+    <!-- The page colour (--background in index.css), so the status bar area matches the page. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4f6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070709" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Money" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Launch images: `pnpm --filter @mm/web assets` (pwa-assets.config.ts). -->
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-light-1320x2868.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-light-2868x1320.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-dark-1320x2868.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-dark-2868x1320.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-light-1206x2622.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-light-2622x1206.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-dark-1206x2622.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-dark-2622x1206.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-light-1290x2796.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-light-2796x1290.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-dark-1290x2796.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-dark-2796x1290.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-light-1179x2556.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-light-2556x1179.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-dark-1179x2556.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-dark-2556x1179.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-light-1170x2532.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: light) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-light-2532x1170.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+      href="/splash/apple-splash-portrait-dark-1170x2532.png"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="screen and (prefers-color-scheme: dark) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)"
+      href="/splash/apple-splash-landscape-dark-2532x1170.png"
+    />
     <title>MoneyManager</title>
     <script>
       // The theme before the first paint, so there's no flash (D11). Mirrors lib/theme.ts;
@@ -26,6 +129,13 @@
           (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        // A device theme that overrides the system's also colours the status bar area
+        // (THEME_COLORS in lib/theme.ts).
+        if (pref !== 'system') {
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i++)
+            metas[i].setAttribute('content', dark ? '#070709' : '#f4f4f6');
+        }
       })();
     </script>
   </head>

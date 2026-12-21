@@ -32,7 +32,7 @@
 | U1 | Indian number format everywhere | S | U0 | 🔍 | |
 | U2 | Message decision log (data for a future model) | M | U0 | 🔍 | |
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | 🟨 | |
-| U4 | App shell and navigation | M | U3 | 🟨 | |
+| U4 | App shell and navigation | M | U3 | 🔍 | |
 | U5 | Budgets: monthly limits per category | M | U4 | ⬜ | |
 | U6 | Home: this month's spending | M | U5 | ⬜ | |
 | U7 | Add and edit a transaction | L | U4 | ⬜ | |
@@ -723,6 +723,13 @@ The building blocks every redesigned page will use: colours, type sizes and spac
   - Session C: the category dialog has no "back to suggested" choice; the API accepts `null` for it, which a later phase can offer.
   - Session C: production already seeded starter rows get their style from `pnpm db:seed:remote` (the seed's fill-where-empty `UPDATE`), not from the migration, which stays schema-only.
   - Session C: the local seed added "Value change" (SPEC v0.21), missing from the local database (51 → 52 categories).
+- Checks (Session B, final):
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
+  - `pnpm test`: core 394, parsers 81, API 211, web 112, sms-sweep 27, import 24.
+  - `pnpm test:e2e`: 108 passed (the whole suite in order, first run).
+  - `pnpm screens`: 169 passed (28 pages × 6 projects + seed), axe included. Images reviewed in light and dark: the large titles and the bar with Back and actions on the phone, More, Investments, the tablet rail with Wealth's segments, the desktop sidebar with **Go to… ⌘K**, the palette (desktop dialog) and the keys list (phone sheet).
+  - `pnpm build`: no splash image in the service worker's precache (`dist/sw.js`); the palette in its own chunk.
+  - Transitions checked in Chrome at 390 × 844 with a throwaway probe of the running animations: push → `page-out-to-start` / `page-in-from-end`, Back → `page-out-to-end` / `page-in-from-start`, a tab switch → none.
 - Checks (Session A):
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
   - `pnpm test`: core 339, parsers 80, API 206, web 44, sms-sweep 27, import 24.
@@ -744,7 +751,7 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 
 ## Phase U4: App shell and navigation
 
-**Status:** 🟨 · **Size:** M · **Depends on:** U3 · **Feedback:** FB8, FB10 and FB12 (the renames), FB15 · **Research:** [01 §1–4](docs/ux/research/01-shell-native-feel.md) · **Decisions:** D1
+**Status:** 🔍 · **Size:** M · **Depends on:** U3 · **Feedback:** FB8, FB10 and FB12 (the renames), FB15 · **Research:** [01 §1–4](docs/ux/research/01-shell-native-feel.md) · **Decisions:** D1
 
 ### In plain words
 The frame of the app changes. On the iPhone: a floating tab bar with Home, Transactions, Inbox, Wealth and More, a round + button beside it, large titles that shrink as you scroll, the app drawn under the status bar like a native one, and smooth slides between pages. On the Mac: a sidebar grouped into Wealth, Planning and Setup, a New button, keyboard shortcuts and ⌘K to jump anywhere. Portfolio becomes **Investments** and Reports becomes **Stats** (old links still work). Account balances, net worth and the investments summary move from Home to the new **Net worth** page in Wealth (redesigned in U11), so from now on Home is about spending.
@@ -791,15 +798,15 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
 ### 🤖 Agent checklist
 - [x] U4.1 `useLayout()` (width, height and pointer; `matchMedia` with `useSyncExternalStore`) and the three layouts of §5.1.
 - [x] U4.2 Phone: tab bar, add button, badge, hiding under sheets and the keyboard, re-tap behaviour, scroll memory per tab.
-- [ ] U4.3 `LargeTitleHeader` everywhere `PageHeader` was (same props), back buttons where pages have them today.
-- [ ] U4.4 `index.html` and the manifest: status bar, `theme-color` per scheme, splash images (`@vite-pwa/assets-generator`, dev dependency); touch styles in `index.css`.
-- [ ] U4.5 View transitions, reduced motion respected.
-- [ ] U4.6 Desktop sidebar, tablet rail, `N`, the ⌘K palette, `?`.
+- [x] U4.3 `LargeTitleHeader` everywhere `PageHeader` was (same props), back buttons where pages have them today.
+- [x] U4.4 `index.html` and the manifest: status bar, `theme-color` per scheme, splash images (`@vite-pwa/assets-generator`, dev dependency); touch styles in `index.css`.
+- [x] U4.5 View transitions, reduced motion respected.
+- [x] U4.6 Desktop sidebar, tablet rail, `N`, the ⌘K palette, `?`.
 - [x] U4.7 Routes: `/net-worth` with the moved cards; `/stats` and `/investments…` with redirects from the old paths (query strings kept); More as a grouped list; Wealth's segmented control.
 - [x] U4.8 The sync banner and Refresh; `SyncIndicator` out of the headers.
 - [x] U4.9 Parsers out of the main chunk; lazy routes; chunk sizes before and after in the completion record.
-- [ ] U4.10 Tests: `04-phone` (five tabs, the add button, Wealth's segments, More's groups), `15-net-worth` and `16-month-prices` (net worth on its page), every spec using Reports or Portfolio by name or URL; new E2E: the redirects, `N` and ⌘K on the desktop, scroll memory between tabs.
-- [ ] U4.11 Screenshots reviewed; an on-device checklist for the owner in the completion record (status bar, safe areas, keyboard, rotation, a dark-mode cold start); DESIGN.md §7 (shell, routes) and §24; completion record; 🙋 deploy with approval.
+- [x] U4.10 Tests: `04-phone` (five tabs, the add button, Wealth's segments, More's groups), `15-net-worth` and `16-month-prices` (net worth on its page), every spec using Reports or Portfolio by name or URL; new E2E: the redirects, `N` and ⌘K on the desktop, scroll memory between tabs.
+- [x] U4.11 Screenshots reviewed; an on-device checklist for the owner in the completion record (status bar, safe areas, keyboard, rotation, a dark-mode cold start); DESIGN.md §7 (shell, routes) and §24; completion record; 🙋 deploy with approval (asked; not deployed).
 
 ### 🧪 How you verify
 1. iPhone, after re-adding the Home Screen icon: the app runs under the status bar with nothing hidden behind it; five tabs and a round + at the bottom right.
@@ -810,11 +817,11 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
 6. Airplane mode → a small "Offline" banner; back online → it goes.
 
 ### Completion record
-- Progress (2026-12-21), in two sessions as the owner chose:
-  - **Session A** (done): U4.1, U4.2, U4.7, U4.8, U4.9, and U4.10's updates for them.
-  - **Session B** next: U4.3 (large titles), U4.4 (status bar, splash, touch styles), U4.5 (view transitions), U4.6 (tablet rail, `N`, ⌘K, `?`), the rest of U4.10, U4.11.
-- Completed on:
-- What was built (key files), so far:
+- Built in two sessions as the owner chose (2026-12-21):
+  - **Session A:** U4.1, U4.2, U4.7, U4.8, U4.9, and U4.10's updates for them.
+  - **Session B:** U4.3 (large titles), U4.4 (status bar, splash, touch styles), U4.5 (view transitions), U4.6 (tablet rail, `N`, ⌘K, `?`), the rest of U4.10, U4.11.
+- Completed on: 2026-12-21 (🔍, waiting for the owner's verification and the deploy).
+- What was built (key files):
   - `lib/layout.ts` (`layoutFor`, `useLayout`; tested): phone below 640 px wide or 500 px high, tablet 640–1023 px, desktop from 1024 px, from the panel thresholds in `lib/panel-mode.ts`.
   - `lib/nav.ts` (tested): `TABS`, `SIDEBAR_GROUPS`, `tabFor`, `retapTarget`, `scrollKey`, `redirectTarget`, and the last page per tab (`rememberPath`, `tabHref`).
   - `components/app-shell.tsx`: one `navigation` "Main" per layout; `<ScrollRestoration getKey={scrollKey}>`; `SyncBanner` above the page.
@@ -827,23 +834,47 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
   - API: the Kite callback returns to `/investments/kite` (`routes/kite.ts`); the price jobs' schedule reads "On demand: Investments › Update prices".
   - E2E: `04-phone` (five tabs, Wealth's segments and memory, More's groups, the add button), `05` (no banner online; Refresh in More; "Couldn't refresh" with Retry), `10`, `12`–`17`, `20` (new URLs and names), new `22-shell` (redirects with query and hash, the desktop sidebar, scroll memory and re-tap, the bars under a sheet); `e2e/screens/pages.ts` (net-worth, investments, stats).
   - DESIGN.md §7: shell and navigation, chunks, the routes table.
-- New dependencies: none so far.
-- Deviations from this plan (and SPEC updates), so far:
+  - Session B:
+    - `components/page-header.tsx`: `LargeTitleHeader` replaces `PageHeader` on every page (the phone's fixed compact bar with `data-collapsed`, the 34 px title; a plain row on tablets and the desktop) and renders `SyncBanner` under the title.
+    - `index.html`: `black-translucent`, a `theme-color` per scheme, 20 `apple-touch-startup-image` links; the no-flash script and `lib/theme.ts` (`THEME_COLORS`) keep the theme colour in step with a per-device theme. `vite.config.ts`: manifest colours `#f4f4f6`, `globIgnores: ['splash/**']`. `apps/web/pwa-assets.config.ts` and the `assets` script; `public/splash/` (logo source and 20 PNGs, 172 kB). Touch styles in `index.css`; a passive `touchstart` in `main.tsx`.
+    - Transitions: `router.tsx` (every navigation with `viewTransition`), `components/page-transition.tsx` (`<html data-nav>`), `navDirection` in `lib/nav.ts` (tested), the `::view-transition-*` rules in `index.css`; the tab bar, sidebar, rail and compact bar have their own `view-transition-name`.
+    - `components/nav-rail.tsx` (tablet), `lib/hotkeys.ts` (`hotkeyFor`, `isTypingTarget`; tested), `lib/use-global-keys.ts`, `lib/commands.ts` (`buildCommands`, `filterCommands`; tested), `components/command-palette.tsx` (lazy, 4.2 kB), `components/keys-dialog.tsx`; the sidebar's **Go to… ⌘K**.
+    - Shared from pages: `lib/use-price-update.ts` (`useRunPriceUpdate`, from Investments) and `lib/backup.ts` (`downloadBackup`, from Backup & export).
+    - E2E `22-shell`: N (not while typing or under a dialog), ⌘K to a page, to an action by its words, to a transaction search, and ⌘K again to close; `?`; the tablet rail (no sidebar, no tab bar; Wealth, Search, Add); the large title collapsing. `pnpm screens`: a tablet project (834 × 1194) and two shots, `palette` and `keys`.
+    - `playwright.config.ts`: the E2E Vite server passes `--bypass-lock`, so it runs beside `pnpm dev` (Vite 8 locks one dev server per project; it has its own port and database).
+    - DESIGN.md §7 (titles, under the status bar, transitions, keys and ⌘K, the rail), §10, §12, §24; README (the `assets` script, the tablet screens).
+- New dependencies: `@vite-pwa/assets-generator` 2.0 (web, dev only; run by hand to make the launch images).
+- Deviations from this plan (and SPEC updates):
   - The Net worth page shows net worth first, then Investments, then the balances (Home had balances first). The cards themselves are unchanged; the investments card reads "Stocks and funds · invested …".
   - Budgets isn't in More or the sidebar yet: U5 adds it with its page, so nothing links to a page that doesn't exist.
-  - Tablets use the sidebar until Session B builds the rail.
-  - The sync banner sits above the page header until Session B's large-title header gives it a place below the bar.
+  - **Transitions** use React Router's `viewTransition` (the root snapshot, set for every navigation in `router.tsx`), not React's `<ViewTransition>` around the outlet: tested in Chrome, React only animates named boundaries and cancels the root, and a named page boundary jumps when the old page was scrolled. Same result as planned: slides on phones, a fade elsewhere, nothing between tabs or with reduced motion, and no second animation after an iOS back swipe (`hasUAVisualTransition`).
+  - **Large title:** an IntersectionObserver only, not `animation-timeline: scroll()` with it as the fallback: one code path, the same in tests and on every browser.
+  - **The palette** opens a page with `replace`, so Back returns to the page where ⌘K was pressed, not to the palette. Opening a page from it is therefore instant (no fade).
+  - **The rail** has the add button at the top (as an Android rail's floating button) and Search at the bottom.
+  - The launch images cover five iPhone screen sizes (17 Pro Max, 17 Pro and 17, 16 Plus and 15 Pro Max, 16 and 15, 16e), each light and dark, portrait and landscape; older or other sizes get the plain page colour.
   - On the desktop the More page's links are also in the sidebar, so `06`, `10` and `13` click the one in `main`.
-  - **Main chunk:** 946.61 kB (gzip 297.86) before U4, with Session C; 875.15 kB (gzip 278.46) after. The parsers were only ≈ 30 kB of it (now their own chunk, loaded after the first screen), not the cause the Phase 9b note assumed. What's left is mostly framework code: react-dom ≈ 202 kB, Base UI ≈ 131 kB, react-router ≈ 98 kB, zod ≈ 89 kB, TanStack Query ≈ 35 kB, sonner ≈ 33 kB, lucide ≈ 31 kB, tailwind-merge ≈ 29 kB; the app's own routes ≈ 49 kB (mostly Add/Edit). U16's size budget should start from these figures.
+  - **Main chunk:** 946.61 kB (gzip 297.86) before U4, with Session C; 875.15 kB (gzip 278.46) after Session A; 882.29 kB (gzip 280.53) after Session B (the rail, the header, the keys; the palette is its own 4.24 kB chunk). The parsers were only ≈ 30 kB of it (now their own chunk, loaded after the first screen), not the cause the Phase 9b note assumed. What's left is mostly framework code: react-dom ≈ 202 kB, Base UI ≈ 131 kB, react-router ≈ 98 kB, zod ≈ 89 kB, TanStack Query ≈ 35 kB, sonner ≈ 33 kB, lucide ≈ 31 kB, tailwind-merge ≈ 29 kB; the app's own routes ≈ 49 kB (mostly Add/Edit). U16's size budget should start from these figures.
 - Checks (Session A):
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
   - `pnpm test`: core 394, parsers 81, API 211, web 96, sms-sweep 27, import 24.
   - `pnpm test:e2e`: 103 passed (third full run; see Known issues).
   - `pnpm screens`: 105 passed (25 pages × 4 projects + seed), axe included. Images reviewed: the tab bar and add button, More's groups, Net worth and the Wealth segments (light and dark), the grouped sidebar on the desktop.
 - Known issues / follow-ups:
-  - In one of three full E2E runs, `07-month-close` "the wizard works on a phone" stayed on `/months` after clicking "Close ‹month›", and `16-month-prices` then failed because that month wasn't locked. It passed in the other two full runs and in a run of `e2e/0*` alone. Not reproduced; watch for it in Session B.
+  - In one of three full E2E runs in Session A, `07-month-close` "the wizard works on a phone" stayed on `/months` after clicking "Close ‹month›", and `16-month-prices` then failed because that month wasn't locked. It passed in every other run, including Session B's full run. Not reproduced; keep an eye on it.
+  - Pages' own actions sit in the phone's compact bar as they are (filled **Add** buttons on Accounts, Investments and Categories); each page's redesign (U6–U15) decides its bar actions.
+  - The palette lists pages and actions only; searching amounts, accounts or categories from ⌘K is for later.
   - The More page on the desktop isn't linked from the sidebar (its items are); `/more` still works.
-- Notes for the next phase:
+- **On-device checklist for the owner** (after the deploy; iPhone, then the Mac):
+  1. Delete the Home Screen icon and add it again from Safari (iOS reads the status bar style and launch images only then).
+  2. Cold start in light and in dark mode: the launch image matches the mode, then the app.
+  3. The app draws under the status bar; nothing important is hidden behind it or behind the home indicator; the compact bar's Back sits below the status bar.
+  4. Scroll a long page: the large title slides under the bar and the small title fades in; tap the status bar → back to the top.
+  5. Open a page from More, then Back: it slides in and out. Swipe back from the left edge: one animation, not two. Switch tabs: instant.
+  6. Type in a field (Add, Paste): the keyboard pushes the tab bar and add button away; they return when it closes.
+  7. Turn the phone sideways: still the phone layout (tab bar), nothing cut off.
+  8. Settings → Theme → Dark while the phone is light: the status bar area turns dark too.
+  9. Mac: **N** opens Add; **⌘K** → "stats" → Enter opens Stats; "swiggy" → "Search transactions for “swiggy”"; **?** lists the keys. A window 800 px wide shows the icon rail.
+- Notes for the next phase: page phases use `LargeTitleHeader` (at most two actions, trailing; prefer icon or plain-text buttons in the phone's bar); a new page goes in `SIDEBAR_GROUPS` and `TABS.owns` (`lib/nav.ts`), which also puts it in ⌘K (`lib/commands.ts`); U5 adds Budgets there. Navigating out of a panel: `navigate(…, { replace: true })` before it closes (`lib/use-back-to-close.ts`).
 - Owner verified on:
 
 ---

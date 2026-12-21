@@ -160,3 +160,19 @@ if (import.meta.env.DEV) {
 }
 
 export const router = createBrowserRouter(routes);
+
+// Page transitions (UX_PLAN U4.5): every navigation runs in a view transition of the whole
+// screen. The router then also animates going back between the same two pages (history.go and
+// the browser's Back); components/page-transition.tsx picks the direction. Same as adding
+// `viewTransition` to every Link and navigate() call.
+const navigateImpl = router.navigate.bind(router);
+router.navigate = ((
+  to: Parameters<typeof navigateImpl>[0],
+  opts?: Parameters<typeof navigateImpl>[1],
+) =>
+  typeof to === 'number'
+    ? navigateImpl(to)
+    : navigateImpl(to, {
+        ...opts,
+        viewTransition: opts?.viewTransition ?? true,
+      })) as typeof router.navigate;

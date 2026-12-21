@@ -3,8 +3,9 @@ import base from './playwright.config';
 
 /**
  * `pnpm screens` (UX_PLAN U3.9, DESIGN.md §24): every page and the component gallery at
- * 430 × 932 (phone, touch) and 1440 × 900 (desktop), light and dark, with an axe check on each.
- * Images go to test-results/screens/<phone|desktop>-<light|dark>/<page>.png. Uses the E2E
+ * 430 × 932 (phone, touch), 834 × 1194 (tablet, touch; the icon rail, U4) and 1440 × 900
+ * (desktop), light and dark, with an axe check on each.
+ * Images go to test-results/screens/<phone|tablet|desktop>-<light|dark>/<page>.png. Uses the E2E
  * servers and their fresh database, seeded with made-up data (R10), never the owner's.
  */
 const phone = {
@@ -13,6 +14,13 @@ const phone = {
   viewport: { width: 430, height: 932 },
   deviceScaleFactor: 2,
   isMobile: true,
+  hasTouch: true,
+};
+const tablet = {
+  ...devices['Desktop Chrome'],
+  channel: 'chrome',
+  viewport: { width: 834, height: 1194 },
+  deviceScaleFactor: 2,
   hasTouch: true,
 };
 const desktop = {
@@ -31,12 +39,15 @@ export default defineConfig({
   use: { ...base.use, screenshot: 'off', trace: 'off' },
   projects: [
     { name: 'seed', testMatch: /seed\.setup\.ts/, use: desktop },
-    ...(['phone', 'desktop'] as const).flatMap((size) =>
+    ...(['phone', 'tablet', 'desktop'] as const).flatMap((size) =>
       (['light', 'dark'] as const).map((scheme) => ({
         name: `${size}-${scheme}`,
         testMatch: /pages\.spec\.ts/,
         dependencies: ['seed'],
-        use: { ...(size === 'phone' ? phone : desktop), colorScheme: scheme },
+        use: {
+          ...(size === 'phone' ? phone : size === 'tablet' ? tablet : desktop),
+          colorScheme: scheme,
+        },
       })),
     ),
   ],

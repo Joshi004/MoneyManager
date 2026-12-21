@@ -18,7 +18,7 @@ import { CheckIcon, LockIcon, RefreshCwIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { ErrorState, FieldError, LoadingList } from '@/components/states';
 import { LegacyCard, TallyCard } from '@/components/tally';
 import { Button } from '@/components/ui/button';
@@ -72,7 +72,7 @@ export function MonthClosePage() {
 
   return (
     <div>
-      <PageHeader title={`Close ${monthLabel(month)}`} back={`/months/${month}`} />
+      <LargeTitleHeader title={`Close ${monthLabel(month)}`} back={`/months/${month}`} />
       {detail.isPending ? (
         <LoadingList rows={5} />
       ) : detail.isLoadingError ? (

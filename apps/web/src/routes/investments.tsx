@@ -19,19 +19,19 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { toast } from 'sonner';
 import { ChartCard } from '@/components/charts';
-import { PageHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { InstrumentDialog } from '@/components/portfolio-dialogs';
 import { WealthSegments } from '@/components/wealth-segments';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/misc';
-import { startKiteCheck, usePortfolio, useUpdatePrices } from '@/data';
+import { startKiteCheck, usePortfolio } from '@/data';
 import { shortDate } from '@/lib/dates';
 import { useMoney, useUnits } from '@/lib/format';
 import { pnlClass, signedPercent, TYPE_LABEL } from '@/lib/portfolio';
 import { percent } from '@/lib/report-view';
+import { useRunPriceUpdate } from '@/lib/use-price-update';
 import { cn } from '@/lib/utils';
 
 /** Portfolio totals show whole units (D2); holdings and prices stay exact. */
@@ -51,7 +51,7 @@ export function InvestmentsPage() {
 
   const header = (
     <>
-      <PageHeader
+      <LargeTitleHeader
         title="Investments"
         actions={
           <Button onClick={() => setAdding(true)}>
@@ -242,37 +242,16 @@ export function InvestmentsPage() {
   );
 }
 
-const JOB_LABEL: Record<string, string> = {
-  'stock-prices': 'Stock prices',
-  'mf-navs': 'Fund NAVs',
-};
-
 /**
  * Update prices (SPEC §6.6, v0.16): fetches the latest stock prices and fund NAVs now. There is no
  * scheduled price job; each run is also listed on System status.
  */
 function UpdatePricesButton() {
-  const update = useUpdatePrices();
-  async function run() {
-    try {
-      const runs = await update.mutateAsync();
-      if (runs.every((r) => r.status === 'success')) {
-        toast.success('Prices updated', { description: runs.map((r) => r.message).join(' ') });
-        return;
-      }
-      for (const r of runs) {
-        const label = JOB_LABEL[r.job] ?? r.job;
-        if (r.status === 'success') toast.success(`${label} updated`, { description: r.message });
-        else toast.error(`${label} failed: ${r.message ?? 'unknown error'}`);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update prices');
-    }
-  }
+  const { run, pending } = useRunPriceUpdate();
   return (
-    <Button variant="outline" onClick={run} disabled={update.isPending}>
-      <RefreshCwIcon className={cn(update.isPending && 'animate-spin')} />
-      {update.isPending ? 'Updating…' : 'Update prices'}
+    <Button variant="outline" onClick={() => void run()} disabled={pending}>
+      <RefreshCwIcon className={cn(pending && 'animate-spin')} />
+      {pending ? 'Updating…' : 'Update prices'}
     </Button>
   );
 }

@@ -8,6 +8,8 @@ import { router } from '@/router';
 import './index.css';
 
 initTheme();
+// iOS applies :active (the pressed look) only once a page listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
 clearReloginMarker();
 const queryClient = createQueryClient();
 
