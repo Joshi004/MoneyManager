@@ -1,5 +1,5 @@
 /**
- * Fund NAV job (PLAN 8.2; SPEC §6.6, §7.6): on demand (Portfolio › Update prices, or System
+ * Fund NAV job (PLAN 8.2; SPEC §6.6, §7.6): on demand (Investments › Update prices, or System
  * status; no Cron Trigger, SPEC v0.16), the latest NAV of every fund that isn't archived becomes
  * its current price, with the NAV's own date (v0.17). mfapi.in first (one small request per
  * scheme); AMFI's daily file for the schemes mfapi didn't answer. A run that finds no newer NAV

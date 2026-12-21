@@ -29,7 +29,7 @@ test.beforeAll(() => {
 
 // The fixture's months: January and February 2019, April (with March, skipped by the sheet) and
 // June (with May, a placeholder row).
-const PERIOD_2019 = '/reports?period=custom&from=2019-01&to=2019-06';
+const PERIOD_2019 = '/stats?period=custom&from=2019-01&to=2019-06';
 
 /** Open a chart's Table view and return the table. */
 async function chartTable(page: Page, testId: string): Promise<Locator> {
@@ -80,7 +80,7 @@ function parseCsv(text: string): string[][] {
 test('the period selector and the imported months’ figures, a combined month folded in', async ({
   page,
 }) => {
-  await page.goto('/reports');
+  await page.goto('/stats');
   await expect(page.getByLabel('Period')).toHaveValue('12m');
   await page.getByLabel('Period').selectOption('custom');
   await page.getByLabel('From month').fill('2019-01');
@@ -146,13 +146,13 @@ test('a live month in the chart table equals Home', async ({ page }) => {
     .locator('xpath=following-sibling::p[1]');
   await expect(homeSpending).toBeVisible();
   const spent = (await homeSpending.textContent())!.trim();
-  await page.goto('/reports');
+  await page.goto('/stats');
   const table = await chartTable(page, 'chart-income-spending');
   await expect(row(table, /so far/)).toContainText(spent);
 });
 
 test('the biggest category opens exactly its transactions', async ({ page }) => {
-  await page.goto('/reports?period=custom&from=2019-02&to=2019-02');
+  await page.goto('/stats?period=custom&from=2019-02&to=2019-02');
   const first = page.getByTestId('category-breakdown').getByRole('link').first();
   // February: Groceries 1,900 is the largest (Food 1,100, Gifts & donations 1,000, Other 800).
   await expect(first).toContainText('Groceries');
@@ -252,7 +252,10 @@ test('CSV exports: monthly summaries and a transactions range', async ({ page })
 
 test('Download backup saves every table', async ({ page }) => {
   await page.goto('/more');
-  await page.getByRole('link', { name: /Backup & export/ }).click();
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /Backup & export/ })
+    .click();
   const backup = await download(page, () =>
     page.getByRole('button', { name: 'Download backup' }).click(),
   );
@@ -275,10 +278,10 @@ test('Download backup saves every table', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('Reports fits the screen and is reachable from More', async ({ page }) => {
+  test('Stats (was Reports) fits the screen and is reachable from More', async ({ page }) => {
     await page.goto('/more');
-    await page.getByRole('link', { name: /Reports/ }).click();
-    await expect(page).toHaveURL(/\/reports/);
+    await page.getByRole('link', { name: /^Stats/ }).click();
+    await expect(page).toHaveURL(/\/stats$/);
     await page.getByLabel('Period').selectOption('all');
     await expect(page.getByTestId('chart-total-cash')).toBeVisible();
     const fits = await page.evaluate(

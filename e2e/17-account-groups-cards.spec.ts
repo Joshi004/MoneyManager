@@ -32,6 +32,7 @@ test('a bank account with two debit cards and its names; a credit card in its ow
 }) => {
   let dialog = await openNewAccount(page, BANK, 'Bank', 'AED');
   await dialog.getByLabel('Institution').fill('E2E Mashreq');
+  await dialog.getByLabel('Institution').press('Tab');
   await dialog.locator('#acc-last4').fill('0301');
   await expect(dialog.getByTestId('account-cards')).toContainText('Debit cards');
   await addCard(dialog, 1, '3164', 'NEO BIZ');
@@ -72,14 +73,15 @@ test('a bank account with two debit cards and its names; a credit card in its ow
     order.indexOf('account-group-wallet'),
   );
 
-  // Home groups its balances too.
-  await page.goto('/');
+  // Net worth (was Home) groups its balances too.
+  await page.goto('/net-worth');
   await expect(page.getByTestId('home-group-credit_card')).toBeVisible();
 });
 
 test('digits already on another account of the same institution are refused', async ({ page }) => {
   const dialog = await openNewAccount(page, 'E2E Mashreq Business', 'Bank', 'AED');
   await dialog.getByLabel('Institution').fill('e2e mashreq');
+  await dialog.getByLabel('Institution').press('Tab');
   await addCard(dialog, 1, '3164');
   await dialog.getByRole('button', { name: 'Add account' }).click();
   await expect(dialog.getByText(`·· 3164 is already on ${BANK}`)).toBeVisible();

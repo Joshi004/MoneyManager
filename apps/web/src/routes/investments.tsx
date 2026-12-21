@@ -1,5 +1,5 @@
 /**
- * The portfolio (SPEC §6.6 "Portfolio screen", v0.13): totals for equity, funds and everything,
+ * Investments, was Portfolio (SPEC §6.6 "Portfolio screen", v0.13; renamed in UX_PLAN U4): totals for equity, funds and everything,
  * the holdings with the sheet's columns, and allocation by asset type and sector. Figures come
  * from the API (packages/core buildPortfolio); this only lays them out.
  */
@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { ChartCard } from '@/components/charts';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { InstrumentDialog } from '@/components/portfolio-dialogs';
+import { WealthSegments } from '@/components/wealth-segments';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/misc';
@@ -42,21 +43,24 @@ type HoldingView = PortfolioView['holdings'][number];
 /** Nothing held any more: no units and no pending buys. */
 const soldOut = (h: HoldingView) => h.position.quantity === 0 && h.position.pendingBuys === 0;
 
-export function PortfolioPage() {
+export function InvestmentsPage() {
   const portfolio = usePortfolio();
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<'holdings' | 'allocation'>('holdings');
   const [showArchived, setShowArchived] = useState(false);
 
   const header = (
-    <PageHeader
-      title="Portfolio"
-      actions={
-        <Button onClick={() => setAdding(true)}>
-          <PlusIcon /> Add
-        </Button>
-      }
-    />
+    <>
+      <PageHeader
+        title="Investments"
+        actions={
+          <Button onClick={() => setAdding(true)}>
+            <PlusIcon /> Add
+          </Button>
+        }
+      />
+      <WealthSegments />
+    </>
   );
   const dialog = adding ? <InstrumentDialog open={adding} onOpenChange={setAdding} /> : null;
 
@@ -143,7 +147,7 @@ export function PortfolioPage() {
                 {freshness.stale.map((s, i) => (
                   <span key={s.instrumentId}>
                     {i > 0 ? ', ' : null}
-                    <Link to={`/portfolio/${s.instrumentId}`} className="underline">
+                    <Link to={`/investments/${s.instrumentId}`} className="underline">
                       {names.get(s.instrumentId)}
                     </Link>{' '}
                     ({shortDate(s.date)})
@@ -366,7 +370,7 @@ function HoldingsGroup({ title, holdings }: { title?: string; holdings: HoldingV
         {sorted.map((h) => (
           <Link
             key={h.instrumentId}
-            to={`/portfolio/${h.instrumentId}`}
+            to={`/investments/${h.instrumentId}`}
             className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-accent/60"
             data-testid="holding-row"
           >
@@ -434,7 +438,10 @@ function HoldingsGroup({ title, holdings }: { title?: string; holdings: HoldingV
             {sorted.map((h) => (
               <tr key={h.instrumentId} className="hover:bg-accent/60">
                 <td className="min-w-40 px-3 py-2">
-                  <Link to={`/portfolio/${h.instrumentId}`} className="font-medium hover:underline">
+                  <Link
+                    to={`/investments/${h.instrumentId}`}
+                    className="font-medium hover:underline"
+                  >
                     {h.name}
                   </Link>
                   <span className="ml-1 inline-flex gap-1">

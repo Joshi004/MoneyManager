@@ -160,7 +160,7 @@ export function InstrumentDialog({
         // Replaces the dialog's own history entry (Back closes a dialog), so Back from the new
         // instrument's page returns to the list. The dialog stays open until the route change
         // unmounts it: closing it first would pop the entry before the router replaces it.
-        navigate(`/portfolio/${created.instrument.id}`, { replace: true });
+        navigate(`/investments/${created.instrument.id}`, { replace: true });
       }
     } catch (err) {
       showError(err, ['name', 'symbol', 'amfiCode', 'sector', 'platform'], setErrors);

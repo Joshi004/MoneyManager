@@ -57,14 +57,14 @@ export function InstrumentPage() {
   if (detail.isPending)
     return (
       <div>
-        <PageHeader title="Holding" back="/portfolio" />
+        <PageHeader title="Holding" back="/investments" />
         <LoadingList rows={5} />
       </div>
     );
   if (detail.isError)
     return (
       <div>
-        <PageHeader title="Holding" back="/portfolio" />
+        <PageHeader title="Holding" back="/investments" />
         <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
       </div>
     );
@@ -84,7 +84,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = (open: boolean) => (open ? undefined : setDialog(null));
   const { instrument: i, holding: h } = detail;
-  const here = `/portfolio/${i.id}`;
+  const here = `/investments/${i.id}`;
   const back = `returnTo=${encodeURIComponent(here)}`;
   const activeFolio = h.folios.find((f) => f.status === 'active');
   const heldFolio = h.folios.find((f) => f.position.quantity > 0);
@@ -105,7 +105,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
     <div>
       <PageHeader
         title={i.name}
-        back="/portfolio"
+        back="/investments"
         actions={
           <Button
             variant="ghost"
@@ -460,7 +460,7 @@ function TradeRow({
         {t.source === 'transaction' ? (
           <Button asChild variant="ghost" size="icon" aria-label="Open its transaction">
             <Link
-              to={`/transactions/${t.transactionId}?returnTo=${encodeURIComponent(`/portfolio/${detail.instrument.id}`)}`}
+              to={`/transactions/${t.transactionId}?returnTo=${encodeURIComponent(`/investments/${detail.instrument.id}`)}`}
             >
               <PencilIcon />
             </Link>

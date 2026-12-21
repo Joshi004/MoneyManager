@@ -120,7 +120,7 @@ test('on the desktop a dialog is centred, and Back closes it', async ({ page }) 
 });
 
 test('after adding an instrument, Back from its page returns to the list', async ({ page }) => {
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Name').fill('Panel Test Ltd');
   await page.getByLabel('NSE symbol').fill('paneltest');
@@ -130,6 +130,6 @@ test('after adding an instrument, Back from its page returns to the list', async
   await expectToast(page, 'Panel Test Ltd added');
   await expect(page.getByRole('heading', { level: 1, name: 'Panel Test Ltd' })).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(/\/portfolio$/);
+  await expect(page).toHaveURL(/\/investments$/);
   await expect(page.getByRole('dialog')).toBeHidden();
 });

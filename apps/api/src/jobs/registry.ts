@@ -25,12 +25,12 @@ export const JOBS: Record<
   },
   'stock-prices': {
     label: 'Stock prices',
-    schedule: 'On demand: Portfolio › Update prices',
+    schedule: 'On demand: Investments › Update prices',
     run: stockPricesJob,
   },
   'mf-navs': {
     label: 'Fund NAVs',
-    schedule: 'On demand: Portfolio › Update prices',
+    schedule: 'On demand: Investments › Update prices',
     run: mfNavsJob,
   },
 };

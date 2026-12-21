@@ -1,18 +1,25 @@
+import type { ComponentType } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/app-shell';
+import { RedirectPrefix } from '@/components/redirect-prefix';
 import { AccountsPage } from '@/routes/accounts';
-import { CategoriesPage } from '@/routes/categories';
 import { HomePage } from '@/routes/home';
-import { InboxPage } from '@/routes/inbox';
-import { InboxPastePage } from '@/routes/inbox-paste';
-import { CloseLastMonthRedirect, MonthClosePage } from '@/routes/month-close';
-import { MonthPage, MonthsPage } from '@/routes/months';
 import { MorePage } from '@/routes/more';
 import { NotFoundPage } from '@/routes/not-found';
-import { SettingsPage } from '@/routes/settings';
-import { SystemStatusPage } from '@/routes/system-status';
 import { TransactionFormPage } from '@/routes/transaction-form';
 import { TransactionsPage } from '@/routes/transactions';
+
+/**
+ * A route whose page loads in its own chunk the first time it opens (UX_PLAN U4.9). Only the
+ * daily pages (Home, Transactions, Add and Edit, Accounts, More) are in the main chunk; the
+ * service worker precaches the rest, so they open offline too.
+ */
+function lazyPage<M>(
+  load: () => Promise<M>,
+  pick: (m: M) => ComponentType,
+): Pick<RouteObject, 'lazy'> {
+  return { lazy: () => load().then((m) => ({ Component: pick(m) })) };
+}
 
 const routes: RouteObject[] = [
   {
@@ -22,38 +29,123 @@ const routes: RouteObject[] = [
       { path: 'transactions', element: <TransactionsPage /> },
       { path: 'transactions/:id', element: <TransactionFormPage /> },
       { path: 'add', element: <TransactionFormPage /> },
+      // The Inbox loads @mm/parsers, so it has its own chunk (UX_PLAN U4.9).
+      {
+        path: 'inbox',
+        ...lazyPage(
+          () => import('@/routes/inbox'),
+          (m) => m.InboxPage,
+        ),
+      },
+      {
+        path: 'inbox/paste',
+        ...lazyPage(
+          () => import('@/routes/inbox-paste'),
+          (m) => m.InboxPastePage,
+        ),
+      },
+
+      // Wealth (UX_PLAN §5.2): Net worth · Accounts · Investments.
+      {
+        path: 'net-worth',
+        ...lazyPage(
+          () => import('@/routes/net-worth'),
+          (m) => m.NetWorthPage,
+        ),
+      },
       { path: 'accounts', element: <AccountsPage /> },
-      { path: 'inbox', element: <InboxPage /> },
-      { path: 'inbox/paste', element: <InboxPastePage /> },
-      { path: 'months', element: <MonthsPage /> },
-      { path: 'months/close', element: <CloseLastMonthRedirect /> },
-      { path: 'months/:month', element: <MonthPage /> },
-      { path: 'months/:month/close', element: <MonthClosePage /> },
       {
-        // Its own chunk: Recharts loads only when Reports opens (PLAN 6.5.1).
-        path: 'reports',
-        lazy: () => import('@/routes/reports').then((m) => ({ Component: m.ReportsPage })),
+        path: 'investments',
+        ...lazyPage(
+          () => import('@/routes/investments'),
+          (m) => m.InvestmentsPage,
+        ),
       },
       {
-        path: 'portfolio',
-        lazy: () => import('@/routes/portfolio').then((m) => ({ Component: m.PortfolioPage })),
+        path: 'investments/kite',
+        ...lazyPage(
+          () => import('@/routes/kite-check'),
+          (m) => m.KiteCheckPage,
+        ),
       },
       {
-        path: 'portfolio/kite',
-        lazy: () => import('@/routes/kite-check').then((m) => ({ Component: m.KiteCheckPage })),
+        path: 'investments/:id',
+        ...lazyPage(
+          () => import('@/routes/instrument'),
+          (m) => m.InstrumentPage,
+        ),
+      },
+
+      // Recharts loads only when Stats opens (PLAN 6.5.1).
+      {
+        path: 'stats',
+        ...lazyPage(
+          () => import('@/routes/stats'),
+          (m) => m.StatsPage,
+        ),
       },
       {
-        path: 'portfolio/:id',
-        lazy: () => import('@/routes/instrument').then((m) => ({ Component: m.InstrumentPage })),
+        path: 'months',
+        ...lazyPage(
+          () => import('@/routes/months'),
+          (m) => m.MonthsPage,
+        ),
+      },
+      {
+        path: 'months/close',
+        ...lazyPage(
+          () => import('@/routes/month-close'),
+          (m) => m.CloseLastMonthRedirect,
+        ),
+      },
+      {
+        path: 'months/:month',
+        ...lazyPage(
+          () => import('@/routes/months'),
+          (m) => m.MonthPage,
+        ),
+      },
+      {
+        path: 'months/:month/close',
+        ...lazyPage(
+          () => import('@/routes/month-close'),
+          (m) => m.MonthClosePage,
+        ),
       },
       { path: 'more', element: <MorePage /> },
       {
         path: 'more/backup',
-        lazy: () => import('@/routes/backup').then((m) => ({ Component: m.BackupPage })),
+        ...lazyPage(
+          () => import('@/routes/backup'),
+          (m) => m.BackupPage,
+        ),
       },
-      { path: 'more/categories', element: <CategoriesPage /> },
-      { path: 'more/settings', element: <SettingsPage /> },
-      { path: 'more/system', element: <SystemStatusPage /> },
+      {
+        path: 'more/categories',
+        ...lazyPage(
+          () => import('@/routes/categories'),
+          (m) => m.CategoriesPage,
+        ),
+      },
+      {
+        path: 'more/settings',
+        ...lazyPage(
+          () => import('@/routes/settings'),
+          (m) => m.SettingsPage,
+        ),
+      },
+      {
+        path: 'more/system',
+        ...lazyPage(
+          () => import('@/routes/system-status'),
+          (m) => m.SystemStatusPage,
+        ),
+      },
+
+      // Renamed pages: the old addresses keep working, for good (UX_PLAN §5.4, R2).
+      { path: 'reports/*', element: <RedirectPrefix from="/reports" to="/stats" /> },
+      { path: 'portfolio/*', element: <RedirectPrefix from="/portfolio" to="/investments" /> },
+
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -39,7 +39,7 @@ function tomorrow(): string {
 }
 
 async function openHolding(page: Page, name: string) {
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await page.getByTestId('holdings-table').getByRole('link', { name }).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
@@ -47,7 +47,7 @@ async function openHolding(page: Page, name: string) {
 test('the portfolio lists holdings with the sheet’s columns; a holding’s page matches', async ({
   page,
 }) => {
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await expect(page.getByTestId('portfolio-total')).toContainText('Current value');
   // The totals shown are the API's (calculated by packages/core).
   const api = (await (await page.request.get('/api/portfolio')).json()) as {
@@ -88,7 +88,7 @@ test('add an instrument, invest from its page, edit the price, record a split', 
     opening: '50000',
   });
 
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Name').fill('Delta Power');
   await page.getByLabel('NSE symbol').fill('delta');
@@ -100,7 +100,7 @@ test('add an instrument, invest from its page, edit the price, record a split', 
   await expect(page.getByText('NSE: DELTA')).toBeVisible();
 
   // Invest: the form opens with the holding chosen, and comes back here.
-  await page.getByRole('link', { name: 'Invest' }).click();
+  await page.getByRole('link', { name: 'Invest', exact: true }).click();
   await expect(page.getByLabel('Holding')).toHaveValue(/.+/);
   await expect(page.getByLabel('Holding').locator('option:checked')).toHaveText(
     'Delta Power · Broker',
@@ -145,7 +145,7 @@ test('add an instrument, invest from its page, edit the price, record a split', 
 test('a pending fund buy’s units are entered on the fund’s page', async ({ page }) => {
   await openHolding(page, 'Fund One');
   await expect(page.getByTestId('instrument-quantity')).toHaveText('100.5');
-  await page.getByRole('link', { name: 'Invest' }).click();
+  await page.getByRole('link', { name: 'Invest', exact: true }).click();
   await page.getByLabel('Amount', { exact: true }).fill('2000');
   await selectAccount(page.getByLabel('Paid from'), 'Portfolio Bank');
   await page.getByRole('button', { name: 'Add investment' }).click();
@@ -159,15 +159,15 @@ test('a pending fund buy’s units are entered on the fund’s page', async ({ p
   await expect(page.getByTestId('instrument-quantity')).toHaveText('180.5');
 });
 
-test('Home links to the portfolio; the phone layout fits; the CSV names the holding', async ({
+test('Net worth links to Investments; the phone layout fits; the CSV names the holding', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/net-worth');
   await page.getByTestId('home-portfolio').click();
-  await expect(page).toHaveURL(/\/portfolio$/);
+  await expect(page).toHaveURL(/\/investments$/);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await expect(page.getByTestId('holding-row').filter({ hasText: 'Gamma Foods' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,

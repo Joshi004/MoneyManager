@@ -76,7 +76,10 @@ test('🧪 4: AED 1,000 from Mashreq to HDFC shows the rate obtained and is not 
 
 test('🧪 1: System status runs the exchange-rate job on demand', async ({ page }) => {
   await page.goto('/more');
-  await page.getByRole('link', { name: /System status/ }).click();
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /System status/ })
+    .click();
   const job = page.getByRole('region', { name: 'Exchange rates job' });
   await expect(job).toContainText('Daily at 01:00 UTC');
   await job.getByRole('button', { name: 'Run now' }).click();

@@ -13,7 +13,7 @@ test('Set to, then the Kite check matches a holding and copies the rest for the 
   page,
   context,
 }) => {
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await page.getByTestId('holdings-table').getByRole('link', { name: 'Gamma Foods' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Gamma Foods' })).toBeVisible();
 
@@ -35,9 +35,9 @@ test('Set to, then the Kite check matches a holding and copies the rest for the 
   await expect(page.getByTestId('trade-row').filter({ hasText: 'Set to 22' })).toBeVisible();
 
   // 8.8: Kite has 25 at ₹130. Match Kite sets the holding to Kite's figures.
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   await page.getByRole('button', { name: 'Check with Kite' }).click();
-  await expect(page).toHaveURL(/\/portfolio\/kite#k=/);
+  await expect(page).toHaveURL(/\/investments\/kite#k=/);
   await expect(page.getByTestId('kite-summary')).toContainText('2 stocks');
   const gamma = page.getByTestId('kite-row').filter({ hasText: 'GAMMA' });
   await expect(gamma).toHaveAttribute('data-status', 'differs');

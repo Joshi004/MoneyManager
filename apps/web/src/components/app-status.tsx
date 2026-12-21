@@ -1,44 +1,45 @@
 /**
- * App-level status (PLAN 2.10–2.13): data freshness with a refresh button, "session expired",
- * and "new version available".
+ * App-level status (PLAN 2.10–2.13): offline or a failed refresh, "session expired", and
+ * "new version available".
  */
-import { RefreshCwIcon } from 'lucide-react';
+import { CloudOffIcon, RefreshCwIcon } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { Button } from '@/components/ui/button';
 import { formatUpdatedAgo, logInAgain, useSessionExpired, useSyncStatus } from '@/data';
 import { cn } from '@/lib/utils';
 
-/** "Updated 5 min ago" plus a refresh button, for page headers. */
-export function SyncIndicator() {
-  const { updatedAt, now, fetching, online, refresh } = useSyncStatus();
+/**
+ * A quiet line shown only when something is wrong with the data on screen (UX_PLAN U4.8):
+ * offline ("Offline · updated 5 min ago"), or a refresh that failed (with Retry). Otherwise
+ * nothing: Refresh and "Updated …" sit in More and ⌘K.
+ */
+export function SyncBanner() {
+  const { updatedAt, now, fetching, online, failed, refresh } = useSyncStatus();
+  const expired = useSessionExpired();
+  // An expired login has its own banner ("Log in again").
+  if (expired || (online && !failed)) return null;
   const ago = updatedAt === null ? null : formatUpdatedAgo(updatedAt, now);
-  const label = !online
-    ? ago
-      ? `Offline · updated ${ago}`
-      : 'Offline'
-    : fetching
-      ? 'Updating…'
-      : ago
-        ? `Updated ${ago}`
-        : null;
-
+  const label = !online ? (ago ? `Offline · updated ${ago}` : 'Offline') : "Couldn't refresh";
   return (
-    <div className="flex items-center gap-1">
-      {label ? (
-        <span className="text-xs text-muted-foreground" data-testid="sync-status" role="status">
-          {label}
-        </span>
+    <div
+      role="status"
+      data-testid="sync-status"
+      className="mt-3 flex min-h-11 items-center gap-2 rounded-xl bg-secondary px-3 text-sm text-muted-foreground"
+    >
+      {online ? null : <CloudOffIcon className="size-4 shrink-0" aria-hidden />}
+      <span className="flex-1">{label}</span>
+      {online ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={fetching}
+          onClick={() => void refresh()}
+          className="-mr-2"
+        >
+          <RefreshCwIcon className={cn(fetching && 'animate-spin')} /> Retry
+        </Button>
       ) : null}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Refresh"
-        disabled={!online || fetching}
-        onClick={() => void refresh()}
-      >
-        <RefreshCwIcon className={cn('size-5', fetching && 'animate-spin')} />
-      </Button>
     </div>
   );
 }

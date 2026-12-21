@@ -10,9 +10,10 @@ import type {
   Transaction,
   TransactionCreate,
 } from '@mm/core';
-import { buildInbox, type InboxView } from '@mm/parsers';
+import type * as ParsersModule from '@mm/parsers';
+import type { InboxView } from '@mm/parsers';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAccounts } from './accounts';
 import { request } from './api';
 import { useCategories } from './categories';
@@ -27,15 +28,47 @@ export function useInbox() {
   });
 }
 
+// The parsers load on demand, after the first screen (UX_PLAN U4.9): they're a large part of
+// the bundle and only the Inbox and its badge need them. A module store rather than a query,
+// so the persisted query cache never tries to save a module.
+type Parsers = typeof ParsersModule;
+let parsers: Parsers | null = null;
+let parsersLoading: Promise<Parsers> | null = null;
+const parserListeners = new Set<() => void>();
+
+export function loadParsers(): Promise<Parsers> {
+  parsersLoading ??= import('@mm/parsers').then((m) => {
+    parsers = m;
+    for (const l of parserListeners) l();
+    return m;
+  });
+  return parsersLoading;
+}
+
+function useParsers(): Parsers | null {
+  const loaded = useSyncExternalStore(
+    (listener) => {
+      parserListeners.add(listener);
+      return () => parserListeners.delete(listener);
+    },
+    () => parsers,
+  );
+  useEffect(() => {
+    void loadParsers();
+  }, []);
+  return loaded;
+}
+
 /** The inbox as items, rebuilt whenever messages, accounts, categories or folios change. */
 export function useInboxItems(): { view: InboxView | undefined; isLoading: boolean; error: unknown } {
   const inbox = useInbox();
   const accounts = useAccounts();
   const categories = useCategories();
   const instruments = useInstruments();
+  const p = useParsers();
   const view = useMemo(() => {
-    if (!inbox.data || !accounts.data || !categories.data) return undefined;
-    return buildInbox({
+    if (!p || !inbox.data || !accounts.data || !categories.data) return undefined;
+    return p.buildInbox({
       messages: inbox.data.messages,
       accounts: accounts.data,
       categories: categories.data,
@@ -46,10 +79,10 @@ export function useInboxItems(): { view: InboxView | undefined; isLoading: boole
           : i.folios.map((f) => ({ id: f.id, folioNumber: f.folioNumber, name: i.name })),
       ),
     });
-  }, [inbox.data, accounts.data, categories.data, instruments.data]);
+  }, [p, inbox.data, accounts.data, categories.data, instruments.data]);
   return {
     view,
-    isLoading: inbox.isLoading || accounts.isLoading || categories.isLoading,
+    isLoading: !p || inbox.isLoading || accounts.isLoading || categories.isLoading,
     error: inbox.error ?? accounts.error ?? categories.error,
   };
 }

@@ -58,8 +58,8 @@ test('closing a month fetches its month-end prices, takes the owner’s, and sto
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}$`));
   await expect(page.getByTestId('asset-value')).toContainText('Holdings ₹');
 
-  // 8.7d: Reports shows Total Cash + Asset Value as net worth.
-  await page.goto('/reports');
+  // 8.7d: Stats (was Reports) shows Total Cash + Asset Value as net worth.
+  await page.goto('/stats');
   const title = page.getByRole('heading', { name: 'Total Cash and net worth' });
   await expect(title).toBeVisible();
   await expect(page.locator('[aria-labelledby]').filter({ has: title })).toContainText('Net worth');

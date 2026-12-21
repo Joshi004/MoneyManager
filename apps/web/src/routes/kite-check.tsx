@@ -22,7 +22,7 @@ import { useMoney, useUnits } from '@/lib/format';
 
 export function KiteCheckPage() {
   const [result] = useState(() => readKiteFragment(window.location.hash));
-  const header = <PageHeader title="Kite check" back="/portfolio" />;
+  const header = <PageHeader title="Kite check" back="/investments" />;
   const again = (
     <Button variant="outline" onClick={startKiteCheck}>
       <ScaleIcon /> Check again
@@ -257,7 +257,7 @@ function RowCard({ row, children }: { row: KiteCheckRow; children: React.ReactNo
     <Card className="space-y-2 p-4" data-testid="kite-row" data-status={row.status}>
       <div className="flex items-baseline justify-between gap-2">
         {row.instrumentId ? (
-          <Link to={`/portfolio/${row.instrumentId}`} className="font-medium hover:underline">
+          <Link to={`/investments/${row.instrumentId}`} className="font-medium hover:underline">
             {row.name ?? row.symbol}
           </Link>
         ) : (

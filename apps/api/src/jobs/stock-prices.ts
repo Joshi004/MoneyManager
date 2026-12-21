@@ -1,5 +1,5 @@
 /**
- * Stock price job (PLAN 8.1; SPEC §6.6, §7.6): on demand (Portfolio › Update prices, or System
+ * Stock price job (PLAN 8.1; SPEC §6.6, §7.6): on demand (Investments › Update prices, or System
  * status; no Cron Trigger, SPEC v0.16), the latest close of every stock that isn't archived, from
  * Yahoo Finance's last five trading days, becomes its current price (v0.17) unless the current
  * one is newer or entered by hand for the same day.

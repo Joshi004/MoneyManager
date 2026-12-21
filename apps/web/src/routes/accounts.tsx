@@ -11,9 +11,9 @@ import {
 import { ChevronDownIcon, PlusIcon, WalletIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { SyncIndicator } from '@/components/app-status';
 import { InstitutionInput } from '@/components/institution-input';
 import { InstitutionLogo } from '@/components/institution-logo';
+import { WealthSegments } from '@/components/wealth-segments';
 import { PageHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, FieldError, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -105,14 +105,12 @@ export function AccountsPage() {
       <PageHeader
         title="Accounts"
         actions={
-          <>
-            <SyncIndicator />
-            <Button onClick={() => setCreating(true)}>
-              <PlusIcon /> Add
-            </Button>
-          </>
+          <Button onClick={() => setCreating(true)}>
+            <PlusIcon /> Add
+          </Button>
         }
       />
+      <WealthSegments />
 
       {accounts.isPending ? (
         <LoadingList />

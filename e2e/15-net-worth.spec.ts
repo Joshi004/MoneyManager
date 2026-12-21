@@ -15,7 +15,7 @@ const rupees = (text: string | null) => {
   return Number(`${m[1]}${m[2]!.replace(/,/g, '')}`);
 };
 const netWorth = async (page: Page) => {
-  await page.goto('/');
+  await page.goto('/net-worth');
   return rupees(await page.getByTestId('net-worth-total').textContent());
 };
 const income = async (page: Page) => {

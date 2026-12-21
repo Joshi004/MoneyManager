@@ -1,0 +1,205 @@
+/**
+ * Where everything sits (UX_PLAN §5, D1): the phone's five tabs, the desktop sidebar's groups
+ * and the pages ⌘K can open, from one list, so the tab bar, the rail, the sidebar and the
+ * palette never disagree. Pure, apart from the small "last page per tab" memory at the end.
+ */
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  BriefcaseIcon,
+  CalendarCheckIcon,
+  ChartPieIcon,
+  HomeIcon,
+  InboxIcon,
+  LandmarkIcon,
+  LineChartIcon,
+  ListIcon,
+  MoreHorizontalIcon,
+  SettingsIcon,
+  TagsIcon,
+  WalletIcon,
+  type LucideIcon,
+} from 'lucide-react';
+
+export type TabId = 'home' | 'transactions' | 'inbox' | 'wealth' | 'more';
+
+export interface Tab {
+  id: TabId;
+  label: string;
+  icon: LucideIcon;
+  /**
+   * The tab's root pages: the first is where the tab opens; tapping the current tab on one of
+   * them scrolls it to the top. Wealth has three, one per segment (Net worth · Accounts ·
+   * Investments).
+   */
+  roots: readonly string[];
+  /** Path prefixes that belong to the tab (a page and everything under it). */
+  owns: readonly string[];
+}
+
+export const TABS: readonly Tab[] = [
+  { id: 'home', label: 'Home', icon: HomeIcon, roots: ['/'], owns: [] },
+  {
+    id: 'transactions',
+    label: 'Transactions',
+    icon: ListIcon,
+    roots: ['/transactions'],
+    // Add and Edit open from Transactions (and the add button); the tab stays highlighted.
+    owns: ['/transactions', '/add'],
+  },
+  { id: 'inbox', label: 'Inbox', icon: InboxIcon, roots: ['/inbox'], owns: ['/inbox'] },
+  {
+    id: 'wealth',
+    label: 'Wealth',
+    icon: LandmarkIcon,
+    roots: ['/net-worth', '/accounts', '/investments'],
+    owns: ['/net-worth', '/accounts', '/investments'],
+  },
+  {
+    id: 'more',
+    label: 'More',
+    icon: MoreHorizontalIcon,
+    roots: ['/more'],
+    owns: ['/more', '/stats', '/months', '/budgets'],
+  },
+];
+
+/** Whether `pathname` is `prefix` or a page under it. */
+function under(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/** The tab a page belongs to, or null (a page that doesn't exist). */
+export function tabFor(pathname: string): TabId | null {
+  if (pathname === '/') return 'home';
+  return TABS.find((t) => t.owns.some((p) => under(pathname, p)))?.id ?? null;
+}
+
+export function tabById(id: TabId): Tab {
+  return TABS.find((t) => t.id === id)!;
+}
+
+/**
+ * Where tapping the current tab goes: null when the page is one of the tab's roots (it scrolls
+ * to the top instead), else the root the page sits under (an instrument → Investments),
+ * else the tab's first root.
+ */
+export function retapTarget(tab: Tab, pathname: string): string | null {
+  if (tab.roots.includes(pathname)) return null;
+  return tab.roots.find((r) => r !== '/' && under(pathname, r)) ?? tab.roots[0]!;
+}
+
+export interface NavPage {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  /** Extra words ⌘K matches ("reports" finds Stats). */
+  keywords?: string;
+}
+
+export interface NavGroup {
+  /** Shown above the group in the sidebar; the first group has none. */
+  label: string | null;
+  pages: readonly NavPage[];
+}
+
+/**
+ * The desktop sidebar (UX_PLAN §5.3). Budgets joins Planning with its page (U5), so nothing
+ * links to a page that doesn't exist yet.
+ */
+export const SIDEBAR_GROUPS: readonly NavGroup[] = [
+  {
+    label: null,
+    pages: [
+      { to: '/', label: 'Home', icon: HomeIcon },
+      { to: '/transactions', label: 'Transactions', icon: ListIcon },
+      { to: '/inbox', label: 'Inbox', icon: InboxIcon, keywords: 'sms messages' },
+    ],
+  },
+  {
+    label: 'Wealth',
+    pages: [
+      { to: '/net-worth', label: 'Net worth', icon: ChartPieIcon, keywords: 'balances assets' },
+      { to: '/accounts', label: 'Accounts', icon: WalletIcon, keywords: 'banks cards' },
+      {
+        to: '/investments',
+        label: 'Investments',
+        icon: BriefcaseIcon,
+        keywords: 'portfolio stocks mutual funds holdings',
+      },
+    ],
+  },
+  {
+    label: 'Planning',
+    pages: [
+      { to: '/stats', label: 'Stats', icon: LineChartIcon, keywords: 'reports trends charts' },
+      { to: '/months', label: 'Month close', icon: CalendarCheckIcon, keywords: 'tally lock' },
+    ],
+  },
+  {
+    label: 'Setup',
+    pages: [
+      { to: '/more/categories', label: 'Categories', icon: TagsIcon },
+      {
+        to: '/more/settings',
+        label: 'Settings',
+        icon: SettingsIcon,
+        keywords: 'theme preferences',
+      },
+      { to: '/more/backup', label: 'Backup & export', icon: ArchiveIcon, keywords: 'csv download' },
+      { to: '/more/system', label: 'System status', icon: ActivityIcon, keywords: 'jobs rates' },
+    ],
+  },
+];
+
+const NAV_PATHS = new Set([
+  ...TABS.flatMap((t) => t.roots),
+  ...SIDEBAR_GROUPS.flatMap((g) => g.pages.map((p) => p.to)),
+]);
+
+/**
+ * The key `<ScrollRestoration>` stores a scroll position under: a navigation destination (a
+ * tab's root or a sidebar page) by its path, so coming back to it from another tab lands where
+ * you left it; any other page by its history entry, as the router does by default.
+ */
+export function scrollKey(location: { pathname: string; search: string; key: string }): string {
+  return NAV_PATHS.has(location.pathname) ? location.pathname + location.search : location.key;
+}
+
+/**
+ * The renamed pages (`/reports` → `/stats`, `/portfolio…` → `/investments…`): the new path
+ * with the rest of the old one, its query and its hash (the Kite check returns with `#k=`).
+ */
+export function redirectTarget(
+  location: { pathname: string; search: string; hash: string },
+  from: string,
+  to: string,
+): string {
+  const rest = location.pathname.startsWith(from) ? location.pathname.slice(from.length) : '';
+  return `${to}${rest}${location.search}${location.hash}`;
+}
+
+// The last page seen in each tab, so a tab reopens where you left it (UX_PLAN §5.2).
+// In memory only: a reload starts each tab at its root.
+const lastPath = new Map<TabId, string>();
+
+/** Forms aren't remembered: a tab never reopens on a half-filled Add or Edit. */
+function isForm(pathname: string): boolean {
+  return pathname === '/add' || (under(pathname, '/transactions') && pathname !== '/transactions');
+}
+
+export function rememberPath(pathname: string, search: string): void {
+  const tab = tabFor(pathname);
+  if (!tab || isForm(pathname) || pathname.endsWith('/close')) return;
+  lastPath.set(tab, pathname + search);
+}
+
+/** Where a tab's link points: the last page seen in it, else its first root. */
+export function tabHref(tab: Tab): string {
+  return lastPath.get(tab.id) ?? tab.roots[0]!;
+}
+
+/** For tests. */
+export function forgetPaths(): void {
+  lastPath.clear();
+}

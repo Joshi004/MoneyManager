@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  forgetPaths,
+  redirectTarget,
+  rememberPath,
+  retapTarget,
+  scrollKey,
+  SIDEBAR_GROUPS,
+  tabById,
+  tabFor,
+  tabHref,
+  TABS,
+} from './nav';
+
+describe('tabFor', () => {
+  it('maps each page to its tab', () => {
+    expect(tabFor('/')).toBe('home');
+    expect(tabFor('/transactions')).toBe('transactions');
+    expect(tabFor('/transactions/0194f000-0000-7000-8000-000000000001')).toBe('transactions');
+    expect(tabFor('/add')).toBe('transactions');
+    expect(tabFor('/inbox')).toBe('inbox');
+    expect(tabFor('/inbox/paste')).toBe('inbox');
+    expect(tabFor('/net-worth')).toBe('wealth');
+    expect(tabFor('/accounts')).toBe('wealth');
+    expect(tabFor('/investments')).toBe('wealth');
+    expect(tabFor('/investments/kite')).toBe('wealth');
+    expect(tabFor('/more')).toBe('more');
+    expect(tabFor('/more/settings')).toBe('more');
+    expect(tabFor('/stats')).toBe('more');
+    expect(tabFor('/months/2026-11/close')).toBe('more');
+  });
+  it('matches whole path segments only', () => {
+    expect(tabFor('/accountsx')).toBeNull();
+    expect(tabFor('/nowhere')).toBeNull();
+  });
+});
+
+describe('retapTarget', () => {
+  it('scrolls to the top on a root', () => {
+    expect(retapTarget(tabById('transactions'), '/transactions')).toBeNull();
+    expect(retapTarget(tabById('wealth'), '/accounts')).toBeNull();
+    expect(retapTarget(tabById('home'), '/')).toBeNull();
+  });
+  it('goes back to the root a sub-page sits under', () => {
+    expect(retapTarget(tabById('wealth'), '/investments/abc')).toBe('/investments');
+    expect(retapTarget(tabById('more'), '/stats')).toBe('/more');
+    expect(retapTarget(tabById('transactions'), '/add')).toBe('/transactions');
+    expect(retapTarget(tabById('inbox'), '/inbox/paste')).toBe('/inbox');
+  });
+});
+
+describe('scrollKey', () => {
+  it('keys navigation destinations by path, other pages by history entry', () => {
+    expect(scrollKey({ pathname: '/transactions', search: '?month=2026-11', key: 'k1' })).toBe(
+      '/transactions?month=2026-11',
+    );
+    expect(scrollKey({ pathname: '/stats', search: '', key: 'k2' })).toBe('/stats');
+    expect(scrollKey({ pathname: '/investments/abc', search: '', key: 'k3' })).toBe('k3');
+  });
+});
+
+describe('redirectTarget', () => {
+  it('keeps the rest of the path, the query and the hash', () => {
+    expect(
+      redirectTarget(
+        { pathname: '/reports', search: '?period=custom&from=2019-01', hash: '' },
+        '/reports',
+        '/stats',
+      ),
+    ).toBe('/stats?period=custom&from=2019-01');
+    expect(
+      redirectTarget(
+        { pathname: '/portfolio/kite', search: '', hash: '#k=abc' },
+        '/portfolio',
+        '/investments',
+      ),
+    ).toBe('/investments/kite#k=abc');
+    expect(
+      redirectTarget(
+        { pathname: '/portfolio/xyz', search: '', hash: '' },
+        '/portfolio',
+        '/investments',
+      ),
+    ).toBe('/investments/xyz');
+  });
+});
+
+describe('tabHref', () => {
+  afterEach(forgetPaths);
+
+  it('reopens the last page seen in the tab', () => {
+    const wealth = tabById('wealth');
+    expect(tabHref(wealth)).toBe('/net-worth');
+    rememberPath('/investments', '');
+    expect(tabHref(wealth)).toBe('/investments');
+    rememberPath('/transactions', '?month=2026-11');
+    expect(tabHref(tabById('transactions'))).toBe('/transactions?month=2026-11');
+  });
+  it("doesn't reopen a form", () => {
+    rememberPath('/transactions', '');
+    rememberPath('/add', '?type=income');
+    rememberPath('/transactions/abc', '');
+    expect(tabHref(tabById('transactions'))).toBe('/transactions');
+    rememberPath('/months/2026-11/close', '');
+    expect(tabHref(tabById('more'))).toBe('/more');
+  });
+});
+
+describe('the navigation lists', () => {
+  it('has five tabs and every sidebar page belongs to one', () => {
+    expect(TABS.map((t) => t.label)).toEqual(['Home', 'Transactions', 'Inbox', 'Wealth', 'More']);
+    for (const page of SIDEBAR_GROUPS.flatMap((g) => g.pages)) {
+      expect(tabFor(page.to), page.to).not.toBeNull();
+    }
+  });
+});

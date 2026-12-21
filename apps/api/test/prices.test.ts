@@ -329,8 +329,8 @@ describe('price jobs on System status, with no Cron Trigger', () => {
     const { jobs } = (await api<JobsResponse>('GET', '/jobs')).body;
     expect(jobs.map((j) => [j.name, j.label, j.schedule])).toEqual([
       ['fx-rates', 'Exchange rates', 'Daily at 01:00 UTC (06:30 IST)'],
-      ['stock-prices', 'Stock prices', 'On demand: Portfolio › Update prices'],
-      ['mf-navs', 'Fund NAVs', 'On demand: Portfolio › Update prices'],
+      ['stock-prices', 'Stock prices', 'On demand: Investments › Update prices'],
+      ['mf-navs', 'Fund NAVs', 'On demand: Investments › Update prices'],
     ]);
   });
 

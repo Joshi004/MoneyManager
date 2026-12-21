@@ -40,7 +40,8 @@ export const kiteRoute = new Hono<AppEnv>();
 
 const STATE_COOKIE = 'kite_state';
 const COOKIE_PATH = '/api/kite';
-const PAGE = '/portfolio/kite';
+// The Kite check page (UX_PLAN U4: was /portfolio/kite, which still redirects with the hash).
+const PAGE = '/investments/kite';
 
 function keys(c: Context<AppEnv>): KiteKeys | null {
   const apiKey = c.env.KITE_API_KEY?.trim();

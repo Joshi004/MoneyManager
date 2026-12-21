@@ -1,85 +1,116 @@
+import { addMonths, currentMonth } from '@mm/core';
 import {
   ActivityIcon,
   ArchiveIcon,
-  BriefcaseIcon,
   CalendarCheckIcon,
   LineChartIcon,
-  ChevronRightIcon,
+  RefreshCwIcon,
   SettingsIcon,
   TagsIcon,
-  WalletIcon,
+  type LucideIcon,
 } from 'lucide-react';
-import { Link } from 'react-router';
 import { PageHeader } from '@/components/page-header';
-import { Card } from '@/components/ui/misc';
+import { GroupedList, Row } from '@/components/ui/grouped-list';
+import { formatUpdatedAgo, useJobs, useMonths, useSyncStatus } from '@/data';
+import { monthLabel } from '@/lib/dates';
+import { jobsSummary } from '@/lib/more';
+import { cn } from '@/lib/utils';
 
-const ITEMS = [
-  {
-    to: '/accounts',
-    label: 'Accounts',
-    hint: 'Balances, cards, close an account',
-    icon: WalletIcon,
-  },
-  {
-    to: '/portfolio',
-    label: 'Portfolio',
-    hint: 'Stocks and mutual funds: holdings, P&L, allocation',
-    icon: BriefcaseIcon,
-  },
-  {
-    to: '/reports',
-    label: 'Reports',
-    hint: 'Trends, savings rate, categories, trips',
-    icon: LineChartIcon,
-  },
-  {
-    to: '/months',
-    label: 'Month close',
-    hint: 'Check balances, tally and lock a month',
-    icon: CalendarCheckIcon,
-  },
-  { to: '/more/categories', label: 'Categories', hint: 'Add, rename and archive', icon: TagsIcon },
-  {
-    to: '/more/settings',
-    label: 'Settings',
-    hint: 'Number format, base currency',
-    icon: SettingsIcon,
-  },
-  {
-    to: '/more/backup',
-    label: 'Backup & export',
-    hint: 'Download a backup, export CSV',
-    icon: ArchiveIcon,
-  },
-  {
-    to: '/more/system',
-    label: 'System status',
-    hint: 'Exchange rates job and its runs',
-    icon: ActivityIcon,
-  },
-];
-
-export function MorePage() {
+/** An icon on a tinted tile, as in iOS Settings. */
+function Tile({ icon: Icon, spin = false }: { icon: LucideIcon; spin?: boolean }) {
   return (
-    <div>
+    <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary pointer-fine:size-7">
+      <Icon aria-hidden className={cn('size-[18px]', spin && 'animate-spin')} />
+    </span>
+  );
+}
+
+/**
+ * More (UX_PLAN §5.2): everything that isn't a tab, in groups. Accounts and Investments are in
+ * the Wealth tab; on the desktop every item is also in the sidebar.
+ */
+export function MorePage() {
+  const months = useMonths();
+  const jobs = useJobs();
+  const { updatedAt, now, fetching, online, refresh } = useSyncStatus();
+
+  const last = addMonths(currentMonth(), -1);
+  const toClose = months.data?.find((m) => m.month === last)?.status === 'open';
+  const updated = !online
+    ? 'Offline'
+    : fetching
+      ? 'Updating…'
+      : updatedAt === null
+        ? null
+        : `Updated ${formatUpdatedAgo(updatedAt, now)}`;
+
+  return (
+    <div className="space-y-6">
       <PageHeader title="More" />
-      <Card className="divide-y">
-        {ITEMS.map(({ to, label, hint, icon: Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-accent/60"
-          >
-            <Icon className="size-5 text-muted-foreground" />
-            <span className="flex-1">
-              <span className="block font-medium">{label}</span>
-              <span className="block text-sm text-muted-foreground">{hint}</span>
-            </span>
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
-          </Link>
-        ))}
-      </Card>
-      <p className="mt-6 text-center text-xs text-muted-foreground">MoneyManager</p>
+
+      <GroupedList title="Planning">
+        <Row
+          to="/stats"
+          icon={<Tile icon={LineChartIcon} />}
+          title="Stats"
+          detail="Trends, savings rate, categories, trips"
+        />
+        <Row
+          to="/months"
+          icon={<Tile icon={CalendarCheckIcon} />}
+          title="Month close"
+          detail={
+            toClose ? (
+              <span className="font-medium text-foreground">
+                {monthLabel(last)} is ready to close
+              </span>
+            ) : (
+              'Check balances, tally and lock a month'
+            )
+          }
+        />
+      </GroupedList>
+
+      <GroupedList title="Setup">
+        <Row
+          to="/more/categories"
+          icon={<Tile icon={TagsIcon} />}
+          title="Categories"
+          detail="Add, rename, icons and colours"
+        />
+        <Row
+          to="/more/settings"
+          icon={<Tile icon={SettingsIcon} />}
+          title="Settings"
+          detail="Theme, number format, base currency"
+        />
+      </GroupedList>
+
+      <GroupedList title="Data">
+        <Row
+          to="/more/backup"
+          icon={<Tile icon={ArchiveIcon} />}
+          title="Backup & export"
+          detail="Download a backup, export CSV"
+        />
+        <Row
+          to="/more/system"
+          icon={<Tile icon={ActivityIcon} />}
+          title="System status"
+          detail={jobs.data ? jobsSummary(jobs.data.jobs) : 'Exchange rates and price jobs'}
+        />
+        <Row
+          onClick={() => {
+            if (online && !fetching) void refresh();
+          }}
+          icon={<Tile icon={RefreshCwIcon} spin={fetching} />}
+          title="Refresh"
+          detail={updated}
+          chevron={false}
+        />
+      </GroupedList>
+
+      <p className="text-center text-xs text-muted-foreground">MoneyManager</p>
     </div>
   );
 }

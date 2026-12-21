@@ -106,7 +106,7 @@ async function login(bindings: object = kiteEnv) {
 /** The check page's fragment: Kite's figures, or an error. */
 function fragment(res: Response): { check?: KiteCheck; error?: string } {
   const location = res.headers.get('location') ?? '';
-  expect(location.startsWith('/portfolio/kite#')).toBe(true);
+  expect(location.startsWith('/investments/kite#')).toBe(true);
   const params = new URLSearchParams(location.slice(location.indexOf('#') + 1));
   const k = params.get('k');
   return {

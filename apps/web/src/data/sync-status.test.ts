@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUpdatedAgo } from './sync-status';
+import { formatUpdatedAgo, refreshFailed } from './sync-status';
 
 describe('formatUpdatedAgo', () => {
   const now = Date.UTC(2026, 11, 17, 12, 0, 0);
@@ -19,5 +19,25 @@ describe('formatUpdatedAgo', () => {
 
   it('never shows a negative age (clock skew)', () => {
     expect(formatUpdatedAgo(now + 5 * MIN, now)).toBe('just now');
+  });
+});
+
+describe('refreshFailed', () => {
+  const q = (dataUpdatedAt: number, errorUpdatedAt: number, fetchStatus = 'idle') => ({
+    dataUpdatedAt,
+    errorUpdatedAt,
+    fetchStatus,
+  });
+
+  it('is true when a refresh failed after the data on screen was loaded', () => {
+    expect(refreshFailed([q(100, 0), q(100, 200)])).toBe(true);
+  });
+  it('is false when the data is newer than the last error, or a retry is running', () => {
+    expect(refreshFailed([q(300, 200)])).toBe(false);
+    expect(refreshFailed([q(100, 200, 'fetching')])).toBe(false);
+  });
+  it("is false for a first load that failed (its page shows the error)", () => {
+    expect(refreshFailed([q(0, 200)])).toBe(false);
+    expect(refreshFailed([])).toBe(false);
   });
 });

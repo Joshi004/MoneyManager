@@ -10,7 +10,7 @@ import { expectToast } from './helpers';
 test('Update prices fetches the latest prices, and System status lists the runs', async ({
   page,
 }) => {
-  await page.goto('/portfolio');
+  await page.goto('/investments');
   // 8.5: the sheet's prices are years old.
   await expect(page.getByTestId('stale-prices')).toContainText('Gamma Foods');
   await page.getByRole('button', { name: 'Update prices' }).click();
@@ -23,10 +23,13 @@ test('Update prices fetches the latest prices, and System status lists the runs'
   await expect(page.getByTestId('instrument-price')).toHaveText('₹200.00');
 
   await page.goto('/more');
-  await page.getByRole('link', { name: /System status/ }).click();
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /System status/ })
+    .click();
   for (const name of ['Stock prices job', 'Fund NAVs job']) {
     const job = page.getByRole('region', { name });
-    await expect(job).toContainText('On demand: Portfolio › Update prices');
+    await expect(job).toContainText('On demand: Investments › Update prices');
     await expect(job.getByTestId('last-run')).toContainText('Succeeded');
   }
 });

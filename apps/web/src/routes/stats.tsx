@@ -26,7 +26,6 @@ import {
   YAxis,
 } from 'recharts';
 import { AccountOptions } from '@/components/account-options';
-import { SyncIndicator } from '@/components/app-status';
 import { ChartCard, TooltipBox, type TableView, type TooltipRow } from '@/components/charts';
 import { axisProps } from '@/lib/chart-format';
 import { PageHeader, SectionTitle } from '@/components/page-header';
@@ -64,7 +63,7 @@ type Money = ReturnType<typeof useMoney>;
 /** Summary figures show whole units (D2); chart tables and lists stay exact. */
 const WHOLE = { whole: true } as const;
 
-export function ReportsPage() {
+export function StatsPage() {
   const current = currentMonth();
   const [params, update] = useUrlParams();
   const period = parsePeriod(params, current);
@@ -117,7 +116,7 @@ export function ReportsPage() {
 
   return (
     <div>
-      <PageHeader title="Reports" actions={<SyncIndicator />} />
+      <PageHeader title="Stats" />
 
       <div className="grid gap-2" role="group" aria-label="Report controls">
         <div className="grid grid-cols-2 gap-2">

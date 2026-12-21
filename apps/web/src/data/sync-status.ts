@@ -1,6 +1,7 @@
 /**
- * "Updated N min ago" and the refresh button (PLAN 2.11): how fresh the data on screen is,
- * and a way to refresh it, read from the query cache.
+ * How fresh the data on screen is and a way to refresh it (PLAN 2.11), read from the query
+ * cache. From UX_PLAN U4.8 the app shows it only when something is wrong: offline, or a
+ * refresh that failed. "Updated N min ago" and Refresh sit in More and ⌘K.
  */
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -34,7 +35,26 @@ export interface SyncStatus {
   now: number;
   fetching: boolean;
   online: boolean;
+  /** A screen's data is from before a refresh that failed (the screen still shows it). */
+  failed: boolean;
   refresh: () => Promise<void>;
+}
+
+interface QueryTimes {
+  dataUpdatedAt: number;
+  errorUpdatedAt: number;
+  fetchStatus: string;
+}
+
+/**
+ * Whether a refresh failed on data the screen still shows: the last error is newer than the
+ * data and no retry is running. A first load that failed isn't counted: its page shows the
+ * error with Retry itself.
+ */
+export function refreshFailed(queries: readonly QueryTimes[]): boolean {
+  return queries.some(
+    (q) => q.dataUpdatedAt > 0 && q.errorUpdatedAt > q.dataUpdatedAt && q.fetchStatus !== 'fetching',
+  );
 }
 
 export function useSyncStatus(): SyncStatus {
@@ -57,8 +77,13 @@ export function useSyncStatus(): SyncStatus {
     },
   );
 
+  const failed = useSyncExternalStore(
+    (listener) => cache.subscribe(listener),
+    () => refreshFailed(cache.findAll({ type: 'active' }).map((q) => q.state)),
+  );
+
   const refresh = useCallback(() => client.refetchQueries({ type: 'active' }), [client]);
-  return { updatedAt, now, fetching, online, refresh };
+  return { updatedAt, now, fetching, online, failed, refresh };
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */

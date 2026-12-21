@@ -32,7 +32,7 @@
 | U1 | Indian number format everywhere | S | U0 | 🔍 | |
 | U2 | Message decision log (data for a future model) | M | U0 | 🔍 | |
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | 🟨 | |
-| U4 | App shell and navigation | M | U3 | ⬜ | |
+| U4 | App shell and navigation | M | U3 | 🟨 | |
 | U5 | Budgets: monthly limits per category | M | U4 | ⬜ | |
 | U6 | Home: this month's spending | M | U5 | ⬜ | |
 | U7 | Add and edit a transaction | L | U4 | ⬜ | |
@@ -744,7 +744,7 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 
 ## Phase U4: App shell and navigation
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U3 · **Feedback:** FB8, FB10 and FB12 (the renames), FB15 · **Research:** [01 §1–4](docs/ux/research/01-shell-native-feel.md) · **Decisions:** D1
+**Status:** 🟨 · **Size:** M · **Depends on:** U3 · **Feedback:** FB8, FB10 and FB12 (the renames), FB15 · **Research:** [01 §1–4](docs/ux/research/01-shell-native-feel.md) · **Decisions:** D1
 
 ### In plain words
 The frame of the app changes. On the iPhone: a floating tab bar with Home, Transactions, Inbox, Wealth and More, a round + button beside it, large titles that shrink as you scroll, the app drawn under the status bar like a native one, and smooth slides between pages. On the Mac: a sidebar grouped into Wealth, Planning and Setup, a New button, keyboard shortcuts and ⌘K to jump anywhere. Portfolio becomes **Investments** and Reports becomes **Stats** (old links still work). Account balances, net worth and the investments summary move from Home to the new **Net worth** page in Wealth (redesigned in U11), so from now on Home is about spending.
@@ -789,15 +789,15 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
 **Out:** page redesigns (U6 onwards); the Add sheet (U7); notifications and a badge on the Home Screen icon (Phase 10c).
 
 ### 🤖 Agent checklist
-- [ ] U4.1 `useLayout()` (width, height and pointer; `matchMedia` with `useSyncExternalStore`) and the three layouts of §5.1.
-- [ ] U4.2 Phone: tab bar, add button, badge, hiding under sheets and the keyboard, re-tap behaviour, scroll memory per tab.
+- [x] U4.1 `useLayout()` (width, height and pointer; `matchMedia` with `useSyncExternalStore`) and the three layouts of §5.1.
+- [x] U4.2 Phone: tab bar, add button, badge, hiding under sheets and the keyboard, re-tap behaviour, scroll memory per tab.
 - [ ] U4.3 `LargeTitleHeader` everywhere `PageHeader` was (same props), back buttons where pages have them today.
 - [ ] U4.4 `index.html` and the manifest: status bar, `theme-color` per scheme, splash images (`@vite-pwa/assets-generator`, dev dependency); touch styles in `index.css`.
 - [ ] U4.5 View transitions, reduced motion respected.
 - [ ] U4.6 Desktop sidebar, tablet rail, `N`, the ⌘K palette, `?`.
-- [ ] U4.7 Routes: `/net-worth` with the moved cards; `/stats` and `/investments…` with redirects from the old paths (query strings kept); More as a grouped list; Wealth's segmented control.
-- [ ] U4.8 The sync banner and Refresh; `SyncIndicator` out of the headers.
-- [ ] U4.9 Parsers out of the main chunk; lazy routes; chunk sizes before and after in the completion record.
+- [x] U4.7 Routes: `/net-worth` with the moved cards; `/stats` and `/investments…` with redirects from the old paths (query strings kept); More as a grouped list; Wealth's segmented control.
+- [x] U4.8 The sync banner and Refresh; `SyncIndicator` out of the headers.
+- [x] U4.9 Parsers out of the main chunk; lazy routes; chunk sizes before and after in the completion record.
 - [ ] U4.10 Tests: `04-phone` (five tabs, the add button, Wealth's segments, More's groups), `15-net-worth` and `16-month-prices` (net worth on its page), every spec using Reports or Portfolio by name or URL; new E2E: the redirects, `N` and ⌘K on the desktop, scroll memory between tabs.
 - [ ] U4.11 Screenshots reviewed; an on-device checklist for the owner in the completion record (status bar, safe areas, keyboard, rotation, a dark-mode cold start); DESIGN.md §7 (shell, routes) and §24; completion record; 🙋 deploy with approval.
 
@@ -810,11 +810,39 @@ The frame of the app changes. On the iPhone: a floating tab bar with Home, Trans
 6. Airplane mode → a small "Offline" banner; back online → it goes.
 
 ### Completion record
+- Progress (2026-12-21), in two sessions as the owner chose:
+  - **Session A** (done): U4.1, U4.2, U4.7, U4.8, U4.9, and U4.10's updates for them.
+  - **Session B** next: U4.3 (large titles), U4.4 (status bar, splash, touch styles), U4.5 (view transitions), U4.6 (tablet rail, `N`, ⌘K, `?`), the rest of U4.10, U4.11.
 - Completed on:
-- What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
+- What was built (key files), so far:
+  - `lib/layout.ts` (`layoutFor`, `useLayout`; tested): phone below 640 px wide or 500 px high, tablet 640–1023 px, desktop from 1024 px, from the panel thresholds in `lib/panel-mode.ts`.
+  - `lib/nav.ts` (tested): `TABS`, `SIDEBAR_GROUPS`, `tabFor`, `retapTarget`, `scrollKey`, `redirectTarget`, and the last page per tab (`rememberPath`, `tabHref`).
+  - `components/app-shell.tsx`: one `navigation` "Main" per layout; `<ScrollRestoration getKey={scrollKey}>`; `SyncBanner` above the page.
+  - `components/tab-bar.tsx` (the floating bar and the round **Add transaction** button), `components/sidebar.tsx` (**New transaction** and the groups), `components/inbox-badge.tsx`, `lib/use-retap.ts`.
+  - `lib/overlay-open.ts` (`useCountOpenPanel`, called by `ResponsivePanel`; `useAnyPanelOpen`) and `lib/keyboard-open.ts` (`useKeyboardOpen`, from `visualViewport`): the bars step aside under a panel or the keyboard.
+  - Routes: `routes/net-worth.tsx` (Home's net worth, investments and balances cards, moved); `routes/reports.tsx` → `routes/stats.tsx` (`StatsPage`); `routes/portfolio.tsx` → `routes/investments.tsx` (`InvestmentsPage`); `/investments/kite`, `/investments/:id`; `components/redirect-prefix.tsx` for `/reports…` and `/portfolio…`; `components/wealth-segments.tsx` on Net worth, Accounts and Investments (phones and tablets).
+  - `routes/more.tsx`: `GroupedList`s Planning, Setup and Data, with live details (`jobsSummary` in `lib/more.ts`, tested) and **Refresh**.
+  - `data/sync-status.ts`: `failed` and `refreshFailed` (tested); `SyncIndicator` replaced by `SyncBanner` (`components/app-status.tsx`).
+  - `data/inbox.ts`: `@mm/parsers` loads on demand (`loadParsers()`, a module store); `router.tsx`: `lazyPage` for every page except Home, Transactions, Add/Edit, Accounts and More.
+  - API: the Kite callback returns to `/investments/kite` (`routes/kite.ts`); the price jobs' schedule reads "On demand: Investments › Update prices".
+  - E2E: `04-phone` (five tabs, Wealth's segments and memory, More's groups, the add button), `05` (no banner online; Refresh in More; "Couldn't refresh" with Retry), `10`, `12`–`17`, `20` (new URLs and names), new `22-shell` (redirects with query and hash, the desktop sidebar, scroll memory and re-tap, the bars under a sheet); `e2e/screens/pages.ts` (net-worth, investments, stats).
+  - DESIGN.md §7: shell and navigation, chunks, the routes table.
+- New dependencies: none so far.
+- Deviations from this plan (and SPEC updates), so far:
+  - The Net worth page shows net worth first, then Investments, then the balances (Home had balances first). The cards themselves are unchanged; the investments card reads "Stocks and funds · invested …".
+  - Budgets isn't in More or the sidebar yet: U5 adds it with its page, so nothing links to a page that doesn't exist.
+  - Tablets use the sidebar until Session B builds the rail.
+  - The sync banner sits above the page header until Session B's large-title header gives it a place below the bar.
+  - On the desktop the More page's links are also in the sidebar, so `06`, `10` and `13` click the one in `main`.
+  - **Main chunk:** 946.61 kB (gzip 297.86) before U4, with Session C; 875.15 kB (gzip 278.46) after. The parsers were only ≈ 30 kB of it (now their own chunk, loaded after the first screen), not the cause the Phase 9b note assumed. What's left is mostly framework code: react-dom ≈ 202 kB, Base UI ≈ 131 kB, react-router ≈ 98 kB, zod ≈ 89 kB, TanStack Query ≈ 35 kB, sonner ≈ 33 kB, lucide ≈ 31 kB, tailwind-merge ≈ 29 kB; the app's own routes ≈ 49 kB (mostly Add/Edit). U16's size budget should start from these figures.
+- Checks (Session A):
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
+  - `pnpm test`: core 394, parsers 81, API 211, web 96, sms-sweep 27, import 24.
+  - `pnpm test:e2e`: 103 passed (third full run; see Known issues).
+  - `pnpm screens`: 105 passed (25 pages × 4 projects + seed), axe included. Images reviewed: the tab bar and add button, More's groups, Net worth and the Wealth segments (light and dark), the grouped sidebar on the desktop.
 - Known issues / follow-ups:
+  - In one of three full E2E runs, `07-month-close` "the wizard works on a phone" stayed on `/months` after clicking "Close ‹month›", and `16-month-prices` then failed because that month wasn't locked. It passed in the other two full runs and in a run of `e2e/0*` alone. Not reproduced; watch for it in Session B.
+  - The More page on the desktop isn't linked from the sidebar (its items are); `/more` still works.
 - Notes for the next phase:
 - Owner verified on:
 

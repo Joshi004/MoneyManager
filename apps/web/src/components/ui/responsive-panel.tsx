@@ -13,6 +13,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Drawer } from '@base-ui/react/drawer';
 import { XIcon } from 'lucide-react';
 import * as React from 'react';
+import { useCountOpenPanel } from '@/lib/overlay-open';
 import { usePanelMode, type PanelMode } from '@/lib/panel-mode';
 import { useBackToClose } from '@/lib/use-back-to-close';
 import { cn } from '@/lib/utils';
@@ -103,6 +104,9 @@ export function ResponsivePanel({
     }
     setOpen(next);
   };
+
+  // The phone's tab bar and add button step aside while a panel is open (UX_PLAN U4.2).
+  useCountOpenPanel(open);
 
   useBackToClose(open, () => {
     if (dirty) {
