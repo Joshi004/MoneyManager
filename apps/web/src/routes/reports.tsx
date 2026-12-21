@@ -383,7 +383,7 @@ function Totals({ report, money }: { report: ReportResponse; money: Money }) {
   const c = report.currency;
   return (
     <Card className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" data-testid="report-totals">
-      <Tile label="Income" value={money(t.income, c, WHOLE)} className="text-income" />
+      <Tile label="Income" value={money(t.income, c, WHOLE)} className="text-income-strong" />
       <Tile label="Spending" value={money(t.spending, c, WHOLE)} />
       <Tile label="Savings" value={money(t.savings, c, WHOLE)} hint="closed and imported months" />
       <Tile label="Savings rate" value={percent(t.savingsRateBp)} />

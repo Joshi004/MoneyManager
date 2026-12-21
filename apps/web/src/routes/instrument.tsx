@@ -326,7 +326,9 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
                     {d.status !== 'confirmed' ? ` · ${d.status}` : ''}
                   </span>
                 </span>
-                <span className="text-income tabular-nums">{money(d.amount, d.currency)}</span>
+                <span className="text-income-strong tabular-nums">
+                  {money(d.amount, d.currency)}
+                </span>
               </Link>
             ))}
           </Card>

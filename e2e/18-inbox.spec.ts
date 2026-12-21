@@ -113,7 +113,8 @@ test('HDFC NEFT twins are one item; Edit opens the form with the SMS and confirm
   await expect(page.getByTestId('inbox-text')).toContainText('NEFT money transfer');
   await expect(page.getByLabel('Amount')).toHaveValue('2500.00');
   await expect(page.getByTestId('event-time')).toHaveText('at 07:45');
-  await page.getByRole('button', { name: 'Groceries', exact: true }).click();
+  // Groceries may be both a recent and an "All categories" chip; both pick the same category.
+  await page.getByRole('button', { name: 'Groceries', exact: true }).last().click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
   await expect(page).toHaveURL(/\/inbox$/);

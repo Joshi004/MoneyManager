@@ -602,7 +602,7 @@ function ReviewStep({
       <SectionTitle>Gaps</SectionTitle>
       {gaps.length === 0 ? (
         <Card className="flex items-center gap-2 p-4 text-sm" data-testid="no-gaps">
-          <CheckIcon className="size-4 text-income" /> Every account matches.
+          <CheckIcon className="size-4 text-income-strong" /> Every account matches.
         </Card>
       ) : (
         gaps.map((r) => (

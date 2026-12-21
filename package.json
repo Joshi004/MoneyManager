@@ -28,9 +28,11 @@
     "logs": "pnpm --filter @mm/api logs",
     "wrangler": "pnpm --filter @mm/api exec wrangler",
     "test:e2e": "playwright test",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "screens": "playwright test -c playwright.screens.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",

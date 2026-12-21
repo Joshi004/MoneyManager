@@ -1,0 +1,103 @@
+/**
+ * Made-up data for `pnpm screens` (R10: never the owner's): a few accounts of each kind and a
+ * month of transactions, so every page has something to show.
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { thisMonth } from './pages';
+
+async function categoryId(request: APIRequestContext, name: string): Promise<string> {
+  const res = await request.get('/api/categories');
+  const all = (await res.json()) as Array<{ id: string; name: string }>;
+  const c = all.find((x) => x.name === name);
+  if (!c) throw new Error(`No category ${name}`);
+  return c.id;
+}
+
+async function account(request: APIRequestContext, data: Record<string, unknown>) {
+  const res = await request.post('/api/accounts', {
+    data: { currency: 'INR', openingDate: `${thisMonth()}-01`, ...data },
+  });
+  expect(res.status()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+test('seed made-up data', async ({ request }) => {
+  const month = thisMonth();
+  const savings = await account(request, {
+    name: 'Everyday Savings',
+    type: 'bank',
+    institution: 'HDFC Bank',
+    last4: '4821',
+    openingBalance: 12_45_000_00,
+  });
+  const card = await account(request, {
+    name: 'Rewards Card',
+    type: 'credit_card',
+    institution: 'Axis Bank',
+    last4: '9034',
+    openingBalance: -18_250_00,
+  });
+  await account(request, { name: 'Wallet cash', type: 'cash', openingBalance: 3_500_00 });
+  await account(request, {
+    name: 'Dubai Current',
+    type: 'bank',
+    institution: 'Mashreq',
+    currency: 'AED',
+    openingBalance: 8_400_00,
+  });
+
+  const day = (d: number) => `${month}-${String(d).padStart(2, '0')}`;
+  const rows: Array<Record<string, unknown>> = [
+    {
+      type: 'income',
+      accountId: savings,
+      amount: 2_40_000_00,
+      categoryId: await categoryId(request, 'Salary'),
+      date: day(1),
+      merchant: 'Acme Corp',
+    },
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 4_820_50,
+      categoryId: await categoryId(request, 'Groceries'),
+      date: day(2),
+      merchant: 'Fresh Mart',
+    },
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 1_250_00,
+      categoryId: await categoryId(request, 'Coffee & snacks'),
+      date: day(3),
+      merchant: 'Bean There',
+    },
+    {
+      type: 'expense',
+      accountId: savings,
+      amount: 45_000_00,
+      categoryId: await categoryId(request, 'Rent'),
+      date: day(1),
+      merchant: 'Landlord',
+    },
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 2_100_00,
+      categoryId: await categoryId(request, 'Fuel'),
+      date: day(4),
+      merchant: 'Highway Fuels',
+    },
+    {
+      type: 'transfer',
+      accountId: savings,
+      counterAccountId: card,
+      amount: 18_250_00,
+      date: day(5),
+    },
+  ];
+  for (const data of rows) {
+    const res = await request.post('/api/transactions', { data });
+    expect(res.status(), JSON.stringify(data)).toBe(201);
+  }
+});

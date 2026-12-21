@@ -3,9 +3,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
 import { clearReloginMarker, createQueryClient, persistOptions } from '@/data';
+import { initTheme } from '@/lib/theme';
 import { router } from '@/router';
 import './index.css';
 
+initTheme();
 clearReloginMarker();
 const queryClient = createQueryClient();
 

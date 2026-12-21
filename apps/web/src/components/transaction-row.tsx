@@ -92,7 +92,7 @@ export function TransactionRow({
       <span
         className={cn(
           'flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary',
-          positive && 'bg-income/10 text-income',
+          positive && 'bg-income/10 text-income-strong',
           muted && 'text-muted-foreground',
         )}
       >
@@ -142,7 +142,7 @@ export function TransactionRow({
         <span
           className={cn(
             'block font-medium',
-            positive && 'text-income',
+            positive && 'text-income-strong',
             muted && 'text-muted-foreground',
           )}
         >

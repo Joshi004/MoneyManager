@@ -10,6 +10,8 @@ const WEB_PORT = '5199';
 
 export default defineConfig({
   testDir: './e2e',
+  // `pnpm screens` runs these with its own config (playwright.screens.config.ts).
+  testIgnore: ['screens/**'],
   // One shared, fresh database per run: files run in order, one at a time.
   fullyParallel: false,
   workers: 1,

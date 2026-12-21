@@ -148,7 +148,8 @@ export function BackupPage() {
               variant="outline"
               disabled={busy !== null}
               onClick={() => void i.action()}
-              aria-label={i.title}
+              // The name starts with the visible word (WCAG 2.5.3) and says which file.
+              aria-label={`Save: ${i.title}`}
             >
               {busy === i.job ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
               Save

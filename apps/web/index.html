@@ -13,6 +13,21 @@
     <meta name="apple-mobile-web-app-title" content="Money" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>MoneyManager</title>
+    <script>
+      // The theme before the first paint, so there's no flash (D11). Mirrors lib/theme.ts;
+      // the key is THEME_KEY in data/local-prefs.ts.
+      (function () {
+        var pref = 'system';
+        try {
+          pref = localStorage.getItem('mm.theme') || 'system';
+        } catch (e) {}
+        var dark =
+          pref === 'dark' ||
+          (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

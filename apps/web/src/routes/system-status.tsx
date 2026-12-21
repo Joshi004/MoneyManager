@@ -52,7 +52,7 @@ function StatusBadge({ status }: { status: JobRun['status'] }) {
   return (
     <Badge
       className={cn(
-        status === 'success' && 'bg-income/15 text-income',
+        status === 'success' && 'bg-income/15 text-income-strong',
         status === 'failed' && 'bg-destructive/15 text-destructive',
       )}
     >

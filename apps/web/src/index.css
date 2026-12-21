@@ -1,29 +1,85 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* Theme tokens (shadcn/ui conventions). Light and dark follow the system setting (R22). */
+/*
+ * Design tokens (UX_PLAN.md §6, U3; DESIGN.md §24). shadcn/ui background/foreground pairs plus
+ * the app's own: meaning colours, twelve category colours, six wealth-class colours, elevation,
+ * motion and a type scale that follows the pointer. The theme is per device (D11): the inline
+ * script in index.html sets `data-theme` to light or dark before the first paint.
+ */
 :root {
+  color-scheme: light;
   --radius: 0.75rem;
-  --background: oklch(0.985 0.002 250);
+  /* iOS grouped surfaces: a grey page and white cells (D12). */
+  --background: oklch(0.967 0.003 286);
   --foreground: oklch(0.2 0.01 260);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0.01 260);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.01 260);
+  /* The teal accent: the app icon and theme colour (D12). */
   --primary: oklch(0.52 0.1 185);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.005 250);
+  --secondary: oklch(0.945 0.004 286);
   --secondary-foreground: oklch(0.25 0.01 260);
-  --muted: oklch(0.955 0.005 250);
-  --muted-foreground: oklch(0.5 0.015 260);
+  --muted: oklch(0.945 0.004 286);
+  --muted-foreground: oklch(0.48 0.015 260);
   --accent: oklch(0.94 0.02 185);
   --accent-foreground: oklch(0.3 0.06 185);
-  --destructive: oklch(0.577 0.215 27);
+  --destructive: oklch(0.55 0.2 27);
   --destructive-foreground: oklch(0.99 0 0);
-  --income: oklch(0.55 0.14 150);
-  --border: oklch(0.91 0.005 250);
-  --input: oklch(0.88 0.008 250);
+  --border: oklch(0.9 0.005 260);
+  --input: oklch(0.87 0.008 260);
   --ring: oklch(0.6 0.1 185);
+  /* Meaning (R22). Income: the bright green for bars and dots, the strong one for text (≥ 4.5:1,
+     also on its own 15 % tint). */
+  --income: #34c759;
+  --income-strong: #006e29;
+  --transfer: oklch(0.48 0.015 260);
+  --warning: #8a4f00;
+  --over: #b3261e;
+  /* Twelve category colours of equal lightness, behind a white icon (≥ 3:1). */
+  --cat-1: oklch(0.6 0.15 25);
+  --cat-2: oklch(0.6 0.14 55);
+  --cat-3: oklch(0.6 0.12 85);
+  --cat-4: oklch(0.6 0.14 130);
+  --cat-5: oklch(0.6 0.14 155);
+  --cat-6: oklch(0.6 0.1 185);
+  --cat-7: oklch(0.6 0.11 220);
+  --cat-8: oklch(0.6 0.15 255);
+  --cat-9: oklch(0.6 0.15 280);
+  --cat-10: oklch(0.6 0.15 305);
+  --cat-11: oklch(0.6 0.16 335);
+  --cat-12: oklch(0.6 0.02 260);
+  /* Wealth classes: the same colour on every page. */
+  --wealth-cash: #257de0;
+  --wealth-stocks: #6a4ce2;
+  --wealth-funds: #00b894;
+  --wealth-lent: #f2a600;
+  --wealth-other: #ee7fac;
+  --wealth-debt: #ec4647;
+  /* Elevation: shadows only on popovers, sheets and panels. */
+  --shadow-popover: 0 4px 16px oklch(0 0 0 / 12%), 0 0 0 1px oklch(0 0 0 / 4%);
+  --shadow-panel: 0 -2px 24px oklch(0 0 0 / 14%);
+  /* Motion: sheets and panels 200–250 ms ease-out; none with reduced motion. */
+  --motion-fast: 200ms;
+  --motion-sheet: 250ms;
+  --ease-out-app: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Type: iOS sizes with touch, desktop sizes with a mouse (§6 Type). */
+  --fs-large-title: 2.125rem;
+  --lh-large-title: 2.5625rem;
+  --fs-title: 1.375rem;
+  --lh-title: 1.75rem;
+  --fs-headline: 1.0625rem;
+  --lh-headline: 1.375rem;
+  --fs-body: 1.0625rem;
+  --lh-body: 1.375rem;
+  --fs-subhead: 0.9375rem;
+  --lh-subhead: 1.25rem;
+  --fs-footnote: 0.8125rem;
+  --lh-footnote: 1.125rem;
+  --fs-caption: 0.75rem;
+  --lh-caption: 1rem;
   /*
    * Chart colours (Phase 6). Categorical slots in a fixed, validated order (dataviz validator:
    * adjacent CVD ΔE ≥ 11.8, normal-vision ΔE ≥ 20.5; four slots are under 3:1 on the light card,
@@ -44,44 +100,98 @@
   --chart-axis: #c2c2c2;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (pointer: fine) {
   :root {
-    --background: oklch(0.16 0.008 260);
-    --foreground: oklch(0.95 0.005 250);
-    --card: oklch(0.2 0.01 260);
-    --card-foreground: oklch(0.95 0.005 250);
-    --popover: oklch(0.21 0.01 260);
-    --popover-foreground: oklch(0.95 0.005 250);
-    --primary: oklch(0.7 0.11 185);
-    --primary-foreground: oklch(0.18 0.02 200);
-    --secondary: oklch(0.26 0.01 260);
-    --secondary-foreground: oklch(0.95 0.005 250);
-    --muted: oklch(0.26 0.01 260);
-    --muted-foreground: oklch(0.7 0.015 260);
-    --accent: oklch(0.3 0.04 185);
-    --accent-foreground: oklch(0.9 0.05 185);
-    --destructive: oklch(0.65 0.2 25);
-    --destructive-foreground: oklch(0.99 0 0);
-    --income: oklch(0.75 0.15 150);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.6 0.1 185);
-    /* The same hues stepped for the dark card (validated on #13161b: all checks pass). */
-    --chart-1: #338ced;
-    --chart-2: #e76624;
-    --chart-3: #00a888;
-    --chart-4: #d28e05;
-    --chart-5: #e24d8b;
-    --chart-6: #0aac23;
-    --chart-7: #9887ef;
-    --chart-8: #eb6263;
-    --chart-other: #6f6f6f;
-    --chart-income: #0aac23;
-    --chart-spending: #338ced;
-    --chart-grid: #303030;
-    --chart-axis: #474747;
+    --fs-large-title: 1.625rem;
+    --lh-large-title: 2rem;
+    --fs-title: 1.25rem;
+    --lh-title: 1.625rem;
+    --fs-headline: 0.875rem;
+    --lh-headline: 1.25rem;
+    --fs-body: 0.875rem;
+    --lh-body: 1.25rem;
+    --fs-subhead: 0.8125rem;
+    --lh-subhead: 1.125rem;
+    --fs-footnote: 0.75rem;
+    --lh-footnote: 1rem;
+    --fs-caption: 0.6875rem;
+    --lh-caption: 0.875rem;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-sheet: 0ms;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  /* A black page and dark-grey cells, as iOS. */
+  --background: oklch(0.13 0.004 286);
+  --foreground: oklch(0.95 0.005 250);
+  --card: oklch(0.215 0.006 286);
+  --card-foreground: oklch(0.95 0.005 250);
+  --popover: oklch(0.235 0.006 286);
+  --popover-foreground: oklch(0.95 0.005 250);
+  --primary: oklch(0.7 0.11 185);
+  --primary-foreground: oklch(0.18 0.02 200);
+  --secondary: oklch(0.28 0.006 286);
+  --secondary-foreground: oklch(0.95 0.005 250);
+  --muted: oklch(0.28 0.006 286);
+  --muted-foreground: oklch(0.72 0.012 260);
+  --accent: oklch(0.3 0.04 185);
+  --accent-foreground: oklch(0.9 0.05 185);
+  /* Light enough to read as text on dark cells, so its buttons take dark text (both ≥ 4.5:1). */
+  --destructive: oklch(0.68 0.19 25);
+  --destructive-foreground: oklch(0.16 0.01 25);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.6 0.1 185);
+  --income: #30d158;
+  --income-strong: #30d158;
+  --transfer: oklch(0.72 0.012 260);
+  --warning: #ffb340;
+  --over: #ff6961;
+  --cat-1: oklch(0.58 0.15 25);
+  --cat-2: oklch(0.58 0.14 55);
+  --cat-3: oklch(0.58 0.12 85);
+  --cat-4: oklch(0.58 0.14 130);
+  --cat-5: oklch(0.58 0.14 155);
+  --cat-6: oklch(0.58 0.1 185);
+  --cat-7: oklch(0.58 0.11 220);
+  --cat-8: oklch(0.58 0.15 255);
+  --cat-9: oklch(0.58 0.15 280);
+  --cat-10: oklch(0.58 0.15 305);
+  --cat-11: oklch(0.58 0.16 335);
+  --cat-12: oklch(0.58 0.02 260);
+  --wealth-cash: #338ced;
+  --wealth-stocks: #9887ef;
+  --wealth-funds: #00a888;
+  --wealth-lent: #d28e05;
+  --wealth-other: #e24d8b;
+  --wealth-debt: #eb6263;
+  --shadow-popover: 0 4px 16px oklch(0 0 0 / 50%), 0 0 0 1px oklch(1 0 0 / 8%);
+  --shadow-panel: 0 -2px 24px oklch(0 0 0 / 60%);
+  /* The same hues stepped for the dark card (validated on #13161b: all checks pass). */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --chart-other: #6f6f6f;
+  --chart-income: #0aac23;
+  --chart-spending: #338ced;
+  --chart-grid: #303030;
+  --chart-axis: #474747;
+}
+
+/* `dark:` follows the app's theme, not only the system's (D11). */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -105,6 +215,45 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-income: var(--income);
+  --color-income-strong: var(--income-strong);
+  --color-transfer: var(--transfer);
+  --color-warning: var(--warning);
+  --color-over: var(--over);
+  --color-cat-1: var(--cat-1);
+  --color-cat-2: var(--cat-2);
+  --color-cat-3: var(--cat-3);
+  --color-cat-4: var(--cat-4);
+  --color-cat-5: var(--cat-5);
+  --color-cat-6: var(--cat-6);
+  --color-cat-7: var(--cat-7);
+  --color-cat-8: var(--cat-8);
+  --color-cat-9: var(--cat-9);
+  --color-cat-10: var(--cat-10);
+  --color-cat-11: var(--cat-11);
+  --color-cat-12: var(--cat-12);
+  --color-wealth-cash: var(--wealth-cash);
+  --color-wealth-stocks: var(--wealth-stocks);
+  --color-wealth-funds: var(--wealth-funds);
+  --color-wealth-lent: var(--wealth-lent);
+  --color-wealth-other: var(--wealth-other);
+  --color-wealth-debt: var(--wealth-debt);
+  --shadow-popover: var(--shadow-popover);
+  --shadow-panel: var(--shadow-panel);
+  --ease-app: var(--ease-out-app);
+  --text-large-title: var(--fs-large-title);
+  --text-large-title--line-height: var(--lh-large-title);
+  --text-title: var(--fs-title);
+  --text-title--line-height: var(--lh-title);
+  --text-headline: var(--fs-headline);
+  --text-headline--line-height: var(--lh-headline);
+  --text-body: var(--fs-body);
+  --text-body--line-height: var(--lh-body);
+  --text-subhead: var(--fs-subhead);
+  --text-subhead--line-height: var(--lh-subhead);
+  --text-footnote: var(--fs-footnote);
+  --text-footnote--line-height: var(--lh-footnote);
+  --text-caption: var(--fs-caption);
+  --text-caption--line-height: var(--lh-caption);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -135,4 +284,13 @@
 }
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+/* Durations from the motion tokens (zero with reduced motion). */
+@utility duration-fast {
+  transition-duration: var(--motion-fast);
+  animation-duration: var(--motion-fast);
+}
+@utility duration-sheet {
+  transition-duration: var(--motion-sheet);
+  animation-duration: var(--motion-sheet);
 }

@@ -31,7 +31,7 @@
 | U0 | Decisions and spec | S | — | 🔍 | |
 | U1 | Indian number format everywhere | S | U0 | 🔍 | |
 | U2 | Message decision log (data for a future model) | M | U0 | 🔍 | |
-| U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | ⬜ | |
+| U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | 🟨 | |
 | U4 | App shell and navigation | M | U3 | ⬜ | |
 | U5 | Budgets: monthly limits per category | M | U4 | ⬜ | |
 | U6 | Home: this month's spending | M | U5 | ⬜ | |
@@ -588,7 +588,7 @@ Indexes: `transaction_id`, `created_at`. Each JSON column is capped by its Zod s
 
 ## Phase U3: Design foundation: tokens, components, category icons, bank logos
 
-**Status:** ⬜ · **Size:** L · **Depends on:** U1 · **Feedback:** FB8, FB9 (logos) · **Research:** [01 §5–7](docs/ux/research/01-shell-native-feel.md#5-libraries-keep-the-set-small), [04 §1](docs/ux/research/04-accounts-networth-investments.md#1-institution-logos) · **Decisions:** D7, D11, D12
+**Status:** 🟨 · **Size:** L · **Depends on:** U1 · **Feedback:** FB8, FB9 (logos) · **Research:** [01 §5–7](docs/ux/research/01-shell-native-feel.md#5-libraries-keep-the-set-small), [04 §1](docs/ux/research/04-accounts-networth-investments.md#1-institution-logos) · **Decisions:** D7, D11, D12
 
 ### In plain words
 The building blocks every redesigned page will use: colours, type sizes and spacing for light and dark; a set of components (sheets you can drag down, grouped lists, segmented controls, chips, amounts, budget bars, empty states); an icon and a colour for every category; and each account's bank logo. Pages keep their layout for now but pick up the new look through the shared parts, and transaction and account rows start showing icons and logos. A Theme choice appears in Settings.
@@ -642,15 +642,15 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 **Out:** page layouts (U4 onwards); the Categories page redesign (U15); account cards (U10).
 
 ### 🤖 Agent checklist
-- [ ] U3.1 Tokens and theme in `index.css`; the theme preference, the no-flash script and the Theme section in Settings.
-- [ ] U3.2 Restyle `Card`, `Button`, `Badge`, `Input`, `Dialog`, `Skeleton` and the toasts to the tokens without changing page layouts; every page still renders (screenshots).
+- [x] U3.1 Tokens and theme in `index.css`; the theme preference, the no-flash script and the Theme section in Settings.
+- [x] U3.2 Restyle `Card`, `Button`, `Badge`, `Input`, `Dialog`, `Skeleton` and the toasts to the tokens without changing page layouts; every page still renders (screenshots).
 - [ ] U3.3 The components above, each with a gallery file; unit tests for any logic in them.
 - [ ] U3.4 `Sheet` on Base UI's Drawer (`@base-ui/react`, listed in the completion record) and `ResponsivePanel`; every phone dialog becomes a `Sheet`. 🙋 The owner tries it on the iPhone (drag, detents, keyboard, Back) before U4.
 - [ ] U3.5 Category style: migration, Drizzle schema, Zod (`icon`, `color` on create and update), seed values, `suggestCategoryStyle` with tests, `CategoryIcon`, the pickers in the category dialog; the backup carries the new columns.
 - [ ] U3.6 The registry and `resolveInstitution` with tests (every `BANK_ALIASES` key resolves; `.bank.in` domains; "HDFC Bank Ltd" → hdfc; an unknown name → null). 🙋 The agent proposes the institutions and, for each, the file, its source and licence; the owner approves before files are added. `InstitutionLogo`; the account form's picker.
 - [ ] U3.7 Today's transaction rows lead with the category icon (transfers keep theirs); account lists and selects show the logo.
-- [ ] U3.8 The gallery route.
-- [ ] U3.9 `pnpm screens` with the axe check; the agent reviews the screenshots.
+- [x] U3.8 The gallery route.
+- [x] U3.9 `pnpm screens` with the axe check; the agent reviews the screenshots.
 - [ ] U3.10 DESIGN.md new §24 (tokens, components, registry, logos and their sources, gallery, screens), §3 categories, §10 dependencies; README (`pnpm screens`); completion record; 🙋 backup, production migration and deploy with approval (R6, R7).
 
 ### 🧪 How you verify
@@ -661,11 +661,37 @@ The building blocks every redesigned page will use: colours, type sizes and spac
 5. Skim every page on both devices: nothing broken, one consistent look.
 
 ### Completion record
+- Progress (2026-12-21), in three sessions as the owner chose:
+  - **Session A** (done): U3.1, U3.2, U3.8, U3.9.
+  - **Session B** next: U3.3, U3.4.
+  - **Session C**: U3.5–U3.7, U3.10, with the 🙋 stops.
 - Completed on:
-- What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
+- What was built (key files), so far:
+  - `index.css`: tokens with light and dark values and the `dark:` variant on `data-theme`. Dark values sit on `:root[data-theme='dark']`, replacing the old media query.
+  - `lib/theme.ts` (`resolveTheme`, `initTheme`, `useTheme`, tested); `data/local-prefs.ts` (`THEME_KEY`, `getThemePref`, `setThemePref`); the no-flash script in `index.html`; the Theme section in Settings.
+  - `lib/use-media-query.ts` (`useMediaQuery`, `DESKTOP_QUERY`). Toasts are at the top on the phone and bottom right at ≥ 1024 px, and follow the theme.
+  - Restyled primitives with the same exports: `button`, `input`, `misc` (Card, Skeleton, Badge), `confirm`, `dialog`.
+  - `dev/gallery.tsx` and `dev/case.tsx`; the dev-only route in `router.tsx` (absent from `pnpm build`); `components/ui/tokens.gallery.tsx`, `primitives.gallery.tsx`.
+  - `playwright.screens.config.ts`, `e2e/screens/` (`seed.setup.ts`, `pages.ts`, `pages.spec.ts`); `pnpm screens`. `playwright.config.ts` ignores `e2e/screens`.
+  - E2E `e2e/20-design-foundation.spec.ts` (theme).
+- New dependencies: `@axe-core/playwright` (root, dev).
+- Deviations from this plan (and SPEC updates), so far:
+  - `text-income` is now `text-income-strong` at its ten uses. `--income` is the bright green for bars and dots, as §Design names them.
+  - Contrast found by the gallery's axe check:
+    - light: warning `#8a4f00`, over `#b3261e` and income text `#006e29`, so each passes on its own 15 % tint;
+    - dark: `--destructive` is lighter, so it reads as text on dark cells, and its buttons take dark text.
+  - `meta[name=theme-color]` is left to U4, which owns the shell and the status bar. Changing it now would recolour the browser chrome before the shell is redesigned.
+  - The Settings Theme control uses the existing radio cards until `SegmentedControl` lands in Session B.
+  - `pnpm screens` writes `<page>.png` (the first screen) and `<page>-full.png`, because fixed bars sit mid-image in a full-page capture.
+  - Backup & export's Save buttons are named "Save: <file>" (axe `label-content-name-mismatch`). Their E2E names still match.
+  - `e2e/18-inbox` clicks `.last()` Groceries chip, as U2 did in its own spec: the known two-chip failure skipped 2 later tests.
+- Checks (Session A):
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
+  - `pnpm test`: core 339, parsers 80, API 206, web 44, sms-sweep 27, import 24.
+  - `pnpm test:e2e`: 83 passed.
+  - `pnpm screens`: 69 passed (17 pages × 4 projects + seed). Images reviewed.
 - Known issues / follow-ups:
+  - `pnpm screens` allows one known axe issue, listed in `KNOWN` in `e2e/screens/pages.spec.ts`: Edit on the phone (`target-size`), where the sticky Save bar overlaps the Account select. U7 removes it.
 - Notes for the next phase:
 - Owner verified on:
 

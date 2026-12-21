@@ -1,0 +1,28 @@
+/** Today's month, YYYY-MM, in local time. */
+export function thisMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Every page `pnpm screens` photographs: a file name and a path. Add new routes here. */
+export function screenPages(ids: { txn: string }): Array<{ name: string; path: string }> {
+  return [
+    { name: 'home', path: '/' },
+    { name: 'transactions', path: '/transactions' },
+    { name: 'add', path: '/add' },
+    { name: 'edit', path: `/transactions/${ids.txn}` },
+    { name: 'inbox', path: '/inbox' },
+    { name: 'inbox-paste', path: '/inbox/paste' },
+    { name: 'accounts', path: '/accounts' },
+    { name: 'portfolio', path: '/portfolio' },
+    { name: 'reports', path: '/reports' },
+    { name: 'months', path: '/months' },
+    { name: 'month', path: `/months/${thisMonth()}` },
+    { name: 'more', path: '/more' },
+    { name: 'categories', path: '/more/categories' },
+    { name: 'settings', path: '/more/settings' },
+    { name: 'backup', path: '/more/backup' },
+    { name: 'system', path: '/more/system' },
+    { name: 'gallery', path: '/dev/gallery' },
+  ];
+}

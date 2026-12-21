@@ -275,7 +275,7 @@ function TotalsCard({ totals: t, label }: { totals: CurrencyTotals; label: strin
         </div>
         <div>
           <p className="text-sm text-muted-foreground">Income</p>
-          <p className="text-2xl font-semibold whitespace-nowrap text-income tabular-nums">
+          <p className="text-2xl font-semibold whitespace-nowrap text-income-strong tabular-nums">
             {money(t.income, t.currency, WHOLE)}
           </p>
         </div>

@@ -166,7 +166,7 @@ function Comparison({ check, again }: { check: KiteCheck; again: React.ReactNode
         </section>
       ) : (
         <Card className="flex items-center gap-2 p-4 text-sm" data-testid="kite-all-match">
-          <CheckIcon className="size-4 text-income" />
+          <CheckIcon className="size-4 text-income-strong" />
           No differences to match.
         </Card>
       )}

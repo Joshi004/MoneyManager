@@ -10,4 +10,4 @@ export function signedPercent(bp: number | null): string {
 
 /** Gains in the income colour, losses in the destructive colour, zero plain. */
 export const pnlClass = (minor: number | null) =>
-  minor === null || minor === 0 ? '' : minor > 0 ? 'text-income' : 'text-destructive';
+  minor === null || minor === 0 ? '' : minor > 0 ? 'text-income-strong' : 'text-destructive';

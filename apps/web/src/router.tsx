@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/app-shell';
 import { AccountsPage } from '@/routes/accounts';
 import { CategoriesPage } from '@/routes/categories';
@@ -14,7 +14,7 @@ import { SystemStatusPage } from '@/routes/system-status';
 import { TransactionFormPage } from '@/routes/transaction-form';
 import { TransactionsPage } from '@/routes/transactions';
 
-export const router = createBrowserRouter([
+const routes: RouteObject[] = [
   {
     element: <AppShell />,
     children: [
@@ -57,4 +57,14 @@ export const router = createBrowserRouter([
       { path: '*', element: <NotFoundPage /> },
     ],
   },
-]);
+];
+
+// The component gallery: development builds only, so it never ships (UX_PLAN U3.8).
+if (import.meta.env.DEV) {
+  routes.unshift({
+    path: '/dev/gallery',
+    lazy: () => import('@/dev/gallery').then((m) => ({ Component: m.GalleryPage })),
+  });
+}
+
+export const router = createBrowserRouter(routes);

@@ -295,7 +295,7 @@ function ItemCard({
         <div
           className={cn(
             'shrink-0 text-right font-semibold tabular-nums',
-            (draft.type === 'income' || draft.type === 'refund') && 'text-income',
+            (draft.type === 'income' || draft.type === 'refund') && 'text-income-strong',
             (draft.type === 'transfer' || draft.type === 'investment') && 'text-muted-foreground',
           )}
           data-testid="inbox-amount"
