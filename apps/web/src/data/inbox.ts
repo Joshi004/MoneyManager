@@ -3,6 +3,8 @@
  * and builds the items in the browser with `@mm/parsers` (R19: no parsing in the Worker).
  */
 import type {
+  InboxConfirmMany,
+  InboxConfirmManyResult,
   InboxMessageIn,
   InboxPostResult,
   InboxResponse,
@@ -119,6 +121,31 @@ export function useConfirmInbox() {
       event?: MessageEventIn;
     }) =>
       request<Transaction>('POST', '/inbox/confirm', { body: input }),
+    onSuccess: () => Promise.all([invalidate(), ledger()]),
+  });
+}
+
+/** Confirm all ready (v0.38): up to 25 items, all or nothing. */
+export function useConfirmManyInbox() {
+  const invalidate = useInvalidateInbox();
+  const ledger = useInvalidateLedger();
+  return useMutation({
+    mutationFn: (input: InboxConfirmMany) =>
+      request<InboxConfirmManyResult>('POST', '/inbox/confirm-many', { body: input }),
+    onSuccess: () => Promise.all([invalidate(), ledger()]),
+  });
+}
+
+/**
+ * Undo of Confirm (v0.38): deletes exactly these transactions and returns their messages to the
+ * Inbox. The server refuses one edited since, or in a locked month.
+ */
+export function useUnconfirmInbox() {
+  const invalidate = useInvalidateInbox();
+  const ledger = useInvalidateLedger();
+  return useMutation({
+    mutationFn: (transactionIds: string[]) =>
+      request<{ unconfirmed: number }>('POST', '/inbox/unconfirm', { body: { transactionIds } }),
     onSuccess: () => Promise.all([invalidate(), ledger()]),
   });
 }

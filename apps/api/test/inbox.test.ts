@@ -1,6 +1,6 @@
 /**
  * The Inbox API (SPEC §6.7, Phase 9b): storing messages with the 24-hour duplicate rule, the
- * inbox list, and confirm, merge, ignore and restore.
+ * inbox list, and confirm, merge, ignore and restore; Confirm all ready and Undo of Confirm (v0.38).
  */
 import {
   tableObjects,
@@ -10,6 +10,7 @@ import {
   type Transaction,
   type TransactionDetail,
 } from '@mm/core';
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { DAY, api, categoryId, createAccount, createTxn } from './helpers';
 
@@ -522,3 +523,268 @@ describe('GET /api/inbox', () => {
     });
   });
 });
+
+describe('GET /api/inbox: the last message (v0.38)', () => {
+  it('names the newest message, decided or not, with its channel', async () => {
+    // Later than every other message of this file (the database is shared by its tests).
+    const older = 'Rs.1 spent on HDFC Bank Card x1111 at OLD SHOP on 2026-12-10:10:00:00';
+    const newer = 'Rs.2 spent on HDFC Bank Card x1111 at NEW SHOP on 2026-12-11:10:00:00';
+    await paste([newer], { channel: 'shortcut', receivedAt: '2099-01-02T05:00:00.000Z' });
+    await paste([older], { channel: 'mac', receivedAt: '2099-01-01T05:00:00.000Z' });
+    expect((await inbox()).latest).toEqual({
+      receivedAt: '2099-01-02T05:00:00.000Z',
+      channel: 'shortcut',
+    });
+    // Decided messages count too.
+    await api('POST', '/inbox/ignore', { messageIds: await pendingIds(newer) });
+    expect((await inbox()).latest).toMatchObject({ receivedAt: '2099-01-02T05:00:00.000Z' });
+  });
+});
+
+/** Lock a month directly: the close's own rules are tested in months.test.ts. */
+async function lockMonth(month: string) {
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO month_closes (id, month, status, kind, unlock_log_json, created_at, updated_at)
+     VALUES (?, ?, 'locked', 'full', '[]', ?, ?)`,
+  )
+    .bind(`019b0000-0000-7000-8000-${month.replace('-', '').padStart(12, '0')}`, month, now, now)
+    .run();
+}
+
+const shop = (n: number, day = '2026-12-10') =>
+  `Rs.${n} spent on HDFC Bank Card x1111 at SHOP ${n} on ${day}:10:00:00`;
+
+/** Paste messages and the items Confirm all ready would send for them. */
+async function readyItems(
+  accountId: string,
+  amounts: number[],
+  date = DAY,
+): Promise<{ messageIds: string[]; transaction: Record<string, unknown>; event: unknown }[]> {
+  const bodies = amounts.map((n) => shop(n, date));
+  await paste(bodies);
+  const messages = (await inbox()).messages;
+  return amounts.map((n, i) => {
+    const draft = {
+      type: 'expense',
+      accountId,
+      amount: n * 100,
+      categoryId: categoryId('Groceries'),
+      merchant: `SHOP ${n}`,
+      date,
+    };
+    return {
+      messageIds: messages.filter((m) => m.body === bodies[i]).map((m) => m.id),
+      transaction: draft,
+      event: appEvent(draft),
+    };
+  });
+}
+
+/** The live transactions of these merchants (the database is shared by this file's tests). */
+async function liveOf(...merchants: string[]) {
+  const all = (await api<Transaction[]>('GET', '/transactions?limit=1000')).body;
+  return all.filter((t) => t.merchant !== null && merchants.includes(t.merchant));
+}
+async function messageOf(id: string) {
+  return (await inbox()).messages.find((m) => m.id === id);
+}
+
+async function txnRow(id: string) {
+  return env.DB.prepare('SELECT deleted_at, updated_at FROM transactions WHERE id = ?')
+    .bind(id)
+    .first<{ deleted_at: string | null; updated_at: string }>();
+}
+
+describe('POST /api/inbox/confirm-many (Confirm all ready, v0.38)', () => {
+  it('records every item, marks its messages and logs one event each', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [101, 102, 103]);
+    const res = await api<{ transactionIds: string[] }>('POST', '/inbox/confirm-many', { items });
+    expect(res.status).toBe(201);
+    expect(res.body.transactionIds).toHaveLength(3);
+    const all = (await api<Transaction[]>('GET', '/transactions')).body;
+    for (const [n, id] of res.body.transactionIds.entries()) {
+      expect(all.find((t) => t.id === id)).toMatchObject({
+        source: 'sms',
+        amount: [101, 102, 103][n]! * 100,
+        merchant: `SHOP ${[101, 102, 103][n]}`,
+      });
+    }
+    const messages = (await inbox()).messages;
+    for (const [n, item] of items.entries()) {
+      expect(messages.find((m) => m.id === item.messageIds[0])).toMatchObject({
+        status: 'confirmed',
+        transactionId: res.body.transactionIds[n],
+      });
+    }
+    const events = await eventsFor(items.flatMap((i) => i.messageIds));
+    // Confirm all ready is a confirm from the card, not the form.
+    expect(events.map((e) => [e.kind, (e as Record<string, unknown>).editorOpened])).toEqual([
+      ['confirmed', 0],
+      ['confirmed', 0],
+      ['confirmed', 0],
+    ]);
+    // The server works out what changed: these items were sent without the proposal's time.
+    expect(events[0]!.changedFields).toEqual(['occurredAt', 'utcOffset']);
+    expect(events[0]!.result).toMatchObject({ amount: 10100, merchant: 'SHOP 101' });
+  });
+
+  it('is all or nothing: one item breaking a rule records none and names it', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [201, 202]);
+    items[1]!.transaction = { ...items[1]!.transaction, categoryId: null };
+    const res = await api<Err>('POST', '/inbox/confirm-many', { items });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe('SHOP 202: Choose a category');
+    expect(await liveOf('SHOP 201', 'SHOP 202')).toEqual([]);
+    for (const item of items) {
+      expect(await messageOf(item.messageIds[0]!)).toMatchObject({ status: 'pending' });
+    }
+    expect(await eventsFor(items.flatMap((i) => i.messageIds))).toEqual([]);
+  });
+
+  it('refuses more than 25 items, and a message in two items', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [301]);
+    const many = await api<Err>('POST', '/inbox/confirm-many', {
+      items: Array.from({ length: 26 }, () => items[0]),
+    });
+    expect(many.status).toBe(400);
+    const twice = await api<Err>('POST', '/inbox/confirm-many', { items: [items[0], items[0]] });
+    expect(twice.status).toBe(400);
+    expect(await liveOf('SHOP 301')).toEqual([]);
+  });
+
+  it('refuses messages already handled, and a locked month, writing nothing', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [401, 402]);
+    await api('POST', '/inbox/ignore', { messageIds: items[0]!.messageIds });
+    const handled = await api<Err>('POST', '/inbox/confirm-many', { items });
+    expect(handled.status).toBe(409);
+
+    const old = await readyItems(card.id, [403], '2026-10-10');
+    await lockMonth('2026-10');
+    const locked = await api<Err>('POST', '/inbox/confirm-many', { items: [items[1], old[0]] });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error.message).toMatch(/locked/);
+    expect(await liveOf('SHOP 401', 'SHOP 402', 'SHOP 403')).toEqual([]);
+  });
+
+  it('refuses fund buys and sells: they go through the form', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [501]);
+    items[0]!.transaction = { ...items[0]!.transaction, type: 'investment', categoryId: null };
+    const res = await api<Err>('POST', '/inbox/confirm-many', { items });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toMatch(/one at a time/);
+  });
+});
+
+describe('POST /api/inbox/unconfirm (Undo of Confirm, v0.38)', () => {
+  it('deletes exactly those transactions, returns the messages and logs unconfirmed', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [601, 602, 603]);
+    const { transactionIds } = (
+      await api<{ transactionIds: string[] }>('POST', '/inbox/confirm-many', { items })
+    ).body;
+    const undo = transactionIds.slice(0, 2);
+    const res = await api<{ unconfirmed: number }>('POST', '/inbox/unconfirm', {
+      transactionIds: undo,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ unconfirmed: 2 });
+    const live = (await liveOf('SHOP 601', 'SHOP 602', 'SHOP 603')).map((t) => t.id);
+    expect(live).toEqual([transactionIds[2]]);
+    expect((await txnRow(undo[0]!))?.deleted_at).not.toBeNull();
+    for (const item of items.slice(0, 2)) {
+      expect(await messageOf(item.messageIds[0]!)).toMatchObject({
+        status: 'pending',
+        transactionId: null,
+        decidedAt: null,
+      });
+    }
+    const events = await eventsFor(items[0]!.messageIds);
+    expect(events.map((e) => e.kind)).toEqual(['confirmed', 'unconfirmed']);
+    expect(events[1]).toMatchObject({
+      transactionId: undo[0],
+      proposal: null,
+      groupKind: 'single',
+      templateIds: ['hdfc-card-spent'],
+    });
+    // The messages can be confirmed again.
+    const again = await api('POST', '/inbox/confirm-many', { items: [items[0]] });
+    expect(again.status).toBe(201);
+  });
+
+  it('undoes a single Confirm too', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const [item] = await readyItems(card.id, [651]);
+    const txn = (await api<Transaction>('POST', '/inbox/confirm', item)).body;
+    expect((await api('POST', '/inbox/unconfirm', { transactionIds: [txn.id] })).status).toBe(200);
+    expect(await messageOf(item!.messageIds[0]!)).toMatchObject({ status: 'pending' });
+  });
+
+  it('refuses a transaction changed since, merged into, added by hand, or deleted', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const items = await readyItems(card.id, [701, 702]);
+    const [edited, merged] = (
+      await api<{ transactionIds: string[] }>('POST', '/inbox/confirm-many', { items })
+    ).body.transactionIds as [string, string];
+
+    await api('PATCH', `/transactions/${edited}`, { merchant: 'Edited shop' });
+    const r1 = await api<Err>('POST', '/inbox/unconfirm', { transactionIds: [edited] });
+    expect(r1.status).toBe(409);
+    expect(r1.body.error.message).toMatch(/changed after it was confirmed/);
+
+    const late = shop(702, '2026-12-11');
+    await paste([late]);
+    await api('POST', '/inbox/merge', {
+      messageIds: await pendingIds(late),
+      transactionId: merged,
+      occurredAt: '2026-12-11T04:30:00.000Z',
+    });
+    expect((await api('POST', '/inbox/unconfirm', { transactionIds: [merged] })).status).toBe(409);
+
+    const { body: byHand } = await createTxn({
+      type: 'expense',
+      accountId: card.id,
+      amount: 100,
+      categoryId: categoryId('Groceries'),
+      date: DAY,
+    });
+    expect((await api('POST', '/inbox/unconfirm', { transactionIds: [byHand.id] })).status).toBe(
+      409,
+    );
+
+    // All or nothing: one refused id leaves the others as they were.
+    const fresh = (await readyItems(card.id, [703]))[0]!;
+    const ok = (await api<Transaction>('POST', '/inbox/confirm', fresh)).body;
+    expect(
+      (await api('POST', '/inbox/unconfirm', { transactionIds: [ok.id, edited] })).status,
+    ).toBe(409);
+    expect((await txnRow(ok.id))?.deleted_at).toBeNull();
+
+    expect((await api('DELETE', `/transactions/${ok.id}`)).status).toBe(204);
+    expect((await api('POST', '/inbox/unconfirm', { transactionIds: [ok.id] })).status).toBe(409);
+    expect((await api('POST', '/inbox/unconfirm', { transactionIds: [DAY_ID] })).status).toBe(404);
+  });
+
+  it('refuses a transaction in a locked month', async () => {
+    const card = await createAccount({
+      name: 'Infinia',
+      type: 'credit_card',
+      last4: '1111',
+      openingDate: '2026-01-01',
+    });
+    const [item] = await readyItems(card.id, [801], '2026-09-12');
+    const txn = (await api<Transaction>('POST', '/inbox/confirm', item)).body;
+    await lockMonth('2026-09');
+    const res = await api<Err>('POST', '/inbox/unconfirm', { transactionIds: [txn.id] });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toMatch(/locked/);
+    expect((await txnRow(txn.id))?.deleted_at).toBeNull();
+  });
+});
+
+const DAY_ID = '019b0000-0000-7000-8000-00000000dead';

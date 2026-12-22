@@ -8,6 +8,8 @@
  * - GET  /           pending messages, those decided in the last 3 days (a late twin finds its
  *                    partner), and each payee's last confirmed category
  * - POST /confirm    create the transaction and mark its messages, in one batch
+ * - POST /confirm-many  Confirm all ready: up to 25 items, all or nothing, in one batch (v0.38)
+ * - POST /unconfirm  Undo of Confirm: delete those transactions, messages back to pending (v0.38)
  * - POST /merge      link messages to an existing transaction (fills its time and place)
  * - POST /ignore     ignore messages; POST /restore undoes it
  *
@@ -15,15 +17,19 @@
  * U2): what the app proposed, sent as an optional `event`, and what was saved (v0.30–0.31).
  */
 import {
+  DomainError,
   InboxActionSchema,
+  InboxConfirmManySchema,
   InboxConfirmSchema,
   InboxMergeSchema,
   InboxPostSchema,
+  InboxUnconfirmSchema,
   changedFields,
   conflict,
   newId,
   notFound,
   nowIso,
+  type InboxConfirmManyResult,
   type InboxPostResult,
   type MessageEventInSchema,
   type MessageEventKind,
@@ -31,14 +37,17 @@ import {
   type PayeeCategory,
   type RawMessage,
 } from '@mm/core';
-import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { Hono } from 'hono';
 import type { z } from 'zod';
 import { messageEvents, rawMessages, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
-import { loadTransaction } from '../lib/labels';
-import { createTransaction } from '../lib/transactions';
+import { loadTransaction, setTransactionLabels } from '../lib/labels';
+import { assertMonthsOpen } from '../lib/months';
+import { liveTradeOf, tradeStatements } from '../lib/trades';
+import { createTransaction, loadBatchContext, prepareTransaction } from '../lib/transactions';
 import { validate } from '../lib/validator';
 
 export const inboxRoute = new Hono<AppEnv>();
@@ -67,12 +76,22 @@ const messageColumns = {
   decidedAt: rawMessages.decidedAt,
 };
 
-/** The live messages with these ids. */
-function findMessages(db: Db, ids: readonly string[]) {
-  return db
-    .select(messageColumns)
-    .from(rawMessages)
-    .where(and(inArray(rawMessages.id, [...ids]), isNull(rawMessages.deletedAt)));
+/** The most ids in one IN list: D1 binds at most 100 parameters per statement. */
+const IN_MAX = 90;
+
+/** The live messages with these ids (in lists of 90, for a batch of items). */
+async function findMessages(db: Db, ids: readonly string[]) {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += IN_MAX) chunks.push(ids.slice(i, i + IN_MAX));
+  const found = await Promise.all(
+    chunks.map((chunk) =>
+      db
+        .select(messageColumns)
+        .from(rawMessages)
+        .where(and(inArray(rawMessages.id, chunk), isNull(rawMessages.deletedAt))),
+    ),
+  );
+  return found.flat();
 }
 
 /** All the messages must exist and still be pending. */
@@ -198,7 +217,14 @@ inboxRoute.get('/', async (c) => {
           AND merchant IS NOT NULL AND trim(merchant) <> '' AND category_id IS NOT NULL
       ) WHERE rn = 1`)
   ).map((r): PayeeCategory => ({ merchant: r.merchant, categoryId: r.categoryId }));
-  return c.json({ messages, payeeCategories } satisfies InboxResponse);
+  // The newest message, decided or not, for "All caught up · Last message …" (v0.38).
+  const [latest] = await db
+    .select({ receivedAt: rawMessages.receivedAt, channel: rawMessages.channel })
+    .from(rawMessages)
+    .where(isNull(rawMessages.deletedAt))
+    .orderBy(desc(rawMessages.receivedAt))
+    .limit(1);
+  return c.json({ messages, payeeCategories, latest: latest ?? null } satisfies InboxResponse);
 });
 
 inboxRoute.post('/confirm', validate('json', InboxConfirmSchema), async (c) => {
@@ -225,6 +251,176 @@ inboxRoute.post('/confirm', validate('json', InboxConfirmSchema), async (c) => {
     }),
   ]);
   return c.json(await loadTransaction(db, id), 201);
+});
+
+/**
+ * Confirm all ready (v0.38, D9): up to 25 items in one batch, so all are recorded or none. The
+ * accounts, categories, settings and rates are loaded once for the whole batch (D1 allows 50
+ * queries per request; a batch counts as one). A rule error names the item it came from.
+ */
+inboxRoute.post('/confirm-many', validate('json', InboxConfirmManySchema), async (c) => {
+  const { items } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  await pendingMessages(
+    db,
+    items.flatMap((i) => i.messageIds),
+  );
+  const saved = items.map((i) => ({
+    ...i.transaction,
+    id: i.transaction.id ?? newId(),
+    source: 'sms' as const,
+    status: 'confirmed' as const,
+  }));
+  const ctx = await loadBatchContext(db, c.env, saved);
+  const now = nowIso();
+  const statements: BatchItem<'sqlite'>[] = [];
+  const labels: { id: string; labelIds: string[] }[] = [];
+  for (const [n, item] of items.entries()) {
+    const transaction = saved[n]!;
+    let prepared;
+    try {
+      prepared = await prepareTransaction(db, c.env, transaction, ctx);
+    } catch (e) {
+      if (!(e instanceof DomainError)) throw e;
+      const what = transaction.merchant?.trim() || `Item ${n + 1}`;
+      throw new DomainError(e.code, `${what}: ${e.message}`, e.field);
+    }
+    if (prepared.labelIds?.length) labels.push({ id: prepared.id, labelIds: prepared.labelIds });
+    statements.push(
+      ...prepared.statements,
+      db
+        .update(rawMessages)
+        .set({ status: 'confirmed', transactionId: prepared.id, decidedAt: now, updatedAt: now })
+        .where(and(inArray(rawMessages.id, item.messageIds), eq(rawMessages.status, 'pending'))),
+      eventInsert(db, {
+        kind: 'confirmed',
+        messageIds: item.messageIds,
+        event: item.event,
+        transactionId: prepared.id,
+        result: transaction,
+        changed: item.event?.proposal
+          ? changedFields(item.event.proposal.draft, transaction)
+          : null,
+        at: now,
+      }),
+    );
+  }
+  await db.batch(statements as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
+  for (const l of labels) await setTransactionLabels(db, l.id, l.labelIds);
+  return c.json({ transactionIds: saved.map((t) => t.id) } satisfies InboxConfirmManyResult, 201);
+});
+
+/**
+ * Undo of Confirm (v0.38): soft-deletes exactly these transactions, returns the messages they
+ * were confirmed from to the Inbox and logs an `unconfirmed` decision for each, in one batch.
+ * Refused (nothing changes) for a transaction not confirmed from the Inbox, deleted, changed
+ * since it was confirmed (its `updated_at` moved: edited, or a message merged into it), or in a
+ * locked month.
+ */
+inboxRoute.post('/unconfirm', validate('json', InboxUnconfirmSchema), async (c) => {
+  const { transactionIds: ids } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  const [rows, messages, confirmedEvents] = await Promise.all([
+    db
+      .select({
+        id: transactions.id,
+        date: transactions.date,
+        type: transactions.type,
+        merchant: transactions.merchant,
+        createdAt: transactions.createdAt,
+        updatedAt: transactions.updatedAt,
+        deletedAt: transactions.deletedAt,
+      })
+      .from(transactions)
+      .where(inArray(transactions.id, ids)),
+    db
+      .select({ id: rawMessages.id, transactionId: rawMessages.transactionId })
+      .from(rawMessages)
+      .where(
+        and(
+          inArray(rawMessages.transactionId, ids),
+          eq(rawMessages.status, 'confirmed'),
+          isNull(rawMessages.deletedAt),
+        ),
+      ),
+    db
+      .select({
+        transactionId: messageEvents.transactionId,
+        groupKind: messageEvents.groupKind,
+        templateIdsJson: messageEvents.templateIdsJson,
+        parserVersion: messageEvents.parserVersion,
+        createdAt: messageEvents.createdAt,
+      })
+      .from(messageEvents)
+      .where(
+        and(
+          inArray(messageEvents.transactionId, ids),
+          eq(messageEvents.kind, 'confirmed'),
+          isNull(messageEvents.deletedAt),
+        ),
+      ),
+  ]);
+  if (rows.length !== ids.length) throw notFound('Transaction not found');
+  const byTxn = new Map<string, string[]>();
+  for (const m of messages) {
+    byTxn.set(m.transactionId!, [...(byTxn.get(m.transactionId!) ?? []), m.id]);
+  }
+  for (const t of rows) {
+    const what = t.merchant?.trim() || 'This transaction';
+    if (t.deletedAt !== null) throw conflict(`${what} was already deleted`);
+    if (!byTxn.has(t.id)) throw conflict(`${what} wasn't confirmed from the Inbox`);
+    if (t.updatedAt !== t.createdAt) {
+      throw conflict(`${what} was changed after it was confirmed: delete it from Transactions`);
+    }
+  }
+  await assertMonthsOpen(
+    db,
+    rows.map((t) => t.date),
+  );
+  const now = nowIso();
+  // A fund buy or sell undone from its own toast takes its trade with it, as Delete does.
+  const trades = await Promise.all(
+    rows
+      .filter((t) => t.type === 'investment' || t.type === 'redemption')
+      .map(async (t) => tradeStatements(db, null, await liveTradeOf(db, t.id), now)),
+  );
+  const latest = new Map<string, (typeof confirmedEvents)[number]>();
+  for (const e of confirmedEvents) {
+    const seen = latest.get(e.transactionId!);
+    if (!seen || seen.createdAt < e.createdAt) latest.set(e.transactionId!, e);
+  }
+  await db.batch([
+    db
+      .update(transactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(transactions.id, ids)),
+    db
+      .update(rawMessages)
+      .set({ status: 'pending', transactionId: null, decidedAt: null, updatedAt: now })
+      .where(and(inArray(rawMessages.transactionId, ids), eq(rawMessages.status, 'confirmed'))),
+    ...trades.flat(),
+    ...rows.map((t) => {
+      const confirmed = latest.get(t.id);
+      return db.insert(messageEvents).values({
+        id: newId(),
+        kind: 'unconfirmed',
+        messageIdsJson: JSON.stringify(byTxn.get(t.id)),
+        groupKind: confirmed?.groupKind ?? null,
+        templateIdsJson: confirmed?.templateIdsJson ?? null,
+        parserVersion: confirmed?.parserVersion ?? null,
+        proposalJson: null,
+        resultJson: null,
+        changedFieldsJson: null,
+        editorOpened: false,
+        ignoreReason: null,
+        transactionId: t.id,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
+    }),
+  ]);
+  return c.json({ unconfirmed: ids.length });
 });
 
 inboxRoute.post('/merge', validate('json', InboxMergeSchema), async (c) => {

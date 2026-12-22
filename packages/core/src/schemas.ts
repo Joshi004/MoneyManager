@@ -816,6 +816,8 @@ export interface PayeeCategory {
 export interface InboxResponse {
   messages: RawMessage[];
   payeeCategories: PayeeCategory[];
+  /** The newest message received, decided or not ("All caught up · Last message …", v0.38). */
+  latest?: { receivedAt: string; channel: InboxChannel } | null;
 }
 
 /** The messages an action applies to (at most 90: D1 binds at most 100 parameters). */
@@ -938,6 +940,47 @@ export const InboxConfirmSchema = InboxActionSchema.extend({
   transaction: TransactionCreateSchema,
 });
 export type InboxConfirm = z.input<typeof InboxConfirmSchema>;
+
+/** The most items Confirm all ready records at once (D9, SPEC §6.7). */
+export const INBOX_BATCH_MAX = 25;
+
+/**
+ * Confirm all ready (v0.38): up to 25 items, recorded all or nothing. A message belongs to one
+ * item only.
+ */
+export const InboxConfirmManySchema = z
+  .object({
+    items: z
+      .array(InboxConfirmSchema)
+      .min(1, { message: 'Pick an item' })
+      .max(INBOX_BATCH_MAX, { message: `At most ${INBOX_BATCH_MAX} items at a time` }),
+  })
+  .refine(
+    (v) => {
+      const ids = v.items.flatMap((i) => i.messageIds);
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'A message can be in one item only', path: ['items'] },
+  );
+export type InboxConfirmMany = z.input<typeof InboxConfirmManySchema>;
+
+export interface InboxConfirmManyResult {
+  /** The new transactions, in the order of the items. */
+  transactionIds: string[];
+}
+
+/**
+ * Undo of Confirm (v0.38): deletes exactly these transactions and returns their messages to the
+ * Inbox. Refused for one edited since it was confirmed, or in a locked month.
+ */
+export const InboxUnconfirmSchema = z.object({
+  transactionIds: z
+    .array(IdSchema)
+    .min(1, { message: 'Pick a transaction' })
+    .max(INBOX_BATCH_MAX, { message: `At most ${INBOX_BATCH_MAX} at a time` })
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each transaction once' }),
+});
+export type InboxUnconfirm = z.input<typeof InboxUnconfirmSchema>;
 
 /** Merge into an existing transaction; its time and place are filled in where it has none. */
 export const InboxMergeSchema = InboxActionSchema.extend({

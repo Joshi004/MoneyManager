@@ -6,6 +6,7 @@ import type { RawMessage } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
   buildInbox,
+  itemStatus,
   matchAccount,
   mergeCandidates,
   missingFields,
@@ -328,5 +329,97 @@ describe('buildInbox', () => {
     expect(mergeCandidates(item, [candidate]).map((t) => t.id)).toEqual(['t1']);
     expect(mergeCandidates(item, [{ ...candidate, date: '2026-12-24' }])).toEqual([]);
     expect(mergeCandidates(item, [{ ...candidate, amount: 45001 }])).toEqual([]);
+  });
+});
+
+describe('itemStatus (Confirm all ready, SPEC v0.38)', () => {
+  const currencyOf = (id: string) => ACCOUNTS.find((a) => a.id === id)?.currency;
+  const status = (
+    item: ReturnType<typeof build>['items'][number],
+    over: Partial<Parameters<typeof itemStatus>[2]> = {},
+    picks: Partial<ReturnType<typeof build>['items'][number]['draft']> = {},
+  ) => itemStatus(item, { ...item.draft, ...picks }, { candidates: 0, currencyOf, ...over });
+
+  it("a complete spend in its account's currency is ready", () => {
+    const item = build([msg(SPEND)]).items[0]!;
+    expect(status(item)).toEqual({ missing: [], warnings: [], ready: true });
+  });
+
+  it('a missing category is not ready until it is picked', () => {
+    const item = build([
+      msg('Spent Rs.99 On HDFC Bank Card 1111 At UNKNOWN SHOP On 2026-12-20:13:05:00'),
+    ]).items[0]!;
+    expect(status(item)).toMatchObject({ missing: ['category'], ready: false });
+    expect(status(item, {}, { categoryId: 'food' }).ready).toBe(true);
+  });
+
+  it('a transfer between own accounts of one currency is ready; across currencies it is not', () => {
+    const item = build([
+      msg(
+        'IMPS INR 5,000.00 sent from HDFC Bank A/c XX2222 on 20-12-26 To A/c xxxxxxxxxxxx3333 Ref-123456789012',
+      ),
+      msg(
+        'Your a/c no XX333 is credited by Rs 5000.00 on 20-12-26 10:05:32 by A PAYEE (IMPS Ref no 123456789012)',
+      ),
+    ]).items[0]!;
+    expect(status(item).ready).toBe(true);
+    expect(status(item, {}, { counterAccountId: 'mashreq' }).ready).toBe(false);
+  });
+
+  it('warns about a possible duplicate, a locked month and an account in another currency', () => {
+    const item = build([msg(SPEND)]).items[0]!;
+    expect(status(item, { candidates: 1 })).toMatchObject({
+      warnings: ['duplicate'],
+      ready: false,
+    });
+    expect(status(item, { isLocked: (d) => d.startsWith('2026-12') })).toMatchObject({
+      warnings: ['locked'],
+      ready: false,
+    });
+    // An INR amount on the AED account: the form converts it.
+    expect(status(item, {}, { accountId: 'mashreq' }).ready).toBe(false);
+  });
+
+  it('Not your account stays a warning even after an account is picked', () => {
+    const item = build([
+      msg('Rs.120 spent on HDFC Bank Card x9999 at ZOMATO on 2026-12-20:14:00:00'),
+    ]).items[0]!;
+    const s = status(item, {}, { accountId: 'hdfc-card' });
+    expect(s.warnings).toEqual(expect.arrayContaining(['not_yours', 'suggest_ignore']));
+    expect(s.ready).toBe(false);
+  });
+
+  it('a closed card, a foreign amount and a partly recorded event are not ready', () => {
+    const closed = build([
+      msg(
+        'Mashreq Debit Card ending 7777 was used for a transaction of AED 29.14 at CAFE on Saturday, 19 December 2026, 10:12 pm. Available balance: AED 344.61',
+      ),
+    ]).items[0]!;
+    expect(status(closed, {}, { categoryId: 'food' })).toMatchObject({
+      warnings: ['card_closed'],
+      ready: false,
+    });
+
+    const foreign = build([msg('Spent Card no. XX5555 USD 20.00 20-12-26 14:11:41 SHOP Avl Lmt')])
+      .items[0]!;
+    const f = status(foreign, {}, { categoryId: 'food' });
+    expect(f.warnings).toContain('foreign_estimate');
+    expect(f.missing).toContain('form');
+    expect(f.ready).toBe(false);
+
+    const update =
+      'UPDATE: INR 1,000.00 debited from HDFC Bank XX2222 on 19-DEC-26. Info: NEFT. Avl bal:INR 5,000.00';
+    const neft =
+      'HDFC Bank : NEFT money transfer Txn No HDFCN1234 for Rs INR 1,000.00 has been credited to A PAYEE on 19-12-2026 at 10:00:00';
+    const late = build([msg(neft, { status: 'confirmed', transactionId: 'txn-1' }), msg(update)])
+      .items[0]!;
+    expect(status(late, {}, { categoryId: 'food' }).warnings).toContain('recorded');
+  });
+
+  it('fund buys and sells always go through the form', () => {
+    const item = build([msg(SPEND)]).items[0]!;
+    expect(status(item, {}, { type: 'investment', folioId: 'f1', categoryId: null }).ready).toBe(
+      false,
+    );
   });
 });

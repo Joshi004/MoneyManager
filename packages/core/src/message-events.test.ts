@@ -251,6 +251,45 @@ describe('buildMessageDataset', () => {
     expect(lines[0]!.current).toBeNull();
   });
 
+  it('confirm then Undo (v0.38): the Undo as decision, nothing current; confirmed again later', () => {
+    const confirmed = event('e1', 'confirmed', ['m1'], '2026-12-20T08:00:00.000Z', {
+      proposal_json: proposalJson(),
+      result_json: JSON.stringify({ type: 'expense', categoryId: 'cat-food' }),
+      changed_fields_json: '[]',
+      transaction_id: 't1',
+    });
+    const undone = event('e2', 'unconfirmed', ['m1'], '2026-12-20T08:00:04.000Z', {
+      transaction_id: 't1',
+    });
+    const [l] = buildMessageDataset({
+      messages: table([message('m1', 'pending')]),
+      events: table([undone, confirmed]),
+      transactions: table([txnRow('t1', { deleted_at: '2026-12-20T08:00:04.000Z' })]),
+    });
+    expect(l!.decision.kind).toBe('unconfirmed');
+    expect(l!.history.map((h) => h.kind)).toEqual(['confirmed']);
+    expect(l!.proposal).not.toBeNull();
+    expect(l!.result).toBeNull();
+    expect(l!.current).toBeNull();
+
+    // Confirmed again into a new transaction: that is the decision, both earlier ones history.
+    const [again] = buildMessageDataset({
+      messages: table([message('m1', 'confirmed', { transaction_id: 't2' })]),
+      events: table([
+        confirmed,
+        undone,
+        event('e3', 'confirmed', ['m1'], '2026-12-20T09:00:00.000Z', {
+          proposal_json: proposalJson(),
+          result_json: JSON.stringify({ type: 'expense' }),
+          transaction_id: 't2',
+        }),
+      ]),
+      transactions: table([txnRow('t1', { deleted_at: 'x' }), txnRow('t2')]),
+    });
+    expect(again!.history.map((h) => h.kind)).toEqual(['confirmed', 'unconfirmed']);
+    expect(again!.current?.id).toBe('t2');
+  });
+
   it('a message decided before the log: no proposal, the transaction as result and current', () => {
     const lines = buildMessageDataset({
       messages: table([

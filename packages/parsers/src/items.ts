@@ -109,6 +109,72 @@ export function missingFields(d: InboxDraft): Missing[] {
   return missing;
 }
 
+/** Something about an item the owner should look at before it is recorded (UX_PLAN U8). */
+export type Warning =
+  | 'not_yours'
+  | 'card_closed'
+  /** An existing transaction may already be this one: Merge is offered. */
+  | 'duplicate'
+  /** Another message of this event was confirmed or merged already. */
+  | 'recorded'
+  | 'suggest_ignore'
+  /** A foreign amount still to be converted in the form. */
+  | 'foreign_estimate'
+  | 'locked';
+
+export interface ItemStatus {
+  missing: Missing[];
+  warnings: Warning[];
+  /** Complete, without warnings, and simple enough for Confirm all ready (SPEC §6.7, v0.38). */
+  ready: boolean;
+}
+
+const BULK_TYPES: readonly TxnType[] = ['expense', 'income', 'refund', 'transfer'];
+
+/**
+ * What an item still needs, what to warn about, and whether Confirm all ready may record it
+ * (SPEC §6.7, v0.38): nothing missing, no warning, an expense, income, refund or transfer in its
+ * account's own currency (a transfer between two accounts of one currency). Trades, foreign
+ * amounts and cross-currency transfers always go through the form, so the batch needs no rate.
+ * `draft` is the item's draft with the owner's picks on the card.
+ */
+export function itemStatus(
+  item: Pick<InboxItem, 'flag' | 'recordedAs' | 'suggestIgnore'>,
+  draft: InboxDraft,
+  context: {
+    /** How many existing transactions the item may already be (mergeCandidates). */
+    candidates: number;
+    /** An account's currency, or undefined when it isn't known. */
+    currencyOf: (accountId: string) => string | undefined;
+    isLocked?: (date: string) => boolean;
+  },
+): ItemStatus {
+  const missing = missingFields(draft);
+  const warnings: Warning[] = [];
+  if (item.flag === 'not_yours') warnings.push('not_yours');
+  if (item.flag === 'card_closed') warnings.push('card_closed');
+  if (context.candidates > 0) warnings.push('duplicate');
+  if (item.recordedAs) warnings.push('recorded');
+  if (item.suggestIgnore) warnings.push('suggest_ignore');
+  if (draft.originalCurrency !== null) warnings.push('foreign_estimate');
+  if (context.isLocked?.(draft.date)) warnings.push('locked');
+
+  const currency = draft.accountId ? context.currencyOf(draft.accountId) : undefined;
+  const sameCurrency =
+    currency !== undefined &&
+    currency === draft.currency &&
+    (draft.type !== 'transfer' ||
+      (draft.counterAccountId !== null && context.currencyOf(draft.counterAccountId) === currency));
+  const ready =
+    missing.length === 0 &&
+    warnings.length === 0 &&
+    BULK_TYPES.includes(draft.type) &&
+    draft.amount !== null &&
+    draft.amount > 0 &&
+    sameCurrency;
+  return { missing, warnings, ready };
+}
+
 /** Folio digits compared by their end: SMS print "XXXX1234" or "1234567/89". */
 function findFolio(p: Parsed, folios: readonly InboxFolio[]): string | null {
   const digits = (p.folio ?? '').replace(/\D/g, '');

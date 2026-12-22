@@ -11,11 +11,12 @@ import {
   normalizeTxnDraft,
   nowIso,
   validateTransaction,
+  validationError,
   type TransactionCreateSchema,
   type TxnDraft,
 } from '@mm/core';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   accounts,
@@ -23,11 +24,13 @@ import {
   folios,
   instruments,
   transactions,
+  type AccountRow,
+  type CategoryRow,
   type TransactionRow,
 } from '../db/schema';
 import type { AppEnv } from '../env';
 import type { Db } from './db';
-import { resolveBase } from './fx';
+import { currentCross, currentRates, resolveBase, type CurrentRates } from './fx';
 import { setTransactionLabels } from './labels';
 import { assertMonthsOpen } from './months';
 import { readSettings } from './settings';
@@ -72,10 +75,18 @@ export async function derivedAmounts(
   rules: Awaited<ReturnType<typeof checkRules>>,
   givenRate: number | null | undefined,
   previous?: TransactionRow,
+  /** Already loaded for a batch (Confirm all ready): no settings or rate query per item. */
+  known?: { baseCurrency: string; rates: CurrentRates | null },
 ) {
   const { account, counterAccount } = rules;
   const counterAmount = counterAmountFor(draft, account.currency, counterAccount?.currency);
-  const { baseCurrency } = await readSettings(db);
+  const baseCurrency = known?.baseCurrency ?? (await readSettings(db)).baseCurrency;
+  // A batch's current rates stand in for the rate given: the same fresh rate resolveBase would use.
+  if (givenRate == null && known?.rates) {
+    const foreign = foreignSide(account.currency, counterAccount?.currency, baseCurrency);
+    const cross = foreign ? currentCross(known.rates, foreign, baseCurrency) : null;
+    if (cross?.fresh) givenRate = cross.rate;
+  }
   let stored: number | null = null;
   if (previous?.baseRate != null) {
     const previousCounter = previous.counterAccountId
@@ -103,16 +114,78 @@ export async function derivedAmounts(
   return { currency: account.currency, counterAmount, ...base };
 }
 
+/** A new transaction's statements, ready for a batch, and the labels to set after it. */
+export interface PreparedTransaction {
+  id: string;
+  statements: BatchItem<'sqlite'>[];
+  labelIds: string[] | undefined;
+}
+
 /**
- * Validate and write a new transaction (and its trade) in one batch, with `extra` statements in
- * the same batch (the Inbox marks its messages there). Labels are set afterwards. Returns the id.
+ * What a batch of new transactions needs, loaded once (Confirm all ready, SPEC v0.38): their
+ * accounts and categories, the base currency and, when any has a foreign side, the current
+ * rates. A handful of queries for up to 25 transactions, within D1's 50 per request.
+ * Throws 409 when any falls in a locked month, before anything is written.
  */
-export async function createTransaction(
+export interface BatchContext {
+  accounts: Map<string, AccountRow>;
+  categories: Map<string, CategoryRow>;
+  baseCurrency: string;
+  rates: CurrentRates | null;
+}
+
+export async function loadBatchContext(
+  db: Db,
+  env: AppEnv['Bindings'],
+  inputs: readonly z.output<typeof TransactionCreateSchema>[],
+): Promise<BatchContext> {
+  await assertMonthsOpen(
+    db,
+    inputs.map((t) => t.date),
+  );
+  const accountIds = [
+    ...new Set(inputs.flatMap((t) => [t.accountId, t.counterAccountId ?? null]).filter(isId)),
+  ];
+  const categoryIds = [...new Set(inputs.map((t) => t.categoryId ?? null).filter(isId))];
+  const [accountRows, categoryRows, settingsNow] = await Promise.all([
+    accountIds.length
+      ? db.select().from(accounts).where(inArray(accounts.id, accountIds))
+      : Promise.resolve([]),
+    categoryIds.length
+      ? db.select().from(categories).where(inArray(categories.id, categoryIds))
+      : Promise.resolve([]),
+    readSettings(db),
+  ]);
+  const byId = new Map(accountRows.map((a) => [a.id, a]));
+  const base = settingsNow.baseCurrency;
+  const foreign = new Set<string>();
+  for (const t of inputs) {
+    const account = byId.get(t.accountId);
+    const counter = t.counterAccountId ? byId.get(t.counterAccountId) : undefined;
+    const side = account ? foreignSide(account.currency, counter?.currency, base) : null;
+    if (side) foreign.add(side);
+  }
+  return {
+    accounts: byId,
+    categories: new Map(categoryRows.map((c) => [c.id, c])),
+    baseCurrency: base,
+    rates: foreign.size > 0 ? await currentRates(db, env, base, [...foreign, base]) : null,
+  };
+}
+
+const isId = (v: string | null | undefined): v is string => typeof v === 'string' && v !== '';
+
+/**
+ * Validate a new transaction and build its statements (and its trade's), without writing.
+ * With `ctx` (a batch) the rules run on what the context loaded; fund buys and sells are not
+ * batched (they need their folio and holding). Without it, as `createTransaction` always did.
+ */
+export async function prepareTransaction(
   db: Db,
   env: AppEnv['Bindings'],
   parsed: z.output<typeof TransactionCreateSchema>,
-  extra: BatchItem<'sqlite'>[] = [],
-): Promise<string> {
+  ctx?: BatchContext,
+): Promise<PreparedTransaction> {
   const { labelIds, ...input } = parsed;
   const draft = normalizeTxnDraft({
     ...input,
@@ -130,32 +203,74 @@ export async function createTransaction(
     latitude: input.latitude ?? null,
     longitude: input.longitude ?? null,
   });
-  await assertMonthsOpen(db, [draft.date]);
-  const derived = await derivedAmounts(db, env, draft, await checkRules(db, draft), input.baseRate);
+  let rules: Awaited<ReturnType<typeof checkRules>>;
+  if (ctx) {
+    if (isTradeType(draft.type)) {
+      throw validationError('Fund buys and sells are confirmed one at a time', 'type');
+    }
+    const account = ctx.accounts.get(draft.accountId);
+    const counterAccount = draft.counterAccountId
+      ? ctx.accounts.get(draft.counterAccountId)
+      : undefined;
+    const category = draft.categoryId ? ctx.categories.get(draft.categoryId) : undefined;
+    validateTransaction(draft, { account, counterAccount, category });
+    rules = { account: account!, counterAccount };
+  } else {
+    await assertMonthsOpen(db, [draft.date]);
+    rules = await checkRules(db, draft);
+  }
+  const derived = await derivedAmounts(
+    db,
+    env,
+    draft,
+    rules,
+    input.baseRate,
+    undefined,
+    ctx ? { baseCurrency: ctx.baseCurrency, rates: ctx.rates } : undefined,
+  );
   const now = nowIso();
   const id = input.id ?? newId();
   const { folioId, quantity, charges, ...row } = draft;
   // The transaction and its trade are written together (D1 runs a batch as one transaction).
-  const trade = await tradeStatements(
-    db,
-    { ...draft, transactionId: id, currency: derived.currency, folioId, quantity, charges },
-    undefined,
-    now,
-  );
-  await db.batch([
-    db.insert(transactions).values({
-      ...row,
-      ...derived,
-      amountIsEstimate: draft.amountIsEstimate ?? false,
-      id,
-      isAdjustment: false,
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    }),
-    ...trade,
-    ...extra,
-  ]);
+  const trade = ctx
+    ? []
+    : await tradeStatements(
+        db,
+        { ...draft, transactionId: id, currency: derived.currency, folioId, quantity, charges },
+        undefined,
+        now,
+      );
+  return {
+    id,
+    labelIds,
+    statements: [
+      db.insert(transactions).values({
+        ...row,
+        ...derived,
+        amountIsEstimate: draft.amountIsEstimate ?? false,
+        id,
+        isAdjustment: false,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      }),
+      ...trade,
+    ],
+  };
+}
+
+/**
+ * Validate and write a new transaction (and its trade) in one batch, with `extra` statements in
+ * the same batch (the Inbox marks its messages there). Labels are set afterwards. Returns the id.
+ */
+export async function createTransaction(
+  db: Db,
+  env: AppEnv['Bindings'],
+  parsed: z.output<typeof TransactionCreateSchema>,
+  extra: BatchItem<'sqlite'>[] = [],
+): Promise<string> {
+  const { id, statements, labelIds } = await prepareTransaction(db, env, parsed);
+  await db.batch([...statements, ...extra] as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
   if (labelIds) await setTransactionLabels(db, id, labelIds);
   return id;
 }

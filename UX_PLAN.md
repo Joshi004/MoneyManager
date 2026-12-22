@@ -36,7 +36,7 @@
 | U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
 | U6 | Home: this month's spending | M | U5 | 🔍 | |
 | U7 | Add and edit a transaction | L | U4 | 🔍 | |
-| U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
+| U8 | Inbox: see what will be recorded | M | U2, U7 | 🟨 | |
 | U9 | Transactions list | M | U7 | ⬜ | |
 | U10 | Accounts | M | U4 | ⬜ | |
 | U11 | Net worth | M | U10 | ⬜ | |
@@ -1307,7 +1307,7 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 
 ## Phase U8: Inbox: see what will be recorded
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U2, U7 · **Feedback:** FB5 · **Research:** [02 §3](docs/ux/research/02-add-inbox-dataset.md#3-inbox-review-queue) · **Decisions:** D9
+**Status:** 🟨 · **Size:** M · **Depends on:** U2, U7 · **Feedback:** FB5 · **Research:** [02 §3](docs/ux/research/02-add-inbox-dataset.md#3-inbox-review-queue) · **Decisions:** D9
 
 ### In plain words
 Each Inbox item looks exactly like the transaction it will become: category icon, merchant, amount, account logo, date and time. Chips say what's missing or unusual (Category?, Not your account, Possible duplicate). **Confirm** records it in one tap; tapping the item opens the same form as Edit, filled in. **Ignore** (or a swipe to the left) dismisses it, with Undo. **Confirm all ready** records every complete item at once, with one Undo. On the Mac the list sits on the left and the form on the right, driven by the keyboard.
@@ -1364,7 +1364,7 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 - [ ] U8.2 Quick fixes on the card when exactly one field is missing (the category or account sheet from U7); otherwise **Review** opens the form.
 - [ ] U8.3 Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
 - [ ] U8.4 Ignore by button and by swipe (U3's swipe row), Undo in the toast; the reason menu writes `ignore_reason` (U2).
-- [ ] U8.5 Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
+- [ ] U8.5 *(API done in Session A; the sheet in Session B)* Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
 - [ ] U8.6 Day groups, newest first; counts in the header; "All caught up" with the last message's time and channel.
 - [ ] U8.7 Desktop two-pane layout and keys.
 - [ ] U8.8 Other messages and Paste restyled (Paste opens as a sheet; `/inbox/paste` still works).
@@ -1380,12 +1380,27 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 6. Mac: `j`/`k` move between items, Enter confirms, `I` ignores.
 
 ### Completion record
+- Built in three sessions as the owner chose (2026-12-22, U8 planning): **Session A** the ready rule, `confirm-many`, `unconfirm` and the data hooks (nothing changes for the user); **Session B** the phone Inbox (U8.1–U8.4, U8.6 and the bulk sheet); **Session C** the Mac's two panes and keys, Other messages, the Paste sheet, E2E, screens and docs (U8.7–U8.10).
+- Owner's choices (2026-12-22, SPEC v0.38): **Undo on every confirm**, single or bulk, through one unconfirm endpoint; on the Mac the form sits **in the page** beside the list (not U7's modal panel), so `j`/`k` keep working.
 - Completed on:
 - What was built (key files):
-- New dependencies:
+  - Session A (2026-12-22; nothing visible changes):
+    - SPEC v0.38 (§6.7, decision log, changelog): the ready rule, the batch all or nothing, Undo on every confirm and when it is refused, the Mac's list and form, Paste as a sheet, All caught up.
+    - `packages/parsers/src/items.ts` `itemStatus(item, draft, { candidates, currencyOf, isLocked })` → `{ missing, warnings, ready }` (warnings: `not_yours`, `card_closed`, `duplicate`, `recorded`, `suggest_ignore`, `foreign_estimate`, `locked`); 7 tests in `test/items.test.ts`.
+    - `packages/core/src/schemas.ts`: `INBOX_BATCH_MAX` (25), `InboxConfirmManySchema` (1–25 items, a message in one item only), `InboxConfirmManyResult`, `InboxUnconfirmSchema` (1–25 distinct ids), `InboxResponse.latest`. `message-events.test.ts`: confirm, Undo, confirm again (the dataset needed no change).
+    - `apps/api/src/lib/transactions.ts`: `prepareTransaction` (validate and build the statements, no write) and `createTransaction` on it, unchanged in behaviour; `loadBatchContext` (month locks, accounts, categories, settings, and the current rates only when an item has a foreign side: about 5 queries for 25 items, within D1's 50 per request; a batch counts as one); `derivedAmounts` takes the batch's base currency and rates.
+    - `apps/api/src/routes/inbox.ts`: `POST /confirm-many` (pending check in lists of 90 ids, one batch of transaction + messages + `confirmed` event per item; a rule error is prefixed with the item's merchant, e.g. "SHOP 202: Choose a category"); `POST /unconfirm` (one batch: transactions soft-deleted, their trades as Delete does, messages back to `pending`, one `unconfirmed` event each carrying the confirm's group kind and template ids); `GET /` returns `latest`. 10 new tests in `test/inbox.test.ts`.
+    - `apps/web/src/data/inbox.ts`: `useConfirmManyInbox`, `useUnconfirmInbox`.
+- New dependencies: none (Session A).
 - Deviations from this plan (and SPEC updates):
+  - Session A: "edited since it was confirmed" is `updated_at ≠ created_at` on the transaction (an edit, a delete or a merge into it moves it). Changing only its labels doesn't (labels are another table), so Undo after a label change still works and the labels go with it.
+  - Session A: `confirm-many` refuses fund buys and sells ("confirmed one at a time"): they need their folio and holding, which the batch doesn't load. The ready rule never offers them.
+  - Session A: the plan's Context said items arrive oldest first; `buildInbox` already sorts them newest first.
 - Known issues / follow-ups:
+- Checks (Session A): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 452, parsers 88, sms-sweep 27, API 234, import 24, web 157); `pnpm build` (main chunk 977.67 kB, gzip 311.17); `pnpm test:e2e` 134 passed.
 - Notes for the next phase:
+  - Session B: the card's status is `itemStatus(item, { ...item.draft, ...picks }, { candidates: mergeCandidates(item, nearby).length, currencyOf, isLocked: useLockedMonths() })`; "Confirm N ready" takes the first 25 ready items. Undo calls `useUnconfirmInbox` with the transaction ids (`/confirm` returns the transaction, `/confirm-many` returns `transactionIds`); a 409 from it goes to a toast as it is.
+  - Session C: DESIGN.md §6 needs the two endpoints and `latest`.
 - Owner verified on:
 
 ---
