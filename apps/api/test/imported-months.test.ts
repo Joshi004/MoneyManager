@@ -212,4 +212,23 @@ describe('imported months', () => {
     expect(d.imported).toBeNull();
     expect(d.tally!.legacy.previousTotalCash).toBe(100_000_00);
   });
+
+  it('don’t block opening-balance or opening-date changes; a month locked in the app still does (v0.43)', async () => {
+    const { bank } = await scenario();
+    const before = await api<Detail>('GET', '/months/2019-04');
+    const changed = await api<Err>('PATCH', `/accounts/${bank.id}`, {
+      openingBalance: 50_000_00,
+      openingDate: '2019-02-01',
+    });
+    expect(changed.status).toBe(200);
+    expect(await api<Detail>('GET', '/months/2019-04')).toEqual(before);
+
+    // A month locked after a close in the app keeps blocking it.
+    await importedClose('2019-06', { id: 'close-live', kind: 'full', import_batch_id: null });
+    const blocked = await api<Err>('PATCH', `/accounts/${bank.id}`, { openingBalance: 60_000_00 });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error?.message).toBe(
+      'June 2019 is locked, and this change would alter it. Unlock it first.',
+    );
+  });
 });

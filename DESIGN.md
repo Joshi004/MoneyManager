@@ -509,7 +509,7 @@ Account digits (`validateAccountDigits`, SPEC §6.1 v0.24), checked on create, u
 Locked months (SPEC §6.4; `assertMonthsOpen` / `assertNoLockedFrom` in `lib/months.ts`), all `CONFLICT` (409), e.g. "November 2026 is locked. Unlock it to change its transactions.":
 - Creating a transaction dated in a locked month; editing one whose current **or** new date is in one; deleting one dated in one.
 - Saving snapshots or rates of a locked month, and recording a gap in it.
-- Changing an account's opening balance or opening date when a month from the earlier of the old and new opening month on is locked.
+- Changing an account's opening balance or opening date when a month from the earlier of the old and new opening month on is locked after a close in the app (`kind = 'full'`; SPEC v0.43). Locked imported months (`snapshot_only`) don't count: they keep the sheet's figures and open from snapshots.
 - Locking needs: the month has ended (server clock), an actual balance for every account open at month end, a rate for every foreign currency, no foreign transaction without a base amount. Unlocking needs a non-empty reason.
 
 Categories: no delete (archive only). Sub-categories are one level deep, take the parent's kind, and can't sit under system categories. Archiving a parent archives its sub-categories; a sub-category can't be restored while its parent is archived. System categories can't be renamed or archived.

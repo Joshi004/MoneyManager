@@ -81,7 +81,11 @@ export async function assertMonthsOpen(
   }
 }
 
-/** 409 when a locked month exists from `month` on (account opening balance or date changes). */
+/**
+ * 409 when a month locked after a close in the app exists from `month` on (account opening balance
+ * or date changes). Locked imported months don't count: they keep the sheet's figures and open from
+ * snapshots, so the change can't alter them (SPEC §6.5, v0.43).
+ */
 export async function assertNoLockedFrom(db: Db, month: string): Promise<void> {
   const [row] = await db
     .select({ month: monthCloses.month })
@@ -90,6 +94,7 @@ export async function assertNoLockedFrom(db: Db, month: string): Promise<void> {
       and(
         gte(monthCloses.month, month),
         eq(monthCloses.status, 'locked'),
+        eq(monthCloses.kind, 'full'),
         isNull(monthCloses.deletedAt),
       ),
     )
