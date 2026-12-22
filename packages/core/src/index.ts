@@ -8,6 +8,7 @@ export * from './categories';
 export * from './category-names';
 export * from './category-style';
 export * from './dates';
+export * from './duplicates';
 export * from './errors';
 export * from './fx';
 export * from './ids';

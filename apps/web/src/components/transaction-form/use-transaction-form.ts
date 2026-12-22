@@ -1,12 +1,16 @@
 import {
   applyRate,
   categoryKindsFor,
+  closestFirst,
   DIVIDEND_ID,
+  duplicateWindow,
   evaluateAmount,
   foreignSide,
   impliedRate,
   isTradeType,
+  isValidDate,
   parseQuantity,
+  possibleDuplicates,
   toDecimalString,
   type Category,
   type InboxDraft,
@@ -31,6 +35,7 @@ import {
   useLockedMonths,
   useSetTransactionLabels,
   useSettings,
+  useTransactions,
   useUpdateTransaction,
   type AccountWithBalance,
 } from '@/data';
@@ -170,6 +175,31 @@ export function useTransactionForm(
     sentParsed.ok && receivedParsed?.ok && to
       ? impliedRate(sentParsed.minor, currency, receivedParsed.minor, to.currency)
       : undefined;
+
+  // May already be recorded (SPEC §6.2, v0.47; UX_PLAN U7b): on Add, transactions the ledger
+  // already holds with this amount on this account (either side) within ±2 days, the closest
+  // first. Not on Edit (it would match itself) nor from the Inbox (it offers Merge).
+  const checkDuplicates = !existing && !inbox && Boolean(form.accountId) && isValidDate(form.date);
+  const around = checkDuplicates ? duplicateWindow(form.date) : undefined;
+  const nearby = useTransactions(
+    { from: around?.from, to: around?.to, limit: 1000 },
+    { enabled: checkDuplicates },
+  );
+  const duplicates =
+    checkDuplicates && sentParsed.ok
+      ? closestFirst(
+          form.date,
+          possibleDuplicates(
+            {
+              date: form.date,
+              amount: sentParsed.minor,
+              accountId: form.accountId,
+              counterAccountId: isTransfer && form.counterAccountId ? form.counterAccountId : null,
+            },
+            nearby.data ?? [],
+          ),
+        )
+      : [];
 
   // The rate that values the foreign side in the base currency (SPEC §6.3): the one entered here,
   // else the transaction's own (when editing, same foreign currency), else the current rate if
@@ -502,6 +532,8 @@ export function useTransactionForm(
     estimateMinor,
     estimating,
     obtained,
+    // Transactions it may repeat (Add only)
+    duplicates,
     // The base-currency rate
     base,
     rateCurrency,

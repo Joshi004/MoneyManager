@@ -43,7 +43,7 @@
 | U12 | Investments (was Portfolio) | M | U4 | 🔍 | |
 | U13 | Stats (was Reports) | L | U11 | 🔍 | |
 | U14 | Month close | M | U5, U10, U11 | 🔍 | |
-| U7b | Add: may already be recorded | S | U7, U14 | ⬜ | |
+| U7b | Add: may already be recorded | S | U7, U14 | 🔍 | |
 | U15 | Categories, Settings, Backup & export, System status | M | U4 | 🟨 | |
 | U16 | Final pass: accessibility, performance, consistency | M | U1–U15 | ⬜ | |
 
@@ -2314,7 +2314,7 @@ Details ›                 accounts, tally, rates, prices (today's tables)
 
 ## Phase U7b: Add: may already be recorded
 
-**Status:** ⬜ · **Size:** S · **Depends on:** U7, U14 (built after it, in its own session) · **Decisions:** SPEC v0.47 (owner, 2026-12-23)
+**Status:** 🔍 · **Size:** S · **Depends on:** U7, U14 (built after it, in its own session) · **Decisions:** SPEC v0.47 (owner, 2026-12-23)
 
 ### In plain words
 When you add a transaction by hand that is already in the ledger, for example one you confirmed from the Inbox earlier, the Add form points it out above the save button: "May already be recorded: Swiggy · ₹450 · 21 Dec". Tap it to open that transaction; or save anyway, since two purchases of the same amount on the same day are common. Nothing is ever blocked.
@@ -2342,11 +2342,11 @@ May already be recorded: Swiggy · ₹450 · 21 Dec  (and 1 more)
 **Out:** matching other pending Inbox items from Add (the Inbox flags those once one is confirmed); a reference field on the form; any change to the Inbox's behaviour.
 
 ### 🤖 Agent checklist
-- [ ] U7b.1 Core: `packages/core/src/duplicates.ts` → `possibleDuplicates(draft: { date, amount, accountId, counterAccountId, refNo? }, transactions)`, the body of `mergeCandidates` moved unchanged; exported from `index.ts`; `mergeCandidates` calls it. Tests: reference match; amount and account within 2 days; 3 days off excluded; the counter-account side; a null amount and another account give none.
-- [ ] U7b.2 Form hook: on Add without `inbox`, `useTransactions({ from: date−2, to: date+2, limit: 1000 })` from `@/data` (R18), enabled once an account and date are set; `duplicates` derived with the parsed amount, sorted by distance in days; exposed on the hook.
-- [ ] U7b.3 Form UI: the line above the save button (`text-footnote text-muted-foreground`, `data-testid="maybe-duplicate"`), the match a link to `/transactions/:id`; whole line within the footer at 375 px.
-- [ ] U7b.4 E2E in `25-add-edit.spec.ts`: shown for the same amount and account a day apart, and Save still adds; not shown for another amount, another account, 3 days apart, or on Edit; the link opens the match after "Discard changes?". Specs 18 and 26 still pass unchanged.
-- [ ] U7b.5 `pnpm screens` (phone and Mac, Add with the line); DESIGN.md (the Add form, deduplication); completion record; status 🔍.
+- [x] U7b.1 Core: `packages/core/src/duplicates.ts` → `possibleDuplicates(draft: { date, amount, accountId, counterAccountId, refNo? }, transactions)`, the body of `mergeCandidates` moved unchanged; exported from `index.ts`; `mergeCandidates` calls it. Tests: reference match; amount and account within 2 days; 3 days off excluded; the counter-account side; a null amount and another account give none.
+- [x] U7b.2 Form hook: on Add without `inbox`, `useTransactions({ from: date−2, to: date+2, limit: 1000 })` from `@/data` (R18), enabled once an account and date are set; `duplicates` derived with the parsed amount, sorted by distance in days; exposed on the hook.
+- [x] U7b.3 Form UI: the line above the save button (`text-footnote text-muted-foreground`, `data-testid="maybe-duplicate"`), the match a link to `/transactions/:id`; whole line within the footer at 375 px.
+- [x] U7b.4 E2E in `25-add-edit.spec.ts`: shown for the same amount and account a day apart, and Save still adds; not shown for another amount, another account, 3 days apart, or on Edit; the link opens the match after "Discard changes?". Specs 18 and 26 still pass unchanged.
+- [x] U7b.5 `pnpm screens` (phone and Mac, Add with the line); DESIGN.md (the Add form, deduplication); completion record; status 🔍.
 
 ### 🧪 How you verify
 1. Add an expense of ₹450 on an account; open Add again with ₹450 on the same account for yesterday → the line names the first one.
@@ -2356,13 +2356,30 @@ May already be recorded: Swiggy · ₹450 · 21 Dec  (and 1 more)
 5. Edit a transaction, and confirm a message from the Inbox → no line.
 
 ### Completion record
-- Completed on:
+- Built in one session (2026-12-23).
+- Completed on: 2026-12-23
 - What was built (key files):
-- New dependencies:
+  - Core: `packages/core/src/duplicates.ts` (new, exported from `index.ts`): `possibleDuplicates(draft: { date, amount, accountId, counterAccountId, refNo? }, transactions)`, the body of `mergeCandidates` moved unchanged (the same reference of 6+ characters, else the same amount, the same account on either side and a date within ±2 days, in the order given); `DUPLICATE_WINDOW_DAYS` (2), `duplicateWindow(date)` → `{ from, to }`, `closestFirst(date, matches)` (by distance in days, stable). `packages/parsers/src/items.ts` `mergeCandidates(item, transactions)` now returns `possibleDuplicates(item.draft, transactions)`; its signature and `MergeCandidate` are unchanged, and `routes/inbox.tsx` is untouched.
+  - Form hook (`components/transaction-form/use-transaction-form.ts`): on Add without `inbox`, once an account and a valid date are set, `useTransactions({ from: date−2, to: date+2, limit: 1000 }, { enabled })` from `@/data` (R18); `duplicates` = `closestFirst(date, possibleDuplicates({ date, amount: the parsed amount, accountId, counterAccountId: a transfer's To }, …))`, empty until the amount parses; exposed on the hook.
+  - Form UI (`transaction-form.tsx`): `MaybeDuplicate`, right above the save button (`data-testid="maybe-duplicate"`, `role="status"`, `text-footnote text-muted-foreground`): "May already be recorded: ‹match› (and N more)"; the match is a `Link` to `/transactions/:id` (replace, as Record refund does the other way), and while the form is dirty a click asks **Discard changes?** first (its own `Confirm`: the route's blocker only sees Back). `lib/transaction-form.ts` `duplicateText(t, { accounts, categories }, money)`: the merchant, else the category path (a transfer: "From → To"; a trade: its type), the amount with its currency, the day (`dayLabel`).
+  - Tests: core `duplicates.test.ts` (7: reference match, amount and account within 2 days, 3 days off excluded, the counter-account side both ways, a null amount and another account or amount give none, the window over a month end, the order); web `transaction-form.test.ts` (+2, `duplicateText`); parsers' `mergeCandidates` test unchanged and passing. E2E `25-add-edit.spec.ts` (+2): the line for the same amount and account on the same day and a day apart, gone 3 days apart, for another amount and another account, Save still adds (two in the ledger), "(and 1 more)", the match opening after **Discard changes?** (Keep editing keeps the amount), none on Edit though the other one matches; on a phone at 375 px the line fits and sits above the save button. Specs 18 and 26 unchanged.
+  - Screens: `add-maybe-duplicate` in `e2e/screens/pages.ts` (Fresh Mart's ₹4,820.50 on the Rewards Card typed again for the 3rd).
+  - Docs: DESIGN.md §1 (core `duplicates.ts`, parsers' `mergeCandidates`), §7 the Add form's "May already be recorded" and `duplicateText`, §8 a decision row, §9 the E2E row, §22 Merge's rule shared with Add; README's Add section.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
-- Checks:
+  - No SPEC change (v0.47 already says it). The plan put the sorting in the hook; it is core's `closestFirst`, with `duplicateWindow` for the fetch, both pure and tested. Among matches equally far, the API's order (newest first) is kept.
+  - The day reads as the app's day headings (`dayLabel`: "Today", "Yesterday", "Mon 21 Dec") rather than the design's "21 Dec"; the amount follows U1 ("₹450", "₹4,820.50").
+  - On touch the line sits between the keypad and the save button (directly above Save, as designed).
+  - A foreign spend is checked with its account amount (the estimate until the actual charge is typed); trades are checked by the same rule (named by their type).
+- Decided by the agent for the owner (2026-12-23, to review): the day as "Today / Yesterday / Mon 21 Dec" (one date style across the app); `role="status"` on the line so a screen reader hears it appear; the match opens with `replace` (Back from it goes to the page under Add, not to the discarded Add).
 - Known issues / follow-ups:
+  - An Add opened with a prefilled amount (from the URL) and not yet changed isn't dirty, so the link opens the match without asking (nothing typed is lost).
+  - As in the Inbox, a match through the other account of a cross-currency transfer compares amounts in different currencies (the rule is unchanged, by design of this phase).
+  - Pending Inbox items aren't matched from Add (out of scope: the Inbox flags them once one is confirmed).
+  - 🙋 Owner: approve the deploy (no migration); run 🧪.
+- Checks: `pnpm format:check`, `typecheck` (e2e included), `lint` clean; `pnpm test`: core 599 (+7), parsers 88, API 258, web 297 (+2), import 24, sms-sweep 27 (all pass); `pnpm build` main chunk 1,033.52 kB (gzip 327.30 kB; was 1,031.17: the line, `duplicateText` and core's `duplicates.ts`), `@mm/parsers` still lazy; `pnpm test:e2e` 214 passed (full suite; +2 in `25-add-edit`, 18 and 26 unchanged); `pnpm screens -g add` 67 passed, axe clean; `add-maybe-duplicate` looked at on the phone 430 × 932 (light, dark) and desktop 1440 × 900 (dark): one line above the button, the match in the link colour.
 - Notes for the next phase:
+  - U15 Session B/C and U16: the line's test id is `maybe-duplicate`; `possibleDuplicates`/`closestFirst`/`duplicateWindow` are in core for any other screen that records by hand. Specs that add two equal amounts on one account within 2 days now see the line above Save (no existing spec's locators were affected).
 - Owner verified on:
 
 ---

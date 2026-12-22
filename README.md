@@ -107,6 +107,7 @@ Home shows how this month's spending is going, in INR:
 - **Account and date:** the chips above the amount; tap to change.
 - **Category:** the suggestions, or **All** for the icons. A category with sub-categories shows them, plus **Other** for the category itself ("Food › Other"). On the Mac, type to search.
 - **Details:** merchant, note and labels, collapsed; its line says what's filled in.
+- **May already be recorded** (U7b): when the ledger already has a transaction with the same amount on the same account within 2 days (say, one confirmed from the Inbox), a line above the save button names it ("Swiggy · ₹450 · Yesterday"). Tap it to open that one, or save anyway: nothing is blocked. Not shown on Edit or for an Inbox message, which has Merge.
 - **Edit** (tap a transaction): the same form, with **⋯** for **Record refund** (expenses) and **Delete transaction**, and the bank message under **From message** when it came from the Inbox.
 - **Keys on the Mac:** Enter saves, ⌘Enter saves and starts the next one, Esc closes. Leaving with unsaved changes (Esc, ✕ or Back) asks first.
 

@@ -109,6 +109,15 @@ export function screenPages(ids: {
       },
     },
     { name: 'add-transfer', path: '/add?type=transfer' },
+    // U7b: Add points out Fresh Mart's ₹4,820.50 on the card (the 2nd), typed again for the 3rd.
+    {
+      name: 'add-maybe-duplicate',
+      path: `/add?accountId=${ids.card}&date=${thisMonth()}-03`,
+      act: async (page) => {
+        await page.getByLabel('Amount', { exact: true }).fill('4820.50');
+        await expect(page.getByTestId('maybe-duplicate')).toBeVisible();
+      },
+    },
     {
       name: 'edit-message',
       path: `/transactions/${ids.messageTxn}`,

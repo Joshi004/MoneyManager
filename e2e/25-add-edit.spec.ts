@@ -12,6 +12,7 @@ import {
   pickCategory,
   selectAccount,
   setCurrency,
+  setDate,
   reviewForm,
 } from './helpers';
 
@@ -189,6 +190,85 @@ test('Back with unsaved changes asks first; Esc closes, asking only when somethi
   await expect(page).toHaveURL(/\/transactions$/);
 });
 
+/** A date `days` from today in Dubai, `YYYY-MM-DD`. */
+const shifted = (days: number) =>
+  new Date(Date.parse(`${YMD}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+test('U7b: Add points out a transaction that may already be recorded, and still saves', async ({
+  page,
+}) => {
+  const accounts = (await (await page.request.get('/api/accounts')).json()) as Array<{
+    id: string;
+    name: string;
+  }>;
+  const bankId = accounts.find((a) => a.name === BANK)!.id;
+  const res = await page.request.post('/api/transactions', {
+    data: {
+      date: YMD,
+      type: 'expense',
+      accountId: bankId,
+      amount: 4_321_00,
+      categoryId: await categoryId(page, 'Shopping'),
+      merchant: 'E2E DUPE',
+    },
+  });
+  expect(res.status()).toBe(201);
+
+  await page.goto('/transactions');
+  await page.keyboard.press('n');
+  await expect(panel(page)).toBeVisible();
+  await chooseType(page, 'Expense');
+  await selectAccount(page, 'Account', BANK);
+  const line = page.getByTestId('maybe-duplicate');
+  await amount(page).fill('4321');
+  // Same day, then a day apart: named with its amount and day.
+  await expect(line).toHaveText('May already be recorded: E2E DUPE · ₹4,321 · Today');
+  await setDate(page, shifted(-1));
+  await expect(line).toContainText('E2E DUPE · ₹4,321 · Today');
+  // Three days apart, another amount, another account: gone.
+  await setDate(page, shifted(-3));
+  await expect(line).toBeHidden();
+  await setDate(page, YMD);
+  await expect(line).toBeVisible();
+  await amount(page).fill('4322');
+  await expect(line).toBeHidden();
+  await amount(page).fill('4321');
+  await expect(line).toBeVisible();
+  await selectAccount(page, 'Account', CARD);
+  await expect(line).toBeHidden();
+  await selectAccount(page, 'Account', BANK);
+  await expect(line).toBeVisible();
+
+  // Saving is never blocked.
+  await pickCategory(page, 'Shopping');
+  await page.getByRole('button', { name: 'Add expense' }).click();
+  await expectToast(page, 'Added');
+  await expect(panel(page)).toBeHidden();
+  const list = (await (
+    await page.request.get(`/api/transactions?accountId=${bankId}&from=${YMD}&to=${YMD}`)
+  ).json()) as Array<{ amount: number }>;
+  expect(list.filter((t) => t.amount === 4_321_00)).toHaveLength(2);
+
+  // Now two: the closest named, "and 1 more"; the match opens after Discard changes?.
+  await page.keyboard.press('n');
+  await expect(panel(page)).toBeVisible();
+  await selectAccount(page, 'Account', BANK);
+  await amount(page).fill('4321');
+  await expect(line).toContainText('(and 1 more)');
+  await line.getByRole('link').click();
+  const ask = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(amount(page)).toHaveValue(/^4,?321$/);
+  await line.getByRole('link').click();
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('heading', { name: 'Edit expense' })).toBeVisible();
+  await expect(page).toHaveURL(/\/transactions\/[^/?]+$/);
+  // On Edit there is no line, though the other one matches it.
+  await expect(amount(page)).toHaveValue(/^4,?321(\.00)?$/);
+  await expect(line).toBeHidden();
+});
+
 test('🧪 7: Record refund prefills the category, account and merchant', async ({ page }) => {
   const accounts = (await (await page.request.get('/api/accounts')).json()) as Array<{
     id: string;
@@ -338,6 +418,25 @@ test.describe('on a phone', () => {
 
     await page.goto('/transactions?q=E2E%20KEYPAD');
     await expect(row(page, 'E2E KEYPAD')).toContainText('₹165');
+  });
+
+  test('U7b: the "May already be recorded" line fits the footer at 375 px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/add');
+    const keypad = page.getByRole('group', { name: 'Keypad' });
+    for (const key of ['4', '3', '2', '1']) {
+      await keypad.getByRole('button', { name: key, exact: true }).click();
+    }
+    await selectAccount(page, 'Account', BANK);
+    const line = page.getByTestId('maybe-duplicate');
+    // Both are today: the newest (the one saved from the form, without a merchant) first.
+    await expect(line).toContainText('Shopping · ₹4,321 · Today (and 1 more)');
+    const box = (await line.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    // It sits right above the save button.
+    const save = (await page.getByRole('button', { name: 'Add expense' }).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(save.y);
   });
 
   test('From message opens in the sheet (a press on it is not a swipe)', async ({ page }) => {

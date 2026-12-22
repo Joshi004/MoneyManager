@@ -11,7 +11,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { CurrencySheet } from '@/components/currency-sheet';
 import { InboxFormActions } from '@/components/inbox/form-actions';
 import { MoneyInput } from '@/components/money-input';
@@ -31,7 +31,7 @@ import { useMoney } from '@/lib/format';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
 import { isTypingTarget } from '@/lib/hotkeys';
 import { useLayout } from '@/lib/layout';
-import { lastAccountKind, refundHref } from '@/lib/transaction-form';
+import { duplicateText, lastAccountKind, refundHref } from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 import { AccountChip, AccountSheet } from './account-sheet';
 import { AmountField } from './amount-field';
@@ -133,6 +133,8 @@ export function TransactionForm({
   const [categoriesOpen, setCategoriesOpen] = useState(!coarse && !existing && !inbox);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // "May already be recorded": the match to open once unsaved input is discarded.
+  const [openMatch, setOpenMatch] = useState<string | null>(null);
 
   const isNew = !existing && !inbox;
   // Add starts in the amount. The panel's own initial focus can't do it while the data loads
@@ -545,9 +547,21 @@ export function TransactionForm({
               </Button>
             </div>
           ) : (
-            <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
-              {submitLabel}
-            </Button>
+            <>
+              {isNew && f.duplicates.length > 0 ? (
+                <MaybeDuplicate
+                  f={f}
+                  data={data}
+                  onOpen={(id) => {
+                    if (f.dirty) setOpenMatch(id);
+                    else void navigate(`/transactions/${id}`, { replace: true });
+                  }}
+                />
+              ) : null}
+              <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
+                {submitLabel}
+              </Button>
+            </>
           )}
         </fieldset>
       </form>
@@ -597,6 +611,23 @@ export function TransactionForm({
         onSelect={f.changeCurrency}
       />
       <Confirm
+        open={openMatch !== null}
+        onOpenChange={(o) => {
+          if (!o) setOpenMatch(null);
+        }}
+        title="Discard changes?"
+        description="What you've entered here will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        destructive
+        onConfirm={() => {
+          const id = openMatch;
+          setOpenMatch(null);
+          // Edit takes Add's place in history, as Record refund does the other way.
+          if (id) void navigate(`/transactions/${id}`, { replace: true });
+        }}
+      />
+      <Confirm
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="Delete this transaction?"
@@ -629,6 +660,48 @@ export function InlineClose({ onClose }: { onClose: () => void }) {
 }
 
 type Model = ReturnType<typeof useTransactionForm>;
+
+/**
+ * May already be recorded (SPEC §6.2, v0.47; UX_PLAN U7b): above Add's save button, the closest
+ * transaction in the ledger with this amount on this account within ±2 days, "and N more" when
+ * there are several. The match opens that transaction; saving is never blocked.
+ */
+function MaybeDuplicate({
+  f,
+  data,
+  onOpen,
+}: {
+  f: Model;
+  data: TransactionFormData;
+  onOpen: (id: string) => void;
+}) {
+  const money = useMoney();
+  const [first] = f.duplicates;
+  if (!first) return null;
+  const more = f.duplicates.length - 1;
+  return (
+    <p
+      data-testid="maybe-duplicate"
+      role="status"
+      className="flex flex-wrap items-center gap-x-1 text-footnote text-muted-foreground"
+    >
+      <span>May already be recorded:</span>{' '}
+      <Link
+        to={`/transactions/${first.id}`}
+        replace
+        className={cn(LINK_BUTTON, 'max-w-full min-w-0')}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onOpen(first.id);
+        }}
+      >
+        <span className="truncate">{duplicateText(first, data, money)}</span>
+      </Link>
+      {more > 0 ? <span> (and {more} more)</span> : null}
+    </p>
+  );
+}
 
 /**
  * A spend in another currency (SPEC §6.3): the account amount, estimated from the day's rate

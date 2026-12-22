@@ -9,11 +9,15 @@ import {
   toDecimalString,
   TXN_TYPES,
   type Account,
+  type Category,
   type InboxDraft,
   type Transaction,
   type TxnType,
 } from '@mm/core';
 import type { LastAccountKind } from '@/data';
+import { categoryPath } from './categories';
+import { dayLabel } from './dates';
+import { TXN_TYPE_LABEL } from './labels';
 
 export interface FormState {
   type: TxnType;
@@ -277,4 +281,40 @@ export function detailsSummary({
 /** "HDFC ··4321": an account as the form's chips and sheets name it. */
 export function accountName(a: { name: string; last4: string | null }): string {
   return a.last4 ? `${a.name} ··${a.last4}` : a.name;
+}
+
+/**
+ * A transaction Add may be repeating (SPEC §6.2, v0.47), as the line above Save names it:
+ * "Swiggy · ₹450.00 · Yesterday". The merchant, else the category (a transfer: its two accounts;
+ * a trade: its type), the amount with its currency, and the day.
+ */
+export function duplicateText(
+  t: Pick<
+    Transaction,
+    | 'type'
+    | 'merchant'
+    | 'categoryId'
+    | 'accountId'
+    | 'counterAccountId'
+    | 'amount'
+    | 'currency'
+    | 'date'
+  >,
+  {
+    accounts,
+    categories,
+  }: { accounts: readonly { id: string; name: string }[]; categories: readonly Category[] },
+  money: (minor: number, currency: string) => string,
+  today: string = todayLocal(),
+): string {
+  const nameOf = (id: string | null) =>
+    accounts.find((a) => a.id === id)?.name ?? 'Unknown account';
+  const what =
+    t.type === 'transfer'
+      ? `${nameOf(t.accountId)} → ${nameOf(t.counterAccountId)}`
+      : t.merchant?.trim() ||
+        (t.type === 'investment' || t.type === 'redemption'
+          ? TXN_TYPE_LABEL[t.type]
+          : categoryPath(categories, t.categoryId) || 'Uncategorized');
+  return [what, money(t.amount, t.currency), dayLabel(t.date, today)].join(' · ');
 }

@@ -14,12 +14,11 @@ import type {
   Transaction,
   TxnType,
 } from '@mm/core';
+import { possibleDuplicates } from '@mm/core';
 import { eventTime, group, side, type Group, type Row } from './group';
 import { matchAccount, type MatchAccount, type MatchFlag } from './match';
 import { OFFSET_MIN, parse, type Parsed } from './parse';
 import { suggest } from './suggest';
-
-const DAY = 86400000;
 
 export type InboxAccount = MatchAccount & Pick<Account, 'currency' | 'holderNames'>;
 export type InboxCategory = Pick<Category, 'id' | 'name' | 'parentId' | 'kind' | 'archivedAt'>;
@@ -424,22 +423,12 @@ export type MergeCandidate = Pick<
 
 /**
  * Existing transactions an item may already be (SPEC §6.7): the same reference number, else the
- * same account and amount within ±2 days. Only suggested; the owner merges.
+ * same account and amount within ±2 days (core's `possibleDuplicates`, shared with Add). Only
+ * suggested; the owner merges.
  */
 export function mergeCandidates<T extends MergeCandidate>(
   item: InboxItem,
   transactions: readonly T[],
 ): T[] {
-  const d = item.draft;
-  const ref = letters(d.refNo);
-  const day = Date.parse(`${d.date}T00:00:00Z`);
-  return transactions.filter((t) => {
-    if (ref.length >= 6 && letters(t.refNo) === ref) return true;
-    if (d.amount === null || t.amount !== d.amount) return false;
-    const accounts = [t.accountId, t.counterAccountId];
-    const sameAccount =
-      (d.accountId && accounts.includes(d.accountId)) ||
-      (d.counterAccountId && accounts.includes(d.counterAccountId));
-    return Boolean(sameAccount) && Math.abs(Date.parse(`${t.date}T00:00:00Z`) - day) <= 2 * DAY;
-  });
+  return possibleDuplicates(item.draft, transactions);
 }

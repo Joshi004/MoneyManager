@@ -5,6 +5,7 @@ import {
   defaultAccountId,
   detailsSummary,
   draftState,
+  duplicateText,
   editState,
   isForeign,
   lastAccountKind,
@@ -296,6 +297,45 @@ describe('refundHref', () => {
     );
     expect(refundHref({ categoryId: null, accountId: 'hdfc', merchant: null })).toBe(
       '/add?type=refund&accountId=hdfc',
+    );
+  });
+});
+
+describe('duplicateText (SPEC §6.2, v0.47)', () => {
+  const accounts = [
+    { id: 'bank', name: 'HDFC Bank' },
+    { id: 'card', name: 'Axis Card' },
+  ];
+  const categories = [
+    { id: 'food', name: 'Food', parentId: null },
+    { id: 'groceries', name: 'Groceries', parentId: 'food' },
+  ] as unknown as Parameters<typeof duplicateText>[1]['categories'];
+  const money = (minor: number, currency: string) => `${currency} ${minor / 100}`;
+  const t = {
+    type: 'expense' as const,
+    merchant: 'Swiggy',
+    categoryId: 'groceries',
+    accountId: 'card',
+    counterAccountId: null,
+    amount: 45000,
+    currency: 'INR',
+    date: '2026-12-21',
+  };
+  const text = (over: Partial<typeof t> | Record<string, unknown>) =>
+    duplicateText({ ...t, ...over } as typeof t, { accounts, categories }, money, '2026-12-22');
+
+  it('names the merchant, the amount and the day', () => {
+    expect(text({})).toBe('Swiggy · INR 450 · Yesterday');
+    expect(text({ date: '2026-12-18' })).toBe('Swiggy · INR 450 · Fri 18 Dec');
+  });
+  it('falls back to the category path, a transfer to its accounts, a trade to its type', () => {
+    expect(text({ merchant: ' ' })).toBe('Food › Groceries · INR 450 · Yesterday');
+    expect(text({ merchant: null, categoryId: null })).toBe('Uncategorized · INR 450 · Yesterday');
+    expect(
+      text({ type: 'transfer', merchant: null, accountId: 'bank', counterAccountId: 'card' }),
+    ).toBe('HDFC Bank → Axis Card · INR 450 · Yesterday');
+    expect(text({ type: 'investment', merchant: null, categoryId: null })).toBe(
+      'Invest · INR 450 · Yesterday',
     );
   });
 });
