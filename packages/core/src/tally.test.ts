@@ -370,6 +370,19 @@ describe('computeTally: transfers', () => {
       unaccountedSpend: 0,
     });
     expect(result.accounts.find((r) => r.accountId === 'investments')!.inTotalCash).toBe(false);
+    expect(result.totals.netInvestedOther).toBe(8_000_00);
+  });
+
+  it('keeps Net invested in other assets apart from buys of holdings (SPEC v0.41)', () => {
+    const result = matching({
+      accounts: [account('hdfc', 'bank', 50_000_00), account('gold', 'other')],
+      transactions: [
+        t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'gold', amount: 10_000_00 }),
+        t({ type: 'transfer', accountId: 'gold', counterAccountId: 'hdfc', amount: 10_000_00 }),
+        t({ type: 'investment', accountId: 'hdfc', amount: 5_000_00, categoryId: null }),
+      ],
+    });
+    expect(result.totals).toMatchObject({ netInvested: 5_000_00, netInvestedOther: 0 });
   });
 });
 
@@ -603,6 +616,29 @@ describe('computeTally: Asset Value from month-end prices (Phase 8.7, SPEC v0.21
       previous: { legacyTotalCash: 1_00_000_00, assetValue: 7_00_000_00, otherIncluded: true },
     });
     expect(r.legacy.marketGain).toBe(10_000_00);
+  });
+
+  it('adds the opening value of an other account opened this month, so it is no market gain (v0.41)', () => {
+    // Gold is opened on the 5th with ₹40,000 and is worth ₹45,000 at month-end: ₹5,000 gain.
+    const gold = account('gold', 'other', 40_000_00, { openingDate: `${M}-05` });
+    const r = tally({
+      accounts: [...accounts, gold],
+      transactions,
+      snapshots: new Map([...snapshots, ['gold', 45_000_00]]),
+      portfolio,
+      previous: { legacyTotalCash: 1_00_000_00, assetValue: 7_00_000_00, otherIncluded: true },
+    });
+    expect(r.legacy.assetValue).toBe(7_85_000_00);
+    expect(r.legacy.marketGain).toBe(15_000_00);
+    // An imported previous month already adds every other account's opening: unchanged.
+    const imported = tally({
+      accounts: [...accounts, gold],
+      transactions,
+      snapshots: new Map([...snapshots, ['gold', 45_000_00]]),
+      portfolio,
+      previous: { legacyTotalCash: 1_00_000_00, assetValue: 2_00_000_00, otherIncluded: false },
+    });
+    expect(imported.legacy.marketGain).toBe(15_000_00);
   });
 
   it('blocks the lock while a held instrument has no month-end price', () => {

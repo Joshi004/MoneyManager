@@ -32,11 +32,21 @@ export function useLockedMonths(): (date: string | null | undefined) => boolean 
 }
 
 /** A month's tally: live while open, the stored figures once locked. */
-export function useMonth(month: string) {
+export function useMonth(month: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: keys.month(month),
     queryFn: () => request<MonthDetail>('GET', `/months/${month}`),
+    enabled: options.enabled ?? true,
   });
+}
+
+/**
+ * The months behind the Net worth page (SPEC §6.6, v0.41): each stored month-end net worth and
+ * the figures of its bridge, from the months list (one query, shared with Month close). The
+ * mapping into bridges and the history is core's (`bridgeFromHeadlines`, `historySeries`).
+ */
+export function useNetWorthMonths() {
+  return useMonths();
 }
 
 /** Month changes can create transactions (gaps) and change what's locked. */

@@ -150,7 +150,16 @@ describe('imported months', () => {
     expect(byMonth.get('2019-04')).toMatchObject({
       status: 'locked',
       kind: 'snapshot_only',
-      headline: { totalCash: 100_000_00, countedExpense: 3_000_00, unaccountedSpend: 500_00 },
+      headline: {
+        totalCash: 100_000_00,
+        countedExpense: 3_000_00,
+        unaccountedSpend: 500_00,
+        // SPEC v0.41: the sheet has no FX figure (0 by convention); Passive Income is the market.
+        fxEffect: 0,
+        assetValue: 200_000_00,
+        marketGain: 2_500_00,
+        cashAssetEq: 300_000_00,
+      },
     });
   });
 

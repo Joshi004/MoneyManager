@@ -151,7 +151,9 @@ interface ResolvedRates {
  * The month-end and opening rates for the foreign currencies of a month (SPEC §6.4). Missing
  * ones are fetched once for the month's (or previous month's) last day, else the latest rate is
  * used. They're saved only for an ended month (`persist`), so the current month's draft never
- * stores a rate that would go stale.
+ * stores a rate that would go stale. A month that hasn't ended takes the latest stored rate as
+ * its closing rate and fetches only when there is none (SPEC v0.41): the draft then uses the same
+ * rates as today's net worth, and the Net worth page makes no outbound request per visit.
  */
 export async function ensureMonthRates(
   db: Db,
@@ -166,17 +168,21 @@ export async function ensureMonthRates(
   const own = new Map(rows.filter((r) => r.month === month).map((r) => [r.currency, r]));
   const prev = new Map(rows.filter((r) => r.month === previous).map((r) => [r.currency, r]));
 
-  const needClosing = currencies.filter((c) => !own.has(c));
-  const needOpening = currencies.filter((c) => !prev.has(c) && own.get(c)?.openingRate == null);
-  const [fetchedClosing, fetchedOpening] = await Promise.all([
-    fetchCross(env, lastDayOfMonth(month), needClosing, base),
-    fetchCross(env, lastDayOfMonth(previous), needOpening, base),
-  ]);
   let latest: Awaited<ReturnType<typeof loadRates>> | undefined;
   const latestCross = async (c: string) => {
     latest ??= await loadRates(db);
     return currentCross(latest, c, base);
   };
+  let needClosing = currencies.filter((c) => !own.has(c));
+  if (!persist && needClosing.length > 0) {
+    const withLatest = await Promise.all(needClosing.map(async (c) => !!(await latestCross(c))));
+    needClosing = needClosing.filter((_, i) => !withLatest[i]);
+  }
+  const needOpening = currencies.filter((c) => !prev.has(c) && own.get(c)?.openingRate == null);
+  const [fetchedClosing, fetchedOpening] = await Promise.all([
+    fetchCross(env, lastDayOfMonth(month), needClosing, base),
+    fetchCross(env, lastDayOfMonth(previous), needOpening, base),
+  ]);
 
   const now = nowIso();
   const result: ResolvedRates = { rates: [], closing: {}, opening: {} };

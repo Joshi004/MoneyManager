@@ -94,6 +94,10 @@ monthsRoute.get('/', async (c) => {
                 netInvested: r.netInvested ?? 0,
                 fxEffect: r.fxEffect ?? 0,
                 unaccountedSpend: r.unaccountedSpend ?? 0,
+                assetValue: r.assetValue ?? null,
+                marketGain: r.marketGain ?? null,
+                // The month-end net worth, by the same rule as reports (SPEC v0.41).
+                cashAssetEq: r.totalCash + (r.assetValue ?? 0),
               }
             : null,
       };

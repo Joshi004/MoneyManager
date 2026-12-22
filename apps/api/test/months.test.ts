@@ -147,6 +147,12 @@ describe('locking', () => {
       headline: { totalCash: 98_000_00, countedExpense: 2_000_00, unaccountedSpend: 0 },
     });
     expect(list.find((m) => m.month === PREV)).toMatchObject({ status: 'open', headline: null });
+    // SPEC v0.41: the month-end net worth for the Net worth page (no holdings, no other accounts).
+    expect(list.find((m) => m.month === LAST)!.headline).toMatchObject({
+      assetValue: 0,
+      marketGain: 0,
+      cashAssetEq: 98_000_00,
+    });
     expect(list.map((m) => m.month)).toEqual([...list.map((m) => m.month)].sort().reverse());
     expect((await lock()).status).toBe(409);
   });
@@ -316,6 +322,23 @@ describe('month-end rates', () => {
     expect(d.tally.accounts[0]!.openingBase).toBe(232_811_44);
   });
 
+  it("uses the latest stored rate for the current month's draft, without fetching (v0.41)", async () => {
+    const spy = stubRates({});
+    await env.DB.prepare(
+      "INSERT INTO fx_rates (id, currency, rate_scaled, rate_date, source, created_at, updated_at) VALUES ('0194f000-0000-7000-8000-00000000aaa1','INR',855000000000,'2026-12-01','jsdelivr','x','x'), ('0194f000-0000-7000-8000-00000000aaa2','AED',36725000000,'2026-12-01','peg','x','x')",
+    ).run();
+    await aedScenario();
+    const d = await detail(CURRENT);
+    expect(d.rates[0]).toMatchObject({ closingRate: AED_INR, closingSource: 'latest' });
+    const urls = spy.mock.calls.map(([u]) => String(u instanceof Request ? u.url : u));
+    expect(urls.some((u) => u.includes(`@${lastDayOfMonth(CURRENT)}/`))).toBe(false);
+    // Nothing is stored for a month that hasn't ended.
+    const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM month_rates WHERE month = ?')
+      .bind(CURRENT)
+      .first<{ n: number }>();
+    expect(stored!.n).toBe(0);
+  });
+
   it('falls back to the latest stored rate when no source answers', async () => {
     stubRates({});
     await env.DB.prepare(
@@ -382,5 +405,22 @@ describe('month-end rates', () => {
     const d = await detail();
     expect(d.tally.unconvertedCount).toBe(1);
     expect(d.canLock).toBe(false);
+  });
+});
+
+describe('an other account opened this month (SPEC v0.41)', () => {
+  it('adds its opening value to the previous Asset Value, so it is no market gain', async () => {
+    const hdfc = await hdfcScenario();
+    await putSnapshots([{ accountId: hdfc.id, balance: 98_000_00 }]);
+    expect((await lock()).status).toBe(200);
+    await createAccount({
+      name: 'Gold',
+      type: 'other',
+      openingBalance: 40_000_00,
+      openingDate: `${CURRENT}-01`,
+    });
+    const d = await detail(CURRENT);
+    expect(d.tally.legacy).toMatchObject({ assetValue: 40_000_00, marketGain: 0 });
+    expect(d.tally.totals.netInvestedOther).toBe(0);
   });
 });

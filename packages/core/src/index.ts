@@ -17,6 +17,7 @@ export * from './investments';
 export * from './money';
 export * from './month-prices';
 export * from './net-worth';
+export * from './net-worth-bridge';
 export * from './portfolio-edit';
 export * from './prices';
 export * from './kite';

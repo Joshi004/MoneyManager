@@ -65,6 +65,8 @@ export function useUpdatePrices() {
         qc.invalidateQueries({ queryKey: keys.portfolio }),
         qc.invalidateQueries({ queryKey: keys.instruments }),
         qc.invalidateQueries({ queryKey: keys.jobs }),
+        // The current month's draft values the holdings at current prices (Net worth's bridge).
+        qc.invalidateQueries({ queryKey: ['months'] }),
       ]),
   });
 }

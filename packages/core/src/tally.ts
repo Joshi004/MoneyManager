@@ -111,6 +111,11 @@ export interface TallyTotals {
   /** Expenses − refunds (gaps recorded as "Unaccounted" included). */
   countedExpense: number;
   netInvested: number;
+  /**
+   * The part of Net invested made of transfers between Total Cash and `other` accounts (SPEC
+   * v0.41), signed like it. Absent on tallies stored before v0.41.
+   */
+  netInvestedOther?: number;
   conversionDifference: number;
   fxRevaluation: number;
   /** FX revaluation + conversion differences (positive = gain). */
@@ -277,6 +282,7 @@ export function computeTally(input: TallyInput): MonthTally {
   let expenses = 0;
   let refunds = 0;
   let netInvested = 0;
+  let netInvestedOther = 0;
   let conversionDifference = 0;
   const tcTxns: (TallyTransaction & { baseAmount: number })[] = [];
   for (const t of inM) {
@@ -284,8 +290,15 @@ export function computeTally(input: TallyInput): MonthTally {
       const fromTc = isTc(t.accountId) && applies(t, t.accountId);
       const toTc = isTc(t.counterAccountId) && applies(t, t.counterAccountId);
       if (fromTc && toTc) conversionDifference += receivedBase(t) - sentBase(t);
-      else if (fromTc && isOther(t.counterAccountId)) netInvested += sentBase(t);
-      else if (toTc && isOther(t.accountId)) netInvested -= receivedBase(t);
+      else if (fromTc && isOther(t.counterAccountId)) {
+        const sent = sentBase(t);
+        netInvested += sent;
+        netInvestedOther += sent;
+      } else if (toTc && isOther(t.accountId)) {
+        const received = receivedBase(t);
+        netInvested -= received;
+        netInvestedOther -= received;
+      }
       continue;
     }
     if (!isTc(t.accountId) || !applies(t, t.accountId)) continue;
@@ -329,8 +342,15 @@ export function computeTally(input: TallyInput): MonthTally {
     // SPEC v0.21: the holdings at month-end prices + the `other` accounts' closing balances.
     const otherRows = rows.filter((r) => !r.inTotalCash);
     const otherValue = sum(otherRows.map(closingOf));
-    if (!input.previous?.otherIncluded)
-      previousAssetValue += sum(otherRows.map((r) => r.openingBase));
+    // Their opening values join the previous Asset Value when it doesn't count them: an imported
+    // (or missing) previous figure, or an account opened this month (SPEC v0.41), so the value an
+    // asset starts with isn't market gain.
+    const openedInMonth = (r: TallyAccountRow) =>
+      (byId.get(r.accountId)?.openingDate ?? '') >= `${month}-01`;
+    const notInPrevious = input.previous?.otherIncluded
+      ? otherRows.filter(openedInMonth)
+      : otherRows;
+    previousAssetValue += sum(notInPrevious.map((r) => r.openingBase));
     assetValue = input.portfolio.value + otherValue;
     parts = { portfolioValue: input.portfolio.value, otherValue };
   }
@@ -347,6 +367,7 @@ export function computeTally(input: TallyInput): MonthTally {
       refunds,
       countedExpense,
       netInvested,
+      netInvestedOther,
       conversionDifference,
       fxRevaluation,
       fxEffect,
@@ -487,8 +508,15 @@ export interface MonthHeadline {
   income: number;
   countedExpense: number;
   netInvested: number;
+  /** 0 for an imported month by convention: the sheet's Deficit holds it (SPEC v0.41). */
   fxEffect: number;
   unaccountedSpend: number;
+  /** The holdings and `other` accounts at month-end (SPEC §6.4); null when not stored. */
+  assetValue: number | null;
+  /** Asset Value − previous Asset Value − Net invested; for an imported month the sheet's Passive Income. */
+  marketGain: number | null;
+  /** The month-end net worth: Total Cash + Asset Value (0 when not stored), as in reports. */
+  cashAssetEq: number;
 }
 
 export interface MonthListItem {
