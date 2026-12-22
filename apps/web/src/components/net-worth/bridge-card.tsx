@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { useCompactMoney, useMoney } from '@/lib/format';
 import { monthLabel } from '@/lib/dates';
-import { PART_LABEL, monthEndLabel, signedAmount } from '@/lib/net-worth';
+import { PART_LABEL, keepSignWithAmount, monthEndLabel, signedAmount } from '@/lib/net-worth';
 import { Waterfall } from './waterfall';
 
 /** The parts a month without a stored opening still knows (its market figure needs one). */
@@ -51,7 +51,7 @@ export function NetWorthBridgeView({
     return (
       <div className="flex flex-col gap-3">
         <p className="text-body" data-testid="nw-bridge-sentence">
-          {sentence}
+          {keepSignWithAmount(sentence)}
         </p>
         <Waterfall
           bridge={bridge}

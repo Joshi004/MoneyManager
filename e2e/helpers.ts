@@ -321,8 +321,11 @@ export async function netWorthFigure(page: Page): Promise<number> {
 export type BridgeRow =
   'opening' | 'saved' | 'market' | 'currency' | 'unaccounted' | 'other' | 'closing';
 
-/** A waterfall row's figure in whole rupees, signed; null for "not available" (UX_PLAN U11.4). */
-export async function bridgeValue(page: Page, row: BridgeRow): Promise<number | null> {
+/**
+ * A waterfall row's figure in whole rupees, signed; null for "not available" (UX_PLAN U11.4).
+ * Pass a sheet (a dialog) to read its waterfall rather than the page's.
+ */
+export async function bridgeValue(page: Page | Locator, row: BridgeRow): Promise<number | null> {
   const text = await page.getByTestId('nw-bridge').getByTestId(`nw-bridge-${row}`).textContent();
   if (text?.includes('not available')) return null;
   return rupees(text);
@@ -333,5 +336,7 @@ export async function classValue(
   page: Page,
   cls: 'cash' | 'stocks' | 'funds' | 'lent' | 'other' | 'debt',
 ): Promise<number> {
-  return rupees(await page.getByTestId(`nw-class-${cls}`).textContent());
+  return rupees(
+    await page.getByTestId(`nw-class-${cls}`).getByTestId('nw-class-value').textContent(),
+  );
 }

@@ -130,7 +130,10 @@ export function Composition({
                 detail={detail(c.class, c.count)}
                 value={
                   <span className="flex flex-col items-end">
-                    <span className="text-body font-medium whitespace-nowrap tabular-nums">
+                    <span
+                      data-testid="nw-class-value"
+                      className="text-body font-medium whitespace-nowrap tabular-nums"
+                    >
                       {c.class === 'debt' && c.value > 0 ? '−' : ''}
                       {money(c.class === 'debt' ? Math.abs(c.value) : c.value, base, {
                         whole: true,
@@ -138,6 +141,7 @@ export function Composition({
                     </span>
                     {pct !== undefined ? (
                       <span className="text-subhead whitespace-nowrap text-muted-foreground tabular-nums">
+                        <span className="sr-only">, </span>
                         {shareText(pct, c.shareBp!)}
                       </span>
                     ) : null}

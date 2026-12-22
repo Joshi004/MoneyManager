@@ -4,6 +4,7 @@ import { decimalToScaled } from './fx';
 import {
   bridgeBreakdown,
   bridgeFromHeadlines,
+  bridgeOpeningMonth,
   bridgeFromTally,
   bridgeSentence,
   firstStoredMonth,
@@ -304,6 +305,12 @@ describe('bridgeFromHeadlines', () => {
     expect(b).toMatchObject({ opening: 5_00_000_00, fxEffect: null, notAvailable: ['currency'] });
     // 5,40,000 − 5,00,000 − 30,000 saved − 10,000 market + 5,000 unaccounted.
     expect(b.residual).toBe(5_000_00);
+  });
+
+  it('names the month whose month-end opens the bridge', () => {
+    expect(bridgeOpeningMonth(items, '2026-11')).toBe('2026-10');
+    expect(bridgeOpeningMonth(items, '2019-05')).toBe('2019-03');
+    expect(bridgeOpeningMonth([], '2026-01')).toBe('2025-12');
   });
 
   it('has no opening after a month that is not closed, and nothing for an open month', () => {

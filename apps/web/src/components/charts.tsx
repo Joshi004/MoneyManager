@@ -23,10 +23,16 @@ export function ChartCard({
   table,
   children,
   panel,
+  controls,
+  level = 3,
   testId,
 }: {
   title: string;
   subtitle?: ReactNode;
+  /** Shown under the title in both views, e.g. a range control that also filters the table. */
+  controls?: ReactNode;
+  /** The title's heading level: 3 under a page's section, 2 for a card of its own. */
+  level?: 2 | 3;
   legend?: { name: string; color: string; dashed?: boolean }[];
   table: TableView;
   children: ReactNode;
@@ -36,13 +42,14 @@ export function ChartCard({
 }) {
   const [showTable, setShowTable] = useState(false);
   const id = useId();
+  const Heading = level === 2 ? 'h2' : 'h3';
   return (
     <Card className="p-4" data-testid={testId} aria-labelledby={id}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 id={id} className="font-medium">
+          <Heading id={id} className="font-medium">
             {title}
-          </h3>
+          </Heading>
           {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
         </div>
         <Button
@@ -56,6 +63,7 @@ export function ChartCard({
           {showTable ? 'Chart' : 'Table'}
         </Button>
       </div>
+      {controls ? <div className="mt-3">{controls}</div> : null}
       {legend && legend.length > 1 && !showTable ? <Legend items={legend} /> : null}
       <div className="mt-3">{showTable ? <DataTable table={table} /> : children}</div>
       {panel && !showTable ? <div className="mt-3">{panel}</div> : null}

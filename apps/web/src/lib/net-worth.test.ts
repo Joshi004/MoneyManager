@@ -1,18 +1,24 @@
-import { netWorthBridge, type BridgeFigures } from '@mm/core';
+import { netWorthBridge, type BridgeFigures, type MonthListItem } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
   CLASS_LINK,
   asOfText,
   changeText,
   dayMonth,
+  keepSignWithAmount,
   monthEndLabel,
   monthRange,
+  monthRows,
+  niceTicks,
   monthTransactionsLink,
   oldestRateDate,
   openedInMonth,
+  parseMonth,
+  partCell,
   parsePart,
   parseRange,
   shareText,
+  shortMonth,
   signedAmount,
   wholePercents,
   scalePercent,
@@ -164,6 +170,12 @@ describe('sheets and links', () => {
     expect(shareText(34, 3_400)).toBe('34 %');
   });
 
+  it('keeps a sign with its amount', () => {
+    expect(keepSignWithAmount('other changes +₹12.2L, currency −₹8K.')).toBe(
+      'other changes +\u2060₹12.2L, currency −\u2060₹8K.',
+    );
+  });
+
   it('signs amounts with a real minus', () => {
     const f = (m: number) => `₹${m / 100}`;
     expect(signedAmount(62_000_00, f)).toBe('+₹62000');
@@ -198,5 +210,107 @@ describe('sheets and links', () => {
       a('hidden', '2026-12-01', 5_00, true),
     ];
     expect(openedInMonth(list, '2026-12').map((x) => x.id)).toEqual(['new']);
+  });
+});
+
+describe('month by month', () => {
+  const headline = (
+    cashAssetEq: number,
+    over: Partial<NonNullable<MonthListItem['headline']>> = {},
+  ) => ({
+    totalCash: cashAssetEq,
+    income: 50_000_00,
+    countedExpense: 20_000_00,
+    netInvested: 0,
+    fxEffect: 0,
+    unaccountedSpend: 0,
+    assetValue: 0,
+    marketGain: 0,
+    cashAssetEq,
+    ...over,
+  });
+  const item = (month: string, over: Partial<MonthListItem> = {}): MonthListItem => ({
+    month,
+    status: 'locked',
+    lockedAt: null,
+    kind: 'full',
+    combinedInto: null,
+    headline: null,
+    ...over,
+  });
+  const items: MonthListItem[] = [
+    item('2026-11', { status: 'open' }),
+    item('2026-10', { headline: headline(10_30_000_00) }),
+    item('2026-09', { headline: headline(10_00_000_00) }),
+    item('2019-05', { kind: 'snapshot_only', headline: headline(5_40_000_00) }),
+    item('2019-04', { kind: 'snapshot_only', combinedInto: '2019-05' }),
+    item('2019-03', { kind: 'snapshot_only', headline: headline(5_00_000_00) }),
+  ];
+  const live = netWorthBridge({ ...figures, opening: null, closing: 10_50_000_00 });
+
+  it('lists the range newest first: so far, not closed, stored; gaps and combined months left out', () => {
+    const rows = monthRows(items, {
+      current: '2026-12',
+      from: '2026-08',
+      live,
+      today: 10_50_000_00,
+    });
+    expect(rows.map((r) => [r.month, r.status, r.closing, r.change])).toEqual([
+      ['2026-12', 'current', 10_50_000_00, null],
+      ['2026-11', 'notClosed', null, null],
+      ['2026-10', 'stored', 10_30_000_00, 30_000_00],
+      ['2026-09', 'stored', 10_00_000_00, null],
+    ]);
+    expect(rows[2]!.bridge).toMatchObject({ saved: 30_000_00, residual: 0 });
+    const all = monthRows(items, { current: '2026-12', from: '2019-03', live: null, today: null });
+    expect(all.slice(-2).map((r) => [r.month, r.change, r.bridge?.fxEffect])).toEqual([
+      ['2019-05', 40_000_00, null],
+      ['2019-03', null, null],
+    ]);
+  });
+
+  it('measures the current month from its live opening', () => {
+    const withOpening = netWorthBridge({
+      ...figures,
+      opening: 10_30_000_00,
+      closing: 10_50_000_00,
+    });
+    const [row] = monthRows(items, {
+      current: '2026-12',
+      from: '2026-12',
+      live: withOpening,
+      today: 10_50_000_00,
+    });
+    expect(row).toMatchObject({ status: 'current', change: 20_000_00 });
+  });
+
+  it("writes a part's cell: signed, n/a, or a dash", () => {
+    const f = (m: number) => `₹${m / 100}`;
+    const imported = netWorthBridge({ ...figures, fxEffect: null, imported: true });
+    expect(partCell(imported, 'saved', f)).toBe('+₹62000');
+    expect(partCell(imported, 'currency', f)).toBe('n/a');
+    expect(partCell(live, 'other', f)).toBe('—');
+    expect(partCell(null, 'saved', f)).toBe('—');
+  });
+
+  it('picks round axis ticks around the values', () => {
+    expect(niceTicks([6_57_550_00, 4_95_550_00, 5_22_600_00, 7_07_080_00])).toEqual([
+      4_00_000_00, 5_00_000_00, 6_00_000_00, 7_00_000_00, 8_00_000_00,
+    ]);
+    expect(niceTicks([10_00_000_00])).toEqual([
+      9_00_000_00, 9_50_000_00, 10_00_000_00, 10_50_000_00, 11_00_000_00,
+    ]);
+    expect(niceTicks([])).toEqual([]);
+  });
+
+  it('reads ?month= and names months', () => {
+    expect(parseMonth('2026-10', items, '2026-12')).toBe('2026-10');
+    expect(parseMonth('2026-12', items, '2026-12')).toBe('2026-12');
+    expect(parseMonth('2027-01', items, '2026-12')).toBeNull();
+    expect(parseMonth('2026-08', items, '2026-12')).toBeNull();
+    expect(parseMonth('2019-04', items, '2026-12')).toBeNull();
+    expect(parseMonth('2026-13', items, '2026-12')).toBeNull();
+    expect(parseMonth(null, items, '2026-12')).toBeNull();
+    expect(shortMonth('2026-11')).toBe('Nov 2026');
   });
 });

@@ -3,18 +3,23 @@ import {
   bridgeFromTally,
   currentMonth,
   firstStoredMonth,
+  historySeries,
   indiaToday,
   latestMonthEnd,
   netWorthComposition,
   priceFreshness,
+  rangeStart,
   type BridgePart,
+  type HistoryRange,
 } from '@mm/core';
 import { PlusIcon, WalletIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { NetWorthBridgeView } from '@/components/net-worth/bridge-card';
 import { Composition } from '@/components/net-worth/composition';
 import { NetWorthHero } from '@/components/net-worth/hero';
+import { MonthSheet } from '@/components/net-worth/month-sheet';
+import { MonthTable } from '@/components/net-worth/month-table';
 import { BridgePartDetail } from '@/components/net-worth/part-detail';
 import { LargeTitleHeader } from '@/components/page-header';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/states';
@@ -31,18 +36,32 @@ import { WealthSegments } from '@/components/wealth-segments';
 import { useAccounts, useMonth, useNetWorthMonths, usePortfolio, useSettings } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { useLayout } from '@/lib/layout';
-import { PART_LABEL, asOfText, oldestRateDate, parsePart } from '@/lib/net-worth';
+import {
+  PART_LABEL,
+  asOfText,
+  monthRows,
+  oldestRateDate,
+  parseMonth,
+  parsePart,
+  parseRange,
+} from '@/lib/net-worth';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
+
+const HistoryChart = lazy(() => import('@/components/net-worth/history-chart'));
 
 /** The history state of an entry a part's sheet was opened on (Back closes it). */
 const PART_PUSHED = 'nwPartPushed';
+/** The same for a month's sheet (`?month=`). */
+const MONTH_PUSHED = 'nwMonthPushed';
 
 /**
  * Net worth (SPEC §6.6 and §6.9, v0.41; UX_PLAN U11): today's figure and its change since the
  * latest stored month-end, what it's made of, and why it changed this month (a sentence and a
  * waterfall from last month-end to today, each part opening its drill at `?part=`). Phones and
- * tablets: one column. The Mac: the figure and its composition on the left, the bridge (and,
- * from Session C, the history) on the right. Balances by account live on Accounts.
+ * tablets: one column. The Mac: the figure and its composition on the left, the bridge and the
+ * history on the right, the month-by-month table under both. History (`?range=`) and the month
+ * table open a month's waterfall at `?month=` (with its part at `&part=`). Balances by account
+ * live on Accounts, the holdings on Investments.
  */
 export function NetWorthPage() {
   const accounts = useAccounts();
@@ -74,6 +93,40 @@ export function NetWorthPage() {
     if (pushed) void navigate(-1);
     else update((p) => setOrDelete(p, 'part', null));
   };
+
+  // `?month=`: a month's waterfall, opened the same way (a pushed entry Back closes); inside it a
+  // part replaces the content (`&part=`, no new entry). `?range=` picks History's range.
+  const items = months.data ?? [];
+  const monthParam = params.get('month');
+  const month = parseMonth(monthParam, items, current);
+  const range = parseRange(params.get('range'));
+  const openMonth = (next: string) => {
+    const search = new URLSearchParams(params);
+    search.set('month', next);
+    search.delete('part');
+    void navigate(
+      { search: `?${search.toString()}` },
+      { state: { [MONTH_PUSHED]: true }, preventScrollReset: true, viewTransition: false },
+    );
+  };
+  const closeMonthSheet = () => {
+    const pushed = (location.state as Record<string, unknown> | null)?.[MONTH_PUSHED] === true;
+    if (pushed) void navigate(-1);
+    else
+      update((p) => {
+        p.delete('month');
+        p.delete('part');
+      });
+  };
+  // A month that isn't one (a future month, a gap) closes itself once the list has loaded.
+  const unknownMonth = months.isSuccess && monthParam !== null && month === null;
+  useEffect(() => {
+    if (unknownMonth)
+      update((p) => {
+        p.delete('month');
+        p.delete('part');
+      });
+  }, [unknownMonth, update]);
 
   const header = (
     <>
@@ -132,7 +185,6 @@ export function NetWorthPage() {
     funds: p.totals.mf.currentValue,
   });
   const total = composition.total;
-  const items = months.data ?? [];
   const freshness = priceFreshness(
     holdings.map((h) => ({
       instrumentId: h.instrumentId,
@@ -171,6 +223,31 @@ export function NetWorthPage() {
     </div>
   );
 
+  const from = rangeStart(range, current, firstStoredMonth(items));
+  const rows = monthRows(items, { current, from, live: bridge, today: total });
+  const history =
+    months.isSuccess && firstStoredMonth(items) !== null ? (
+      <Suspense fallback={<CardSkeleton />}>
+        <HistoryChart
+          points={historySeries(items, { current, today: total, from })}
+          rows={rows}
+          base={base}
+          current={current}
+          range={range}
+          onRange={(r: HistoryRange) =>
+            update((q) => setOrDelete(q, 'range', r === 'all' ? null : r))
+          }
+          onMonth={openMonth}
+        />
+      </Suspense>
+    ) : months.isSuccess ? (
+      <SectionCard id="nw-history" title="History">
+        <p className="text-subhead text-muted-foreground" data-testid="nw-history-empty">
+          Your history starts with your first month-end figure, when you close a month.
+        </p>
+      </SectionCard>
+    ) : null;
+
   const why = (
     <SectionCard id="nw-why" title="Why it changed" subtitle={`${monthName} so far`}>
       {bridge ? (
@@ -202,17 +279,38 @@ export function NetWorthPage() {
       {layout === 'desktop' ? (
         <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-6">
           {left}
-          <div className="flex min-w-0 flex-col gap-4">{why}</div>
+          <div className="flex min-w-0 flex-col gap-4">
+            {why}
+            {history}
+          </div>
+          {months.isSuccess && rows.length > 0 ? (
+            <div className="col-span-2">
+              <MonthTable rows={rows} base={base} onMonth={openMonth} />
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-col gap-4">
           {left}
           {why}
+          {history}
         </div>
       )}
 
+      <MonthSheet
+        month={month}
+        part={month ? part : null}
+        items={items}
+        base={base}
+        current={current}
+        live={bridge}
+        liveCloseMonth={closeMonth}
+        onPart={(next) => update((q) => setOrDelete(q, 'part', next))}
+        onClose={closeMonthSheet}
+      />
+
       <ResponsivePanel
-        open={part !== null && bridge !== null}
+        open={part !== null && monthParam === null && bridge !== null}
         onOpenChange={(open) => !open && closePart()}
         history={false}
         desktop="side"

@@ -5,11 +5,14 @@
 import {
   BRIDGE_PARTS,
   HISTORY_RANGES,
+  addMonths,
+  bridgeFromHeadlines,
   bridgePartValue,
   lastDayOfMonth,
   todayLocal,
   type BridgePart,
   type HistoryRange,
+  type MonthListItem,
   type NetWorthBridge,
   type WealthClass,
 } from '@mm/core';
@@ -212,6 +215,129 @@ export function parseRange(value: string | null | undefined): HistoryRange {
   return HISTORY_RANGES.find((r) => r === value && r !== 'all') ?? 'all';
 }
 
+// ── Month by month ──────────────────────────────────────────────────────────────────────────
+
+/** "Nov 2026" (the history table's month buttons). */
+export function shortMonth(month: string): string {
+  return `${MONTH_SHORT[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+}
+
+export interface MonthRow {
+  month: string;
+  /** stored: a month-end figure (closed or imported); notClosed: ended without one; current: so far. */
+  status: 'stored' | 'notClosed' | 'current';
+  /** Its bridge (the current month's is the page's live one; null while it loads). */
+  bridge: NetWorthBridge | null;
+  /** The month-end figure, or today's for the current month. */
+  closing: number | null;
+  /** closing − the opening month-end figure; null without both. */
+  change: number | null;
+}
+
+/**
+ * The months of a history range, newest first (SPEC §6.6, v0.41; UX_PLAN U11.5): the current
+ * month so far, each month with a stored figure and its bridge, and each ended month the list
+ * holds without one ("Not closed"). Months the list doesn't hold, and months combined into an
+ * imported one, are left out (gaps in the chart).
+ */
+export function monthRows(
+  items: readonly MonthListItem[],
+  opts: { current: string; from: string; live: NetWorthBridge | null; today: number | null },
+): MonthRow[] {
+  const byMonth = new Map(items.map((i) => [i.month, i]));
+  const rows: MonthRow[] = [];
+  const start = opts.from < opts.current ? opts.from : opts.current;
+  for (let m = opts.current; m >= start; m = addMonths(m, -1)) {
+    if (m === opts.current) {
+      const opening = opts.live?.opening ?? null;
+      rows.push({
+        month: m,
+        status: 'current',
+        bridge: opts.live,
+        closing: opts.today,
+        change: opening !== null && opts.today !== null ? opts.today - opening : null,
+      });
+      continue;
+    }
+    const item = byMonth.get(m);
+    if (!item || item.combinedInto) continue;
+    if (!item.headline) {
+      rows.push({ month: m, status: 'notClosed', bridge: null, closing: null, change: null });
+      continue;
+    }
+    const bridge = bridgeFromHeadlines(items, m);
+    rows.push({
+      month: m,
+      status: 'stored',
+      bridge,
+      closing: item.headline.cashAssetEq,
+      change: bridge.opening === null ? null : item.headline.cashAssetEq - bridge.opening,
+    });
+  }
+  return rows;
+}
+
+/** The part columns of the month tables, in the bridge's order (Other changes as "Other"). */
+export const BRIDGE_TABLE_PARTS: readonly { part: BridgePart; label: string }[] = BRIDGE_PARTS.map(
+  (part) => ({ part, label: part === 'other' ? 'Other' : PART_LABEL[part] }),
+);
+
+/**
+ * A part's cell in the month tables: signed whole amounts, "n/a" for a part the month has no
+ * figure for (an imported month's Currency), "—" when it can't be known (no opening, loading).
+ */
+export function partCell(
+  bridge: NetWorthBridge | null,
+  part: BridgePart,
+  format: (positive: number) => string,
+): string {
+  if (!bridge) return '—';
+  if (part !== 'other' && bridge.notAvailable.includes(part)) return 'n/a';
+  const value = bridgePartValue(bridge, part);
+  return value === null ? '—' : signedAmount(value, format);
+}
+
+/**
+ * Round axis ticks for a set of values (minor units): about `count` intervals of 1, 2, 2.5 or 5
+ * × 10ⁿ, from a multiple of the step at or below the lowest value to one at or above the highest,
+ * so the axis reads "₹5L, ₹5.5L, ₹6L" rather than "₹4,95,000". Empty without values.
+ */
+export function niceTicks(values: readonly number[], count = 4): number[] {
+  if (values.length === 0) return [];
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    const pad = Math.max(Math.abs(min) * 0.1, 100_00);
+    min -= pad;
+    max += pad;
+  }
+  const raw = (max - min) / count;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((m) => m * power >= raw) ?? 10) * power;
+  const ticks: number[] = [];
+  for (let t = Math.floor(min / step) * step; ticks.length < 20; t += step) {
+    ticks.push(Math.round(t));
+    if (t >= max) break;
+  }
+  return ticks;
+}
+
+/**
+ * `?month=YYYY-MM`: the current month, or a month the list holds (not one combined into an
+ * imported month); anything else (a future month, a gap, nonsense) is no month (sheet closed).
+ */
+export function parseMonth(
+  value: string | null | undefined,
+  items: readonly MonthListItem[],
+  current: string,
+): string | null {
+  if (!value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  if (value === current) return value;
+  if (value > current) return null;
+  const item = items.find((i) => i.month === value);
+  return item && !item.combinedInto ? value : null;
+}
+
 // ── The page's sheets and links ─────────────────────────────────────────────────────────────
 
 /** `?part=saved|market|currency|unaccounted|other`; anything else is no part (sheet closed). */
@@ -241,6 +367,14 @@ export function wholePercents(bps: readonly number[]): number[] {
 /** A row's share: "34 %", "<1 %" for a sliver that rounds to nothing. */
 export function shareText(percent: number, bp: number): string {
   return percent === 0 && bp > 0 ? '<1 %' : `${percent} %`;
+}
+
+/**
+ * A word joiner after each sign that precedes an amount ("+₹12.2L", "−₹8K"), so a sentence never
+ * breaks a line between the sign and the amount.
+ */
+export function keepSignWithAmount(text: string): string {
+  return text.replace(/([+−])(?=\S)/g, '$1\u2060');
 }
 
 /** "+₹62,000" / "−₹8,000" / "₹0": the waterfall's values, signed so colour is never alone. */

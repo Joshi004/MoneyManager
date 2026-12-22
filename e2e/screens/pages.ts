@@ -7,6 +7,13 @@ export function thisMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Last month, YYYY-MM, in local time. */
+export function lastMonth(): string {
+  const d = new Date();
+  const last = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  return `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export interface ScreenPage {
   name: string;
   path: string;
@@ -184,6 +191,51 @@ export function screenPages(ids: {
     { name: 'net-worth', path: '/net-worth' },
     // A part of Why it changed (U11.4): its drill in a sheet, or a side panel on the Mac.
     { name: 'net-worth-part', path: '/net-worth?part=saved', act: panelOpen },
+    // History (U11.5): the 1Y range; last month's waterfall in a sheet, then its Market part.
+    { name: 'net-worth-1y', path: '/net-worth?range=1y' },
+    // Below the fold: History (phones, tablets) and the Mac's Month by month table.
+    {
+      name: 'net-worth-history',
+      path: '/net-worth',
+      onPage: true,
+      act: async (page) => {
+        const table = page.getByTestId('nw-month-table');
+        const target = (await table.count()) > 0 ? table : page.getByTestId('nw-history');
+        await target.scrollIntoViewIfNeeded();
+        await expect(page.getByTestId('nw-history-readout')).toBeVisible();
+      },
+    },
+    { name: 'net-worth-month', path: `/net-worth?month=${lastMonth()}`, act: panelOpen },
+    {
+      name: 'net-worth-month-part',
+      path: `/net-worth?month=${lastMonth()}`,
+      act: async (page) => {
+        const sheet = page.getByRole('dialog');
+        await sheet.getByTestId('nw-bridge').getByTestId('nw-bridge-market').click();
+        await expect(page.getByRole('dialog', { name: 'Market' })).toBeVisible();
+      },
+    },
+    // Last month not closed: Why it changed says so (the months list answered without it).
+    {
+      name: 'net-worth-not-closed',
+      path: '/net-worth',
+      before: async (page) => {
+        await page.route('**/api/months', async (route) => {
+          if (route.request().method() !== 'GET') return route.fallback();
+          const res = await route.fetch();
+          const items = (await res.json()) as {
+            month: string;
+            status: string;
+            headline: unknown;
+          }[];
+          await route.fulfill({
+            json: items.map((i) =>
+              i.month === lastMonth() ? { ...i, status: 'open', headline: null } : i,
+            ),
+          });
+        });
+      },
+    },
     { name: 'accounts', path: '/accounts' },
     // An account's page (U10.3): a bank account with its trend and a debit card, a credit card,
     // a foreign account; its Edit form and Update value.

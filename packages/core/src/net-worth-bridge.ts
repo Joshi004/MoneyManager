@@ -119,6 +119,14 @@ function openingMonth(byMonth: ReadonlyMap<string, MonthListItem>, month: string
 }
 
 /**
+ * The month whose month-end figure opens `month`'s bridge (its "30 Nov"): the previous month,
+ * or the one before the months combined into an imported month.
+ */
+export function bridgeOpeningMonth(items: readonly MonthListItem[], month: string): string {
+  return openingMonth(new Map(items.map((i) => [i.month, i])), month);
+}
+
+/**
  * A past month's bridge from the months list's stored figures (`GET /api/months`): the opening
  * is the previous month's stored figure, the closing this month's. An imported month has no
  * Currency (the sheet's Deficit holds it inside Unaccounted).

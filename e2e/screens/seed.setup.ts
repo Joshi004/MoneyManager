@@ -28,6 +28,64 @@ function addMonth(month: string, n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+interface MonthDetail {
+  status: 'open' | 'locked';
+  tally: {
+    missingSnapshots: string[];
+    accounts: { accountId: string; expected: number }[];
+  } | null;
+}
+
+/**
+ * Close a month as the Close Month wizard would (U11's history): the fixture's month-end prices,
+ * the expected balances (less `short` on an account, an Unaccounted gap), then lock it.
+ */
+async function lockMonth(
+  request: APIRequestContext,
+  month: string,
+  short: Record<string, number> = {},
+) {
+  for (const type of ['equity', 'mf']) {
+    const res = await request.post(`/api/months/${month}/prices/fetch?type=${type}`);
+    expect(res.status(), await res.text()).toBe(200);
+  }
+  const detail = (await (await request.get(`/api/months/${month}`)).json()) as MonthDetail;
+  const missing = new Set(detail.tally?.missingSnapshots ?? []);
+  const balances = (detail.tally?.accounts ?? [])
+    .filter((a) => missing.has(a.accountId))
+    .map((a) => ({ accountId: a.accountId, balance: a.expected - (short[a.accountId] ?? 0) }));
+  if (balances.length > 0) {
+    const res = await request.put(`/api/months/${month}/snapshots`, { data: { balances } });
+    expect(res.status(), await res.text()).toBe(200);
+  }
+  const locked = await request.post(`/api/months/${month}/lock`, { data: {} });
+  expect(locked.status(), await locked.text()).toBe(200);
+}
+
+/** A holding opened with a trade on `date` (quantities × 1000, prices × 10⁴). */
+async function holding(
+  request: APIRequestContext,
+  data: Record<string, unknown>,
+  trade: { date: string; quantity: number; price: number },
+  today: { date: string; price: number },
+) {
+  const res = await request.post('/api/instruments', { data: { platform: 'Zerodha', ...data } });
+  expect(res.status(), await res.text()).toBe(201);
+  const detail = (await res.json()) as {
+    instrument: { id: string };
+    folioNumbers: Record<string, string | null>;
+  };
+  const folioId = Object.keys(detail.folioNumbers)[0];
+  const opened = await request.post('/api/trades', {
+    data: { kind: 'opening', folioId, ...trade },
+  });
+  expect(opened.status(), await opened.text()).toBe(201);
+  const priced = await request.put(`/api/instruments/${detail.instrument.id}/price`, {
+    data: today,
+  });
+  expect(priced.ok(), await priced.text()).toBe(true);
+}
+
 test('seed made-up data', async ({ request }) => {
   const month = thisMonth();
   // Opened eight months ago, with a debit card, so its page has a trend and a card (U10).
@@ -200,6 +258,54 @@ test('seed made-up data', async ({ request }) => {
     data: { messages: pending.map((body) => ({ channel: 'paste', sender: 'HDFCBK', body })) },
   });
   expect(inboxPosted.status()).toBe(201);
+
+  // Net worth's history (U11): gold and money lent from months back, two stocks and a fund
+  // since three months back, gold revalued along the way; the last three months closed (one with
+  // an Unaccounted gap), gold revalued again this month.
+  const gold = await account(request, {
+    name: 'Gold',
+    type: 'other',
+    openingBalance: 2_40_000_00,
+    openingDate: `${addMonth(month, -5)}-01`,
+  });
+  await account(request, {
+    name: 'Lent to Ravi',
+    type: 'lent',
+    openingBalance: 50_000_00,
+    openingDate: `${addMonth(month, -4)}-10`,
+  });
+  const priceDay = { date: day(new Date().getDate()) };
+  const opened = `${addMonth(month, -3)}-05`;
+  await holding(
+    request,
+    { type: 'equity', name: 'Northwind Industries', symbol: 'NWIND', sector: 'Capital goods' },
+    { date: opened, quantity: 120_000, price: 180_0000 },
+    { ...priceDay, price: 212_0000 },
+  );
+  await holding(
+    request,
+    { type: 'equity', name: 'Contoso Power', symbol: 'CPOWER', sector: 'Power' },
+    { date: opened, quantity: 80_000, price: 150_0000 },
+    { ...priceDay, price: 205_0000 },
+  );
+  await holding(
+    request,
+    { type: 'mf', name: 'Example Flexi Cap Fund', amfiCode: '100001', sector: 'Flexi Cap' },
+    { date: opened, quantity: 2_500_000, price: 16_0000 },
+    { ...priceDay, price: 21_4000 },
+  );
+  const goldValue = async (date: string, balance: number) => {
+    const res = await request.post(`/api/accounts/${gold}/value`, {
+      data: { date, balance, note: 'Gold rate' },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+  };
+  await goldValue(`${addMonth(month, -2)}-20`, 2_52_000_00);
+  await goldValue(`${addMonth(month, -1)}-18`, 2_47_500_00);
+  await lockMonth(request, addMonth(month, -3));
+  await lockMonth(request, addMonth(month, -2), { [savings]: 1_200_00 });
+  await lockMonth(request, addMonth(month, -1));
+  await goldValue(day(new Date().getDate()), 2_54_000_00);
 
   // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
   const limits: Array<Record<string, unknown>> = [
