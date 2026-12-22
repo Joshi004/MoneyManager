@@ -28,6 +28,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { BulkConfirmSheet } from '@/components/inbox/bulk-confirm-sheet';
 import { InboxItemCard } from '@/components/inbox/inbox-item-card';
+import { PaneLeaveGuard } from '@/components/pane-leave-guard';
 import { InboxPane } from '@/components/inbox/inbox-pane';
 import { OtherMessages } from '@/components/inbox/other-messages';
 import { undoLast, useInboxActions } from '@/components/inbox/use-inbox-actions';
@@ -424,7 +425,7 @@ export function InboxPage() {
           if (!o) setSwitchTo(null);
         }}
         title="Discard changes?"
-        description="What you've changed in this item will be lost."
+        description={ITEM_CHANGES_LOST}
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         destructive
@@ -433,9 +434,14 @@ export function InboxPage() {
           setSwitchTo(null);
         }}
       />
+      {selected && paneDirty ? (
+        <PaneLeaveGuard path="/inbox" description={ITEM_CHANGES_LOST} />
+      ) : null}
     </div>
   );
 }
+
+const ITEM_CHANGES_LOST = "What you've changed in this item will be lost.";
 
 /** A blank draft for a message no template reads ("Add as transaction"). */
 function blankDraft(m: RawMessage): InboxDraft {

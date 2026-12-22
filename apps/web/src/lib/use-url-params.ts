@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 
 /**
  * The search string most recently requested by any screen. URL updates are asynchronous, so
@@ -8,20 +8,27 @@ import { useSearchParams } from 'react-router';
  */
 let latest: string | null = null;
 
-/** Read the URL's search params and update them safely (replace, no new history entry). */
+/**
+ * Read the URL's search params and update them safely (replace, no new history entry). The
+ * entry keeps its history state: it is the same entry with another URL (e.g. the Transactions
+ * list's filters changed while its pane is open keep the pane's "pushed" mark, UX_PLAN U9.5).
+ */
 export function useUrlParams() {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const current = params.toString();
+  const stateRef = useRef<unknown>(state);
   useEffect(() => {
     latest = current;
-  }, [current]);
+    stateRef.current = state;
+  }, [current, state]);
 
   const update = useCallback(
     (change: (next: URLSearchParams) => void) => {
       const next = new URLSearchParams(latest ?? window.location.search);
       change(next);
       latest = next.toString();
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, state: stateRef.current });
     },
     [setParams],
   );

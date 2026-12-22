@@ -1,14 +1,8 @@
 import { ledgerTotals } from '@mm/core';
 import { ListIcon } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import {
-  Link,
-  NavigationType,
-  UNSAFE_DataRouterStateContext as DataRouterStateContext,
-  useBlocker,
-  useLocation,
-  useNavigate,
-} from 'react-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { PaneLeaveGuard } from '@/components/pane-leave-guard';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
 import { DayGroup } from '@/components/transactions/day-group';
@@ -29,6 +23,7 @@ import {
 } from '@/data';
 import { useMoney } from '@/lib/format';
 import { useLayout } from '@/lib/layout';
+import { withoutPane } from '@/lib/nav';
 import { ledgerRow, useLedgerKeys } from '@/lib/use-ledger-keys';
 import {
   exportSpan,
@@ -48,7 +43,11 @@ import { cn } from '@/lib/utils';
 /** History state on the entry a row click pushes: closing the pane goes back to the list. */
 interface PaneState {
   txnPushed?: boolean;
+  /** The list's search when the pane opened; a filter changed since means one more step. */
+  listSearch?: string;
 }
+
+const PANE_CHANGES_LOST = "What you've changed in this transaction will be lost.";
 
 /**
  * The ledger (PLAN 1.21, UX_PLAN U9): one month (or a label's every month, or a Stats
@@ -127,7 +126,21 @@ export function TransactionsPage() {
     if (id) ledgerRow(id)?.focus();
   }, [p.txn]);
 
-  const pushed = Boolean((location.state as PaneState | null)?.txnPushed);
+  const paneState = location.state as PaneState | null;
+  const pushed = Boolean(paneState?.txnPushed);
+  // The list's search to put back once Back has closed the pane (a filter changed meanwhile).
+  const restoreList = useRef<string | null>(null);
+  useEffect(() => {
+    const want = restoreList.current;
+    if (want === null || p.txn) return;
+    restoreList.current = null;
+    if (location.search !== want) {
+      void navigate(
+        { pathname: '/transactions', search: want },
+        { replace: true, preventScrollReset: true },
+      );
+    }
+  }, [location.search, p.txn, navigate]);
   const searchWith = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('txn', id);
@@ -136,8 +149,13 @@ export function TransactionsPage() {
   function closePane() {
     leaving.current = true;
     focusRow.current = p.txn;
-    if (pushed) void navigate(-1);
-    else update((next) => next.delete('txn'));
+    if (pushed) {
+      // Back to the entry the row click pushed on (filters keep the entry's state). If a filter
+      // or the search changed since, that entry holds the old list: put the current one back.
+      const list = withoutPane(location.search);
+      if (list !== (paneState?.listSearch ?? list)) restoreList.current = list;
+      void navigate(-1);
+    } else update((next) => next.delete('txn'));
   }
   function showRow(id: string) {
     if (id === p.txn) return;
@@ -174,7 +192,9 @@ export function TransactionsPage() {
   const links: LedgerRowLinks = {
     to: (id) => ({ pathname: '/transactions', search: searchWith(id) }),
     replace: paneOpen,
-    state: paneOpen ? location.state : ({ txnPushed: true } satisfies PaneState),
+    state: paneOpen
+      ? location.state
+      : ({ txnPushed: true, listSearch: withoutPane(location.search) } satisfies PaneState),
     onClick: (e, id) => {
       // A new tab or window opens as usual; a plain click asks first if the pane has changes.
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -322,7 +342,7 @@ export function TransactionsPage() {
           if (!o) setPending(null);
         }}
         title="Discard changes?"
-        description="What you've changed in this transaction will be lost."
+        description={PANE_CHANGES_LOST}
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         destructive
@@ -337,45 +357,9 @@ export function TransactionsPage() {
           }
         }}
       />
-      {desktop && paneOpen && paneDirty ? <PaneBackGuard leavingRef={leaving} /> : null}
+      {desktop && paneOpen && paneDirty ? (
+        <PaneLeaveGuard path="/transactions" leavingRef={leaving} description={PANE_CHANGES_LOST} />
+      ) : null}
     </div>
-  );
-}
-
-/**
- * Back with unsaved changes in the pane asks first, as the Edit panel does (U7). Mounted only
- * while the pane has changes and the list is the current route: React Router keeps one blocker
- * at a time, and Add or Edit opened over the list (N, Record refund) has its own.
- */
-function PaneBackGuard({ leavingRef }: { leavingRef: RefObject<boolean> }) {
-  const routerState = useContext(DataRouterStateContext);
-  const onList = routerState?.location.pathname === '/transactions';
-  return onList ? <PaneBlocker leavingRef={leavingRef} /> : null;
-}
-
-function PaneBlocker({ leavingRef }: { leavingRef: RefObject<boolean> }) {
-  // A sheet opened from the form pops its own entry for the same location: that isn't leaving.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation, historyAction }) =>
-      !leavingRef.current &&
-      historyAction === NavigationType.Pop &&
-      nextLocation.key !== currentLocation.key,
-  );
-  return (
-    <Confirm
-      open={blocker.state === 'blocked'}
-      onOpenChange={(o) => {
-        if (!o) blocker.reset?.();
-      }}
-      title="Discard changes?"
-      description="What you've changed in this transaction will be lost."
-      confirmLabel="Discard"
-      cancelLabel="Keep editing"
-      destructive
-      onConfirm={() => {
-        leavingRef.current = true;
-        blocker.proceed?.();
-      }}
-    />
   );
 }

@@ -256,6 +256,12 @@ function LedgerRow({
         {showDate ? <span data-testid="txn-date">{dayLabel(txn.date)}</span> : null}
         {showDate && time ? ', ' : null}
         {time ? <span data-testid="txn-time">{time}</span> : null}
+        {/* No time (typed in, or imported without one): the day header has the date. */}
+        {!showDate && !time ? (
+          <span aria-hidden="true" className="text-muted-foreground/60">
+            —
+          </span>
+        ) : null}
       </span>
 
       <span className={cn(CELL, 'flex items-center gap-2.5')}>

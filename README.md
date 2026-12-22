@@ -112,6 +112,18 @@ Home shows how this month's spending is going, in INR:
 
 No migration in this phase.
 
+### Transactions (Phase U9)
+
+The list reads like a banking app: transactions grouped by day, newest first, each day with its net spending (expenses minus refunds, in INR, by the same rule as Home; a list filtered to income shows each day's income).
+- **Summary:** under the month, "34 transactions · Spent ₹48,250 · In ₹1,20,000" for whatever the filters show.
+- **Filters:** the chips **Account**, **Category**, **Type** and **Label** each open a sheet; a set chip reads "Category: Food" and its ✕ clears it. Tapping a category with sub-categories filters by it at once and shows them, so you can narrow to one. **Clear filters** clears them all. Links from Home, Net worth and Stats open the list with their chips set; a Stats date range shows as its own chip (✕ goes back to months).
+- **Search:** 🔍 on the iPhone (the field is always there on the Mac); it matches the merchant or the note. ⌘K's "Search transactions for …" lands here too.
+- **Sort and export:** ⋯ (on the Mac, the **Date** and **Amount** column headers) sorts by amount, largest first, as one list with each row's date; ⋯ or the **Export CSV** button exports what the filters show.
+- **Edit:** on the iPhone a tap opens the form as a sheet. On the Mac the list is a table and a click opens the form beside it, so the list stays where it was; Save, Delete or Esc closes the form and Back does too.
+- **Keys on the Mac:** `j`/`k` (or ↓/↑) move between rows, and switch the open form to the next one; Enter opens; Esc closes; `/` searches (on other pages it opens ⌘K); **N** adds. With unsaved changes in the form, switching, closing or leaving the page (Back, the sidebar, ⌘K) asks first; the Inbox's form does the same.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.

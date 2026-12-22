@@ -246,6 +246,12 @@ test.describe('on the Mac', () => {
     await expect(discard).toBeVisible();
     await discard.getByRole('button', { name: 'Keep editing' }).click();
     await expect(merchant).toHaveValue('E2E RVKEYS jj');
+    // Leaving the page through the sidebar asks too.
+    await page.locator('aside').getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/\/inbox/);
+    await expect(merchant).toHaveValue('E2E RVKEYS jj');
     await merchant.fill('E2E RVKEYS');
 
     // Enter confirms what the pane shows, and the next item is selected.

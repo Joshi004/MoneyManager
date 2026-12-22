@@ -143,6 +143,10 @@ test.describe('on the Mac', () => {
     const before = await scrollY(page);
     expect(before).toBeGreaterThan(0);
 
+    // Typed in without a time: the first column shows a dash (the day header has the date).
+    await expect(shop.getByTestId('txn-time')).toHaveCount(0);
+    await expect(shop).toContainText('—');
+
     await shop.click();
     await expect(page).toHaveURL(/txn=/);
     const form = pane(page, 'Edit expense');
@@ -238,6 +242,105 @@ test.describe('on the Mac', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
     await page.keyboard.press('/');
     await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
+  });
+
+  test('unsaved changes ask before the sidebar or ⌘K leaves the list', async ({ page }) => {
+    await page.goto(LIST);
+    await row(page, 'City Cab').click();
+    const form = pane(page, 'Edit expense');
+    await openDetails(form);
+    await form.getByLabel('Note').fill('Not saved either');
+    const discard = page.getByRole('alertdialog', { name: 'Discard changes?' });
+
+    await page.locator('aside').getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/\/transactions\?.*txn=/);
+    await expect(form.getByLabel('Note')).toHaveValue('Not saved either');
+
+    // N opens Add over the list without asking (the pane stays underneath).
+    await row(page, 'City Cab').focus();
+    await page.keyboard.press('n');
+    const add = page.getByRole('dialog', { name: 'Add transaction' });
+    await expect(add).toBeVisible();
+    await expect(discard).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(add).toBeHidden();
+    await expect(form.getByLabel('Note')).toHaveValue('Not saved either');
+
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog', { name: 'Go to' });
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('stats');
+    await page.keyboard.press('Enter');
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: 'Discard' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+  });
+
+  test('a filter changed with the form open: closing it leaves one list entry', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.goto(LIST);
+    await row(page, 'City Cab').click();
+    await expect(pane(page)).toBeVisible();
+    await filterBy(page, 'Type', 'Expense');
+    await expect(page).toHaveURL(/type=expense/);
+    await expect(pane(page)).toBeVisible();
+
+    await pane(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(pane(page)).toBeHidden();
+    await expect(page).not.toHaveURL(/txn=/);
+    await expect(page).toHaveURL(/type=expense/);
+    await expect(filterChip(page, 'Type')).toHaveText('Type: Expense');
+    // Back leaves the list rather than stepping through the list before the filter.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('🧪 4: Home, Net worth, Stats and ⌘K open the list on their filters', async ({ page }) => {
+    // Home: a category's sheet → See all.
+    await page.goto(`/?month=${MONTH}`);
+    await page
+      .locator('[data-testid="budget-row"][data-category="Transport"]')
+      .getByRole('button', { name: 'Open Transport' })
+      .click();
+    await page.getByTestId('category-sheet').getByRole('button', { name: 'See all' }).click();
+    await expect(page).toHaveURL(new RegExp(`/transactions\\?month=${MONTH}&categoryId=`));
+    await expect(filterChip(page, 'Category')).toHaveText('Category: Transport');
+    await expect(page.getByTestId('list-summary')).toHaveText('1 transaction · Spent ₹320');
+    await expect(row(page, 'City Cab')).toBeVisible();
+
+    // Net worth: an account → its transactions (this month's: none).
+    await page.goto('/net-worth');
+    await page.getByRole('link', { name: /^E2E List Bank/ }).click();
+    await expect(page).toHaveURL(/\/transactions\?accountId=/);
+    await expect(filterChip(page, 'Account')).toHaveText('Account: E2E List Bank');
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(page).toHaveURL(/accountId=.*month=|month=.*accountId=/);
+    await expect(filterChip(page, 'Account')).toHaveText('Account: E2E List Bank');
+
+    // Stats: the category breakdown → the range chip and the Category chip.
+    await page.goto(`/stats?period=custom&from=${MONTH}&to=${MONTH}`);
+    await page
+      .getByTestId('category-breakdown')
+      .getByRole('link', { name: /Groceries/ })
+      .click();
+    await expect(page.getByTestId('range-chip')).toContainText(
+      '1 Jul 2017 – 31 Jul 2017 · spending',
+    );
+    await expect(filterChip(page, 'Category')).toHaveText('Category: Groceries');
+    await expect(page.getByTestId('list-summary')).toHaveText('15 transactions · Spent ₹1,500');
+
+    // ⌘K: "Search transactions for “Tasty”".
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog', { name: 'Go to' });
+    await expect(palette).toBeVisible();
+    await page.keyboard.type('Tasty');
+    await palette.getByRole('option', { name: /Search transactions for “Tasty”/ }).click();
+    await expect(page).toHaveURL(/\/transactions\?q=Tasty$/);
+    await expect(page.getByLabel('Search merchant or note')).toHaveValue('Tasty');
   });
 
   test('the Amount column sorts by amount: one list, with each row’s date', async ({ page }) => {

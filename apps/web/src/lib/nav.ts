@@ -226,6 +226,24 @@ export function isOverlay(pathname: string): boolean {
 }
 
 /**
+ * Whether a navigation leaves the page with a form beside its list (the Transactions and Inbox
+ * panes, UX_PLAN U8.7, U9.5), so unsaved changes there must be confirmed first: Back or Forward
+ * to another history entry, or a link, the sidebar or ⌘K to another page. Add, Edit and Paste
+ * open over the page and keep it (and the form) mounted, and a filter or the selection only
+ * replaces the same page's URL. A sheet's own history entry shares the page's key, so closing
+ * it isn't leaving either.
+ */
+export function leavesPage(
+  current: { pathname: string; key: string },
+  next: { pathname: string; key: string },
+  /** React Router's history action: `POP`, `PUSH` or `REPLACE`. */
+  action: string,
+): boolean {
+  if (action === 'POP') return next.key !== current.key;
+  return next.pathname !== current.pathname && !isOverlay(next.pathname);
+}
+
+/**
  * The page shown under an overlay opened directly (a reload, a link from outside): the Inbox
  * under Paste, Home under Add and Edit.
  */

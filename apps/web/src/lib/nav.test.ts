@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
   isOverlay,
+  leavesPage,
   overlayBackground,
   navDirection,
   redirectTarget,
@@ -100,6 +101,25 @@ describe('isOverlay', () => {
     expect(overlayBackground('/inbox/paste')).toBe('/inbox');
     expect(overlayBackground('/add')).toBe('/');
     expect(overlayBackground('/transactions/t1')).toBe('/');
+  });
+});
+
+describe('leavesPage', () => {
+  const list = { pathname: '/transactions', key: 'a' };
+  it('Back or Forward to another entry leaves; a sheet popping its own entry does not', () => {
+    expect(leavesPage(list, { pathname: '/transactions', key: 'b' }, 'POP')).toBe(true);
+    expect(leavesPage(list, { pathname: '/', key: 'c' }, 'POP')).toBe(true);
+    expect(leavesPage(list, { pathname: '/transactions', key: 'a' }, 'POP')).toBe(false);
+  });
+  it('a link or ⌘K to another page leaves; the same page or an overlay does not', () => {
+    expect(leavesPage(list, { pathname: '/', key: 'b' }, 'PUSH')).toBe(true);
+    expect(leavesPage(list, { pathname: '/inbox', key: 'b' }, 'REPLACE')).toBe(true);
+    expect(leavesPage(list, { pathname: '/transactions', key: 'b' }, 'REPLACE')).toBe(false);
+    expect(leavesPage(list, { pathname: '/transactions', key: 'b' }, 'PUSH')).toBe(false);
+    expect(leavesPage(list, { pathname: '/add', key: 'b' }, 'PUSH')).toBe(false);
+    expect(leavesPage(list, { pathname: '/transactions/t1', key: 'b' }, 'PUSH')).toBe(false);
+    const inbox = { pathname: '/inbox', key: 'a' };
+    expect(leavesPage(inbox, { pathname: '/inbox/paste', key: 'b' }, 'PUSH')).toBe(false);
   });
 });
 
