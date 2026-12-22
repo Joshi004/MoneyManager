@@ -3,10 +3,26 @@
  * the runs of imported months the charts shade, and how a change reads ("▲ 8 %", good or bad).
  * Kept out of the component files (react-refresh); every caller is in the lazy Stats chunk.
  */
-import { niceAxisDomain, savingsRateBp, type MonthSpan, type ReportMonth } from '@mm/core';
+import {
+  addMonths,
+  categoryStyle,
+  niceAxisDomain,
+  savingsRateBp,
+  type Category,
+  type CategoryColor,
+  type MonthSpan,
+  type NetWorthPoint,
+  type ReportMonth,
+} from '@mm/core';
 import { axisProps } from '@/lib/chart-format';
 import { useAxisMoney } from '@/lib/format';
-import { bucketMonths, quarterOf, shortMonth, type Bucket } from '@/lib/report-view';
+import {
+  bucketMonths,
+  quarterOf,
+  shortMonth,
+  type Bucket,
+  type StackSeries,
+} from '@/lib/report-view';
 
 /** A quarter's bar key ("2019-Q1"), as against a month's ("2019-01"). */
 export function isQuarterKey(key: string): boolean {
@@ -69,17 +85,24 @@ export function bucketRateBp(b: Bucket): number | null {
   );
 }
 
-/** Runs of consecutive imported bars, by key (the charts shade them). */
-export function importedRuns(buckets: readonly Bucket[]): { from: string; to: string }[] {
+/** Runs of consecutive imported items, by key (the charts shade them). */
+export function runsOf(
+  items: readonly { key: string; imported: boolean }[],
+): { from: string; to: string }[] {
   const runs: { from: string; to: string }[] = [];
   let run: { from: string; to: string } | null = null;
-  for (const b of buckets) {
-    if (isImportedBucket(b)) {
-      if (run) run.to = b.key;
-      else runs.push((run = { from: b.key, to: b.key }));
+  for (const i of items) {
+    if (i.imported) {
+      if (run) run.to = i.key;
+      else runs.push((run = { from: i.key, to: i.key }));
     } else run = null;
   }
   return runs;
+}
+
+/** Runs of consecutive imported bars, by key (the charts shade them). */
+export function importedRuns(buckets: readonly Bucket[]): { from: string; to: string }[] {
+  return runsOf(buckets.map((b) => ({ key: b.key, imported: isImportedBucket(b) })));
 }
 
 /** A change in basis points as text: 170 → "1.7 %", 800 → "8 %", 12_345 → "123 %". */
@@ -149,4 +172,124 @@ export function useMoneyAxis() {
 export function activeKey(state: { activeLabel?: unknown } | null | undefined): string | null {
   const label = state?.activeLabel;
   return typeof label === 'string' || typeof label === 'number' ? String(label) : null;
+}
+
+// ── Where it went ───────────────────────────────────────────────────────────────────────────
+
+/** A category colour ("c3") as its CSS variable. */
+export function categoryColorVar(color: CategoryColor): string {
+  return `var(--cat-${color.slice(1)})`;
+}
+
+/** How many `--chart-n` colours there are to fall back on. */
+const CHART_COLOURS = 8;
+
+/**
+ * Where it went's stack in each category's own colour (UX_PLAN U13 decision 16): a category that
+ * shares a colour with one before it (sub-categories share their parent's) takes the next unused
+ * `--chart-n`; Uncategorized and "Everything else" are grey.
+ */
+export function stackColors(
+  series: readonly StackSeries[],
+  categories: readonly Category[],
+): StackSeries[] {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const used = new Set<string>();
+  let next = 1;
+  return series.map((s) => {
+    const category = byId.get(s.key);
+    if (!category) return { ...s, color: 'var(--chart-other)' };
+    let color = categoryColorVar(categoryStyle(category, categories).color);
+    if (used.has(color)) {
+      while (next <= CHART_COLOURS && used.has(`var(--chart-${next})`)) next++;
+      color = next <= CHART_COLOURS ? `var(--chart-${next++})` : 'var(--chart-other)';
+    }
+    used.add(color);
+    return { ...s, color };
+  });
+}
+
+export interface RankedRow {
+  categoryId: string | null;
+  name: string;
+  amount: number;
+  /** Its share of the whole spending in basis points; null when that isn't above zero. */
+  shareBp: number | null;
+  /** The bar's length against the largest amount, in percent (0 for a refund above spending). */
+  widthPct: number;
+}
+
+/** Where it went's ranked rows: each category's share of the spending and its bar. */
+export function rankedRows(
+  list: readonly { categoryId: string | null; name: string; amount: number }[],
+): RankedRow[] {
+  const total = list.reduce((sum, c) => sum + c.amount, 0);
+  const max = Math.max(0, ...list.map((c) => c.amount));
+  return [...list]
+    .sort((a, b) => b.amount - a.amount)
+    .map((c) => ({
+      categoryId: c.categoryId,
+      name: c.name,
+      amount: c.amount,
+      shareBp: total > 0 ? Math.round((c.amount * 10_000) / total) : null,
+      widthPct: max > 0 ? (Math.max(c.amount, 0) / max) * 100 : 0,
+    }));
+}
+
+/** A share as the rows show it: 3,840 → "38 %", 40 → "<1 %", negative → "–". */
+export function shareText(bp: number | null): string {
+  if (bp === null || bp < 0) return '–';
+  if (bp > 0 && bp < 50) return '<1 %';
+  return `${Math.round(bp / 100)} %`;
+}
+
+/** A selected category's months' spending by category, summed (largest first). */
+export function categoryTotals(
+  months: readonly Pick<ReportMonth, 'spendingByCategory'>[],
+): { categoryId: string | null; amount: number }[] {
+  const totals = new Map<string | null, number>();
+  for (const m of months)
+    for (const c of m.spendingByCategory)
+      totals.set(c.categoryId, (totals.get(c.categoryId) ?? 0) + c.amount);
+  return [...totals.entries()]
+    .map(([categoryId, amount]) => ({ categoryId, amount }))
+    .filter((c) => c.amount !== 0)
+    .sort((a, b) => b.amount - a.amount);
+}
+
+// ── Net worth ───────────────────────────────────────────────────────────────────────────────
+
+/** The Net worth card's drivers, in the order they stack and the legend reads. */
+export const NW_DRIVERS = [
+  { key: 'saved', name: 'Saved', color: 'var(--chart-income)' },
+  { key: 'market', name: 'Market', color: 'var(--wealth-stocks)' },
+  { key: 'currency', name: 'Currency', color: 'var(--chart-4)' },
+  { key: 'unaccounted', name: 'Unaccounted', color: 'var(--over)' },
+  { key: 'other', name: 'Other changes', color: 'var(--chart-other)' },
+] as const;
+
+export type NwDriver = (typeof NW_DRIVERS)[number]['key'];
+
+/**
+ * The two largest drivers of a month's change, for its readout ("saved ₹62K, market ₹31K"): by
+ * size, zero and unknown parts left out.
+ */
+export function topParts(
+  point: Pick<NetWorthPoint, NwDriver>,
+  k = 2,
+): { key: NwDriver; name: string; value: number }[] {
+  const parts: { key: NwDriver; name: string; value: number }[] = [];
+  for (const d of NW_DRIVERS) {
+    const value = point[d.key];
+    if (value) parts.push({ key: d.key, name: d.name, value });
+  }
+  return parts.sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, k);
+}
+
+/**
+ * The month whose month-end opens a month's change: the one before it, or before the months
+ * combined into it (an imported month that holds a skipped one).
+ */
+export function openingMonthOf(m: Pick<ReportMonth, 'month' | 'combinedFrom'>): string {
+  return addMonths([m.month, ...m.combinedFrom].sort()[0]!, -1);
 }

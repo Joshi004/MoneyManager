@@ -6,7 +6,14 @@
  * (July 2017) through the API, so it also runs on its own. Synthetic data only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { clearFilter, expectToast, filterBy, filterChip, openDetails } from './helpers';
+import {
+  clearFilter,
+  expectToast,
+  filterBy,
+  filterChip,
+  openDetails,
+  statsSelection,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -326,12 +333,13 @@ test.describe('on the Mac', () => {
     await expect(page).toHaveURL(/accountId=.*month=|month=.*accountId=/);
     await expect(filterChip(page, 'Account')).toHaveText('Account: E2E List Bank');
 
-    // Stats: the category breakdown → the range chip and the Category chip.
+    // Stats: Where it went → the category's sheet → the range chip and the Category chip.
     await page.goto(`/stats?period=custom&from=${MONTH}&to=${MONTH}`);
     await page
       .getByTestId('category-breakdown')
-      .getByRole('link', { name: /Groceries/ })
+      .getByRole('button', { name: /Groceries/ })
       .click();
+    await statsSelection(page).getByRole('link', { name: 'View transactions' }).click();
     await expect(page.getByTestId('range-chip')).toContainText(
       '1 Jul 2017 – 31 Jul 2017 · spending',
     );

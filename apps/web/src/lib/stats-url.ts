@@ -31,7 +31,7 @@ export interface StatsSelection {
   month?: string;
   /** A category id, or `none` for spending without a category. */
   cat?: string;
-  /** A merchant's key (as reports list it). */
+  /** A merchant's name (as reports list it; matched without case). */
   merchant?: string;
   /** A month's net-worth change (needs `month`). */
   explain: boolean;
@@ -167,6 +167,24 @@ export function selectParams(
   return { next, mode: shown && !opts.deeper ? 'replace' : 'push' };
 }
 
+/**
+ * Show a selection from a card on the page (a Ranked category, a merchant: the period's, so any
+ * month shown is dropped): the first one **pushes** an entry, one picked while a sheet or pane is
+ * open **replaces** it (UX_PLAN U13 decision 11, like another month).
+ */
+export function showParams(
+  params: URLSearchParams,
+  sel: StatsSelection,
+): { next: URLSearchParams; mode: 'push' | 'replace' } {
+  const shown = selectionDepth(readSelection(params)) > 0;
+  return { next: withSelection(params, sel), mode: shown ? 'replace' : 'push' };
+}
+
+/** A selection as one string, to tell two apart. */
+export function selectionKey(sel: StatsSelection): string {
+  return withSelection(new URLSearchParams(), sel).toString();
+}
+
 /** The parameters with this selection instead of the current one (for a breadcrumb or a close). */
 export function withSelection(params: URLSearchParams, sel: StatsSelection): URLSearchParams {
   const next = new URLSearchParams(params);
@@ -198,8 +216,8 @@ export function crumbs(
     month: (month: string) => string;
     category: (id: string) => string;
     parentOf?: (id: string) => string | undefined;
-    /** A merchant's name from its key (default: the key). */
-    merchant?: (key: string) => string;
+    /** A merchant's name as shown (default: as in the URL). */
+    merchant?: (name: string) => string;
     part: (part: BridgePart) => string;
   },
 ): Crumb[] {

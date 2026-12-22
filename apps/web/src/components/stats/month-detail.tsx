@@ -1,4 +1,4 @@
-import type { Compared, Driver, ReportMonth, StatsSummary } from '@mm/core';
+import type { Category, Compared, Driver, ReportMonth, StatsSummary } from '@mm/core';
 import type * as React from 'react';
 import { Money } from '@/components/money';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
@@ -10,13 +10,21 @@ import {
   type Bucket,
   type ReportFilters,
 } from '@/lib/report-view';
-import { changeView, isImportedBucket, monthCellText } from '@/lib/stats-view';
+import {
+  categoryTotals,
+  changeView,
+  isImportedBucket,
+  monthCellText,
+  rankedRows,
+} from '@/lib/stats-view';
 import { ChangeLine } from './change-line';
+import { RankedList } from './ranked-list';
 
 /**
  * A month's (or a quarter's) sheet or pane (UX_PLAN U13.5): its figures, each against the month
- * before and the 12-month average; the categories that changed most; and links to its
- * transactions, its income and its month. Imported months have totals only: no links to empty
+ * before and the 12-month average; its net worth with **Explain change**; the categories that
+ * changed most and where the money went (each opens the category in the month, a step deeper);
+ * and links to its transactions, its income and its month. Imported months have totals only: no links to empty
  * transaction lists (decision 15). A quarter lists its months, each opening in its place.
  */
 export function MonthDetail({
@@ -26,11 +34,14 @@ export function MonthDetail({
   monthEnd,
   drivers,
   categoryName,
+  categories,
   currency,
   filters,
   filtered,
   quarterMonths,
+  netWorth,
   onSelectMonth,
+  onSelectCategory,
 }: {
   bucket: Bucket;
   /** The bar's figures with their comparisons (`statsSummary` over its months). */
@@ -41,12 +52,17 @@ export function MonthDetail({
   monthEnd: number | null;
   drivers: readonly Driver<string | null>[];
   categoryName: (id: string | null) => string;
+  categories: readonly Category[];
   currency: string;
   filters: ReportFilters;
   filtered: boolean;
   /** A quarter's months (bars by quarter). */
   quarterMonths: readonly ReportMonth[];
+  /** The month's net worth and Explain change (a single month without a filter). */
+  netWorth?: React.ReactNode;
   onSelectMonth: (month: string) => void;
+  /** Open a category in this month (`none` for spending without one). */
+  onSelectCategory: (id: string) => void;
 }) {
   const s = summary;
   const imported = isImportedBucket(bucket);
@@ -56,6 +72,11 @@ export function MonthDetail({
   const hasSpending = bucket.months.some((m) => m.spendingByCategory.some((c) => c.amount !== 0));
   const income = sumFigure(bucket, 'income') ?? 0;
   const live = bucket.months.some((m) => m.kind === 'live');
+  const where = rankedRows(
+    categoryTotals(bucket.months).map((c) => ({ ...c, name: categoryName(c.categoryId) })),
+  );
+  // With a category filter, its own spending is the whole page already: not a step deeper.
+  const own = (id: string | null) => Boolean(filters.categoryId && id === filters.categoryId);
   const notes = [
     imported ? 'Imported · totals only' : null,
     bucket.months.some((m) => m.current) ? 'So far' : null,
@@ -166,6 +187,10 @@ export function MonthDetail({
         )}
       </ul>
 
+      {links.length > 0 ? <GroupedList data-testid="month-links">{links}</GroupedList> : null}
+
+      {netWorth}
+
       {drivers.length > 0 ? (
         <GroupedList title="Top changes" data-testid="month-drivers">
           {drivers.map((d) => {
@@ -173,7 +198,8 @@ export function MonthDetail({
             return (
               <Row
                 key={d.key ?? 'none'}
-                title={categoryName(d.key)}
+                title={own(d.key) ? `${categoryName(d.key)} › Other` : categoryName(d.key)}
+                {...(own(d.key) ? {} : { onClick: () => onSelectCategory(d.key ?? 'none') })}
                 detail={
                   <>
                     {d.delta > 0 ? '+' : '−'}
@@ -187,6 +213,22 @@ export function MonthDetail({
             );
           })}
         </GroupedList>
+      ) : null}
+
+      {where.length > 0 ? (
+        <section className="flex flex-col gap-1.5" aria-label="Where it went">
+          <h3 className="px-1 text-subhead font-semibold text-muted-foreground">Where it went</h3>
+          <RankedList
+            rows={where}
+            categories={categories}
+            currency={currency}
+            limit={5}
+            name={(r) => (own(r.categoryId) ? `${r.name} › Other` : r.name)}
+            selectable={(r) => !own(r.categoryId)}
+            onSelect={(r) => onSelectCategory(r.categoryId ?? 'none')}
+            testId="month-categories"
+          />
+        </section>
       ) : null}
 
       {quarterMonths.length > 0 ? (
@@ -205,13 +247,11 @@ export function MonthDetail({
           ))}
         </GroupedList>
       ) : null}
-
-      {links.length > 0 ? <GroupedList data-testid="month-links">{links}</GroupedList> : null}
     </>
   );
 }
 
-function Figure({
+export function Figure({
   label,
   value,
   children,
@@ -231,6 +271,6 @@ function Figure({
   );
 }
 
-function Hint({ children }: { children: React.ReactNode }) {
+export function Hint({ children }: { children: React.ReactNode }) {
   return <p className="text-footnote text-muted-foreground tabular-nums">{children}</p>;
 }

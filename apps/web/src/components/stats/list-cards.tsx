@@ -4,17 +4,15 @@ import { GroupedList, Row } from '@/components/ui/grouped-list';
 import { transactionsLink, type ReportFilters } from '@/lib/report-view';
 
 /**
- * Top merchants (UX_PLAN U13.4): the period's merchants by spending, each to its transactions.
- * (Session C turns a row into the merchant's sheet.)
+ * Top merchants (UX_PLAN U13.4, decision 13): the period's merchants by spending, each opening
+ * its sheet (its figures and transactions).
  */
 export function MerchantsCard({
   report,
-  range,
-  filters,
+  onSelect,
 }: {
   report: ReportResponse;
-  range: { from: string; to: string };
-  filters: ReportFilters;
+  onSelect: (name: string) => void;
 }) {
   if (report.merchants.length === 0) return null;
   const c = report.currency;
@@ -35,7 +33,7 @@ export function MerchantsCard({
       {report.merchants.map((m) => (
         <Row
           key={m.key}
-          to={transactionsLink(range, filters, { merchant: m.name })}
+          onClick={() => onSelect(m.name)}
           title={m.name}
           detail={`${m.count} transaction${m.count === 1 ? '' : 's'}`}
           value={<Money minor={m.amount} currency={c} format="whole" />}

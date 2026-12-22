@@ -1,4 +1,4 @@
-import type { ReportMonth } from '@mm/core';
+import type { Category, ReportMonth } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import { bucketMonths } from './report-view';
 import {
@@ -6,12 +6,18 @@ import {
   bucketRateBp,
   bucketSpan,
   bucketText,
+  categoryTotals,
   changeView,
   formatChangePct,
   formatChangePts,
   importedRuns,
   monthCellText,
+  openingMonthOf,
+  rankedRows,
   selectedBucket,
+  shareText,
+  stackColors,
+  topParts,
 } from './stats-view';
 
 const month = (m: string, over: Partial<ReportMonth> = {}): ReportMonth => ({
@@ -135,5 +141,100 @@ describe('changes', () => {
     expect(activeKey({ activeLabel: '2019-02' })).toBe('2019-02');
     expect(activeKey({ activeLabel: undefined })).toBeNull();
     expect(activeKey(null)).toBeNull();
+  });
+});
+
+const category = (id: string, over: Partial<Category> = {}): Category =>
+  ({
+    id,
+    name: id,
+    parentId: null,
+    kind: 'expense',
+    sortOrder: 0,
+    icon: null,
+    color: null,
+    archivedAt: null,
+    ...over,
+  }) as Category;
+
+describe('Where it went', () => {
+  it('stacks in each category’s own colour; a repeat takes the next chart colour', () => {
+    const cats = [
+      category('rent', { color: 'c3' }),
+      category('food', { color: 'c5' }),
+      category('groceries', { parentId: 'food' }),
+      category('travel', { color: 'c3' }),
+    ];
+    const series = stackColors(
+      [
+        { key: 'rent', name: 'Rent', color: '' },
+        { key: 'food', name: 'Food', color: '' },
+        { key: 'groceries', name: 'Groceries', color: '' },
+        { key: 'travel', name: 'Travel', color: '' },
+        { key: 'none', name: 'Uncategorized', color: '' },
+        { key: 'other', name: 'Everything else', color: '' },
+      ],
+      cats,
+    );
+    expect(series.map((s) => s.color)).toEqual([
+      'var(--cat-3)',
+      'var(--cat-5)',
+      'var(--chart-1)',
+      'var(--chart-2)',
+      'var(--chart-other)',
+      'var(--chart-other)',
+    ]);
+  });
+
+  it('ranks by amount with shares of the spending; a refund above spending has no bar', () => {
+    const rows = rankedRows([
+      { categoryId: 'b', name: 'Food', amount: 2_000 },
+      { categoryId: 'a', name: 'Rent', amount: 8_100 },
+      { categoryId: 'c', name: 'Shopping', amount: -100 },
+    ]);
+    expect(rows.map((r) => [r.name, r.shareBp, Math.round(r.widthPct)])).toEqual([
+      ['Rent', 8100, 100],
+      ['Food', 2000, 25],
+      ['Shopping', -100, 0],
+    ]);
+    expect(rankedRows([{ categoryId: 'c', name: 'Shopping', amount: -100 }])[0]!.shareBp).toBe(
+      null,
+    );
+    expect([shareText(3840), shareText(40), shareText(0), shareText(-10), shareText(null)]).toEqual(
+      ['38 %', '<1 %', '0 %', '–', '–'],
+    );
+  });
+
+  it('sums a selection’s categories over its months', () => {
+    expect(
+      categoryTotals([
+        { spendingByCategory: [{ categoryId: 'a', amount: 5 }] },
+        {
+          spendingByCategory: [
+            { categoryId: 'a', amount: 10 },
+            { categoryId: null, amount: 20 },
+            { categoryId: 'b', amount: 0 },
+          ],
+        },
+      ]),
+    ).toEqual([
+      { categoryId: null, amount: 20 },
+      { categoryId: 'a', amount: 15 },
+    ]);
+  });
+});
+
+describe('Net worth', () => {
+  it('names the two largest drivers of a month', () => {
+    const point = { saved: 62_000, market: -91_000, currency: null, unaccounted: 0, other: 5 };
+    expect(topParts(point).map((p) => [p.name, p.value])).toEqual([
+      ['Market', -91_000],
+      ['Saved', 62_000],
+    ]);
+  });
+
+  it('opens a month at the month-end before it and the months combined into it', () => {
+    expect(openingMonthOf({ month: '2019-02', combinedFrom: [] })).toBe('2019-01');
+    expect(openingMonthOf({ month: '2019-04', combinedFrom: ['2019-03'] })).toBe('2019-02');
   });
 });

@@ -6,10 +6,11 @@ import {
   topDrivers,
   type Category,
   type ReportMonth,
+  type ReportQuery,
   type ReportResponse,
 } from '@mm/core';
 import { LineChartIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { EmptyState } from '@/components/states';
 import {
   QUARTERLY_AFTER,
@@ -19,18 +20,31 @@ import {
   shortMonth,
   type ReportFilters,
 } from '@/lib/report-view';
-import { crumbs as crumbsOf, type StatsParams, type StatsTrend } from '@/lib/stats-url';
-import { bucketSpan, isQuarterKey, selectedBucket } from '@/lib/stats-view';
+import { PART_LABEL } from '@/lib/net-worth';
+import {
+  crumbs as crumbsOf,
+  selectionDepth,
+  selectionKey,
+  type StatsParams,
+  type StatsSelection,
+  type StatsTrend,
+  type StatsWhere,
+} from '@/lib/stats-url';
+import { bucketSpan, categoryTotals, isQuarterKey, selectedBucket } from '@/lib/stats-view';
 import { useStatsSelection } from '@/lib/use-stats-selection';
 import { cn } from '@/lib/utils';
 import { BalanceCard } from './balance-card';
+import { CategoryDetail, type StatsScope } from './category-detail';
+import { ExplainDetail, MonthNetWorth, PartDetail } from './explain-detail';
 import { IncomeSpendingCard } from './income-spending-card';
 import { KeyFigures } from './key-figures';
-import { CategoryBreakdown, CategoryTrendChart, TotalCashChart } from './legacy-cards';
 import { LabelsCard, MerchantsCard } from './list-cards';
+import { MerchantDetail } from './merchant-detail';
 import { MonthDetail } from './month-detail';
+import { NetWorthCard } from './net-worth-card';
 import { SelectionFrame } from './selection-frame';
 import { TrackingCard } from './tracking-card';
+import { WhereItWentCard } from './where-it-went-card';
 
 const NOTICE = 'rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground';
 
@@ -44,11 +58,13 @@ function monthName(month: string): string {
 
 /**
  * Stats' figures for one report (UX_PLAN U13): the period line and notices, the key figures with
- * their comparisons, the cards (two columns on the Mac), and the selected month in a sheet, a
- * dialog or, on the Mac, a pane beside the cards.
+ * their comparisons, the cards (two columns on the Mac), and the selection (a month, a category, a
+ * merchant, a month's net-worth change and its parts) in a sheet, a dialog or, on the Mac, a pane
+ * beside the cards.
  */
 export function StatsBody({
   report,
+  query,
   compareMonths,
   stale,
   params,
@@ -58,9 +74,12 @@ export function StatsBody({
   today,
   inline,
   onTrend,
+  onWhere,
   onClearSelection,
 }: {
   report: ReportResponse;
+  /** The page's report query (its filters and currency carry into a selection's reports). */
+  query: ReportQuery;
   /** The comparison report's months; null for All or while it loads. */
   compareMonths: readonly ReportMonth[] | null;
   /** The report is the previous query's, shown while the new one loads. */
@@ -73,6 +92,7 @@ export function StatsBody({
   /** The Mac: the selection is a pane beside the cards. */
   inline: boolean;
   onTrend: (trend: StatsTrend) => void;
+  onWhere: (where: StatsWhere) => void;
   /** Drop a selection that isn't in the period (a deep link, a period switch). */
   onClearSelection: () => void;
 }) {
@@ -99,13 +119,13 @@ export function StatsBody({
   const title = statsPeriodTitle(params.period, { from: report.from, to: report.to });
   const months = spanLabel(span);
 
-  // The selection: the month shown stays while the sheet slides away.
+  // The selection: what's shown stays while the sheet slides away.
   const selection = useStatsSelection();
   const sel = params.selection;
   const bucket = selectedBucket(buckets, report.months, sel.month);
-  const [shownKey, setShownKey] = useState(sel.month);
-  if (sel.month && bucket && sel.month !== shownKey) setShownKey(sel.month);
-  const shown = selectedBucket(buckets, report.months, shownKey);
+  const valid = selectionDepth(sel) > 0 && (!sel.month || bucket !== null);
+  const [shown, setShown] = useState<StatsSelection | null>(valid ? sel : null);
+  if (valid && selectionKey(sel) !== (shown ? selectionKey(shown) : null)) setShown(sel);
   const missing = Boolean(sel.month) && !bucket && !stale;
   useEffect(() => {
     if (missing) onClearSelection();
@@ -116,13 +136,21 @@ export function StatsBody({
     for (const x of report.categories) if (x.categoryId) byId.set(x.categoryId, x.name);
     return (id: string | null) => (id === null ? 'Uncategorized' : (byId.get(id) ?? 'Category'));
   }, [categories, report.categories]);
-  const path = crumbsOf(sel.month ? { month: sel.month, explain: false } : { explain: false }, {
-    month: shortMonth,
+  const parentOf = (id: string) => {
+    const parent = categories.find((x) => x.id === id)?.parentId ?? undefined;
+    // Under a category filter, its sub-categories are the page's own list: no parent step.
+    return parent === filters.categoryId ? undefined : parent;
+  };
+  const shownBucket = selectedBucket(buckets, report.months, shown?.month);
+  const path = crumbsOf(shown ?? { explain: false }, {
+    month: (key) => (isQuarterKey(key) ? (shownBucket?.label ?? key) : shortMonth(key)),
     category: (id) => names(id),
-    part: (part) => part,
+    parentOf,
+    part: (part) => PART_LABEL[part],
   });
   const close = () => selection.stepTo(path[0]!.selection, path.length - 1);
   const select = (key: string) => selection.select('month', key);
+  const showCategory = (id: string | null) => selection.show({ cat: id ?? 'none', explain: false });
 
   const hasData =
     report.months.some(
@@ -138,33 +166,117 @@ export function StatsBody({
     );
   }
 
-  const open = Boolean(sel.month && bucket);
   const combined = report.months.filter((m) => m.combinedInto);
   const n = report.unconvertedCount;
 
-  const frame = shown ? (
-    <SelectionFrame
-      inline={inline}
-      open={open}
-      title={isQuarterKey(shown.key) ? shown.label : shortMonth(shown.key)}
-      crumbs={path}
-      onStep={(crumb) => selection.stepTo(crumb.selection, path.length - 1 - crumb.depth)}
-      onClose={close}
-    >
+  // What a category or merchant covers: the month shown, else the period.
+  const scope: StatsScope = shownBucket
+    ? {
+        period: 'custom',
+        range: bucketSpan(shownBucket, report.months),
+        dates: { from: shownBucket.from, to: shownBucket.to },
+      }
+    : { period: params.period, range: span, dates: range };
+  const single =
+    shownBucket && !isQuarterKey(shownBucket.key) && shownBucket.months.length === 1
+      ? shownBucket.months[0]!
+      : null;
+  const base = report.baseCurrency;
+
+  let content = null;
+  if (shown?.explain && single) {
+    content =
+      shown.part && c === base ? (
+        <PartDetail part={shown.part} month={single} base={base} />
+      ) : (
+        <ExplainDetail
+          month={single}
+          currency={c}
+          base={base}
+          onPart={(part) => selection.select('part', part)}
+        />
+      );
+  } else if (shown?.merchant) {
+    content = (
+      <MerchantDetail
+        name={shown.merchant}
+        cat={shown.cat}
+        scope={scope}
+        pageReport={report}
+        pageQuery={query}
+        filters={filters}
+        ownReport={!shownBucket && !shown.cat}
+      />
+    );
+  } else if (shown?.cat) {
+    content = (
+      <CategoryDetail
+        key={`${shown.cat}-${shown.month ?? ''}`}
+        cat={shown.cat}
+        scope={scope}
+        pageQuery={query}
+        filters={filters}
+        categories={categories}
+        uncategorized={categoryTotals(shownBucket?.months ?? report.months)
+          .filter((x) => x.categoryId === null)
+          .reduce((sum, x) => sum + x.amount, 0)}
+        current={current}
+        today={today}
+        onSelectCategory={(id) => selection.select('cat', id, { deeper: true })}
+        onSelectMerchant={(name) => selection.select('merchant', name)}
+      />
+    );
+  } else if (shownBucket) {
+    content = (
       <SelectedMonth
-        bucketKey={shown.key}
+        bucketKey={shownBucket.key}
         buckets={buckets}
         report={report}
         allMonths={allMonths}
         filters={filters}
         filtered={filtered}
         names={names}
+        categories={categories}
         current={current}
         today={today}
+        netWorth={
+          single && !filtered ? (
+            <MonthNetWorth
+              month={single}
+              currency={c}
+              current={current}
+              onExplain={() => selection.select('explain', '1')}
+            />
+          ) : null
+        }
         onSelectMonth={select}
+        onSelectCategory={(id) => selection.select('cat', id)}
       />
+    );
+  }
+
+  const frame = shown ? (
+    <SelectionFrame
+      inline={inline}
+      open={valid}
+      title={path.at(-1)!.label}
+      description={!shown.month ? months : undefined}
+      crumbs={path}
+      onStep={(crumb) => selection.stepTo(crumb.selection, path.length - 1 - crumb.depth)}
+      onClose={close}
+    >
+      {content}
     </SelectionFrame>
   ) : null;
+  const open = valid;
+  const previous = summary.previous;
+  const previousBy = previous
+    ? new Map(
+        categoryTotals(
+          (compareMonths ?? []).filter((m) => m.month >= previous.from && m.month <= previous.to),
+        ).map((x) => [x.categoryId, x.amount]),
+      )
+    : null;
 
   return (
     <div
@@ -223,13 +335,19 @@ export function StatsBody({
               onSelect={select}
             />
           ) : null}
-          <CategoryTrendChart
+          <WhereItWentCard
             report={report}
             buckets={buckets}
-            filters={filters}
             categories={categories}
+            categoryFilter={filters.categoryId}
+            previous={previousBy}
+            against={previous ? previousLabel(params.period, previous) : null}
+            where={params.where}
+            onWhere={onWhere}
+            selectedMonth={sel.month}
+            onSelectMonth={select}
+            onSelectCategory={showCategory}
           />
-          <CategoryBreakdown report={report} range={range} filters={filters} />
           {report.balance ? (
             <BalanceCard
               balance={report.balance}
@@ -240,11 +358,20 @@ export function StatsBody({
           ) : null}
           {!filtered ? (
             <>
-              <TotalCashChart months={report.months} currency={c} />
+              <NetWorthCard
+                months={report.months}
+                currency={c}
+                current={current}
+                selected={sel.month}
+                onSelect={select}
+              />
               <TrackingCard buckets={buckets} currency={c} selected={sel.month} onSelect={select} />
             </>
           ) : null}
-          <MerchantsCard report={report} range={range} filters={filters} />
+          <MerchantsCard
+            report={report}
+            onSelect={(name) => selection.show({ merchant: name, explain: false })}
+          />
           <LabelsCard report={report} range={range} filters={filters} />
         </div>
 
@@ -271,9 +398,12 @@ function SelectedMonth({
   filters,
   filtered,
   names,
+  categories,
   current,
   today,
+  netWorth,
   onSelectMonth,
+  onSelectCategory,
 }: {
   bucketKey: string;
   buckets: ReturnType<typeof bucketMonths>;
@@ -282,9 +412,12 @@ function SelectedMonth({
   filters: ReportFilters;
   filtered: boolean;
   names: (id: string | null) => string;
+  categories: readonly Category[];
   current: string;
   today: string;
+  netWorth: ReactNode;
   onSelectMonth: (month: string) => void;
+  onSelectCategory: (id: string) => void;
 }) {
   const bucket = selectedBucket(buckets, report.months, bucketKey)!;
   const s = bucketSpan(bucket, report.months);
@@ -316,6 +449,7 @@ function SelectedMonth({
       monthEnd={bucket.months.at(-1)?.cashAssetEq ?? null}
       drivers={drivers}
       categoryName={names}
+      categories={categories}
       currency={report.currency}
       filters={filters}
       filtered={filtered}
@@ -324,7 +458,9 @@ function SelectedMonth({
           ? report.months.filter((m) => !m.combinedInto && quarterOf(m.month) === bucket.key)
           : []
       }
+      netWorth={netWorth}
       onSelectMonth={onSelectMonth}
+      onSelectCategory={onSelectCategory}
     />
   );
 }

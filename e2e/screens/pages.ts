@@ -14,6 +14,13 @@ export function lastMonth(): string {
   return `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** The month `n` months ago, YYYY-MM, in local time. */
+export function monthsAgo(n: number): string {
+  const d = new Date();
+  const m = new Date(d.getFullYear(), d.getMonth() - n, 1);
+  return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export interface ScreenPage {
   name: string;
   path: string;
@@ -297,6 +304,67 @@ export function screenPages(ids: {
       onPage: true,
       // A sheet on the phone, a pane beside the cards on the desktop.
       act: (page) => expect(page.getByTestId('stats-selection')).toBeVisible(),
+    },
+    // Session C: Where it went by month, a category's and a merchant's sheet or pane, a closed
+    // month's Explain change and its Market part (U11's seed locks M−3…M−1, so M−2 has an
+    // opening), and the first three months as imported (totals only, shaded).
+    {
+      name: 'stats-where-months',
+      path: '/stats?where=months',
+      onPage: true,
+      act: (page) => page.getByTestId('chart-category-trend').scrollIntoViewIfNeeded(),
+    },
+    {
+      name: 'stats-category',
+      path: '/stats',
+      onPage: true,
+      act: async (page) => {
+        await page.getByTestId('category-breakdown').getByRole('button').first().click();
+        await expect(page.getByTestId('category-figures')).toBeVisible();
+      },
+    },
+    {
+      name: 'stats-merchant',
+      path: '/stats',
+      onPage: true,
+      act: async (page) => {
+        await page.getByTestId('merchant-list').getByRole('button').first().click();
+        await expect(page.getByTestId('merchant-figures')).toBeVisible();
+      },
+    },
+    {
+      name: 'stats-explain',
+      path: `/stats?month=${monthsAgo(2)}&explain=1`,
+      onPage: true,
+      act: (page) => expect(page.getByTestId('nw-bridge')).toBeVisible(),
+    },
+    {
+      name: 'stats-explain-part',
+      path: `/stats?month=${monthsAgo(2)}&explain=1`,
+      onPage: true,
+      act: async (page) => {
+        await page.getByTestId('nw-bridge-market').click();
+        await expect(page.getByTestId('nw-part')).toBeVisible();
+      },
+    },
+    {
+      name: 'stats-imported',
+      path: '/stats',
+      onPage: true,
+      act: (page) => page.getByTestId('chart-net-worth').scrollIntoViewIfNeeded(),
+      before: async (page) => {
+        await page.route('**/api/reports**', async (route) => {
+          const res = await route.fetch();
+          const report = (await res.json()) as {
+            months: { kind: string; bridge: { fxEffect: number | null } | null }[];
+          };
+          report.months.slice(0, 3).forEach((m) => {
+            m.kind = 'imported';
+            if (m.bridge) m.bridge = { ...m.bridge, fxEffect: null };
+          });
+          await route.fulfill({ json: report });
+        });
+      },
     },
     {
       name: 'stats-custom',

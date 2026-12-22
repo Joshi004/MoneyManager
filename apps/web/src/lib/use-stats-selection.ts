@@ -1,6 +1,12 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { selectParams, withSelection, type SelectionLevel, type StatsSelection } from './stats-url';
+import {
+  selectParams,
+  showParams,
+  withSelection,
+  type SelectionLevel,
+  type StatsSelection,
+} from './stats-url';
 import { latestSearch, rememberSearch } from './use-url-params';
 
 /** The history state's count of Stats drill entries pushed up to this one. */
@@ -56,6 +62,12 @@ export function useStatsSelection() {
     go(next, mode === 'push', mode === 'push' ? drill + 1 : drill);
   };
 
+  /** Show a selection from a card on the page (the period's): push the first, replace after. */
+  const show = (sel: StatsSelection) => {
+    const { next, mode } = showParams(new URLSearchParams(latestSearch()), sel);
+    go(next, mode === 'push', mode === 'push' ? drill + 1 : drill);
+  };
+
   /**
    * Step out to `target`, `levels` crumbs up from the selection shown: Back over the entries this
    * page pushed, and a replace for the rest.
@@ -69,5 +81,5 @@ export function useStatsSelection() {
     else go(next, false, 0);
   };
 
-  return { select, stepTo, drill };
+  return { select, show, stepTo, drill };
 }

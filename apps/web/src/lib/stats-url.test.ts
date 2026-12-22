@@ -5,6 +5,8 @@ import {
   readStatsParams,
   selectParams,
   selectionDepth,
+  selectionKey,
+  showParams,
   statsQuery,
   withSelection,
 } from './stats-url';
@@ -135,6 +137,22 @@ describe('selection', () => {
     const part = selectParams(p('month=2026-08&explain=1'), 'part', 'market');
     expect(part.mode).toBe('push');
     expect(selectParams(part.next, 'part', 'saved')).toMatchObject({ mode: 'replace' });
+  });
+
+  it('a card’s pick shows the period’s item: push the first, replace while one is shown', () => {
+    const p = (q: string) => new URLSearchParams(q);
+    const first = showParams(p('period=3m'), { cat: 'food', explain: false });
+    expect(first.mode).toBe('push');
+    expect(first.next.toString()).toBe('period=3m&cat=food');
+    // A month in the pane: the period's merchant replaces it (its month is dropped).
+    const swap = showParams(p('period=3m&month=2026-08&cat=food'), {
+      merchant: 'Swiggy',
+      explain: false,
+    });
+    expect(swap.mode).toBe('replace');
+    expect(swap.next.toString()).toBe('period=3m&merchant=Swiggy');
+    expect(selectionKey({ month: '2026-08', explain: true })).toBe('month=2026-08&explain=1');
+    expect(selectionKey({ explain: false })).toBe('');
   });
 
   it('withSelection rewrites only the selection', () => {

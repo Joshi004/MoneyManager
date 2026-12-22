@@ -31,6 +31,7 @@ import {
   readStatsParams,
   statsQuery,
   type StatsTrend,
+  type StatsWhere,
 } from '@/lib/stats-url';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 
@@ -49,10 +50,8 @@ export function StatsPage() {
   const base = useSettings().data?.baseCurrency ?? 'INR';
   const currency = p.currency ?? base;
 
-  const { report, compare } = useStatsReports(
-    statsQuery(p, base),
-    comparisonSpan(p.period, p.range),
-  );
+  const query = statsQuery(p, base);
+  const { report, compare } = useStatsReports(query, comparisonSpan(p.period, p.range));
   const filtered = Boolean(p.filters.accountId || p.filters.categoryId || p.filters.labelId);
 
   const currencies = useMemo(
@@ -64,6 +63,8 @@ export function StatsPage() {
   const setCustom = (span: MonthSpan) => update((q) => periodParams(q, 'custom', span));
   const setTrend = (trend: StatsTrend) =>
     update((q) => setOrDelete(q, 'trend', trend === 'rate' ? 'rate' : ''));
+  const setWhere = (where: StatsWhere) =>
+    update((q) => setOrDelete(q, 'where', where === 'months' ? 'months' : ''));
   const clearSelection = useCallback(
     () =>
       update((q) => {
@@ -143,6 +144,7 @@ export function StatsPage() {
       ) : (
         <StatsBody
           report={report.data}
+          query={query}
           compareMonths={compare?.data?.months ?? null}
           stale={report.isPlaceholderData}
           params={p}
@@ -152,6 +154,7 @@ export function StatsPage() {
           today={today}
           inline={layout === 'desktop'}
           onTrend={setTrend}
+          onWhere={setWhere}
           onClearSelection={clearSelection}
         />
       )}
