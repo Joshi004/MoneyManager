@@ -161,7 +161,7 @@ const NAV_PATHS = new Set([
   ...SIDEBAR_GROUPS.flatMap((g) => g.pages.map((p) => p.to)),
 ]);
 
-// The key of the last page that wasn't Add or Edit: the page the form opens over.
+// The key of the last page that wasn't an overlay (Add, Edit, Paste): the page it opens over.
 let backgroundKey: string | null = null;
 
 /**
@@ -175,7 +175,7 @@ let backgroundKey: string | null = null;
  * the new one's, so the page's key is known by the time the form's is asked for.
  */
 export function scrollKey(location: { pathname: string; search: string; key: string }): string {
-  if (isForm(location.pathname)) return backgroundKey ?? location.key;
+  if (isOverlay(location.pathname)) return backgroundKey ?? location.key;
   const key = NAV_PATHS.has(location.pathname) ? location.pathname + location.search : location.key;
   backgroundKey = key;
   return key;
@@ -198,15 +198,30 @@ export function redirectTarget(
 // In memory only: a reload starts each tab at its root.
 const lastPath = new Map<TabId, string>();
 
-/** Add (`/add`) or Edit (`/transactions/:id`): opened as a sheet over the page you were on. */
-export function isForm(pathname: string): boolean {
-  return pathname === '/add' || (under(pathname, '/transactions') && pathname !== '/transactions');
+/**
+ * A page that opens as a sheet over the page you were on (UX_PLAN U7.4, U8.8): Add (`/add`),
+ * Edit (`/transactions/:id`) and Paste (`/inbox/paste`).
+ */
+export function isOverlay(pathname: string): boolean {
+  return (
+    pathname === '/add' ||
+    pathname === '/inbox/paste' ||
+    (under(pathname, '/transactions') && pathname !== '/transactions')
+  );
 }
 
-/** Forms aren't remembered: a tab never reopens on a half-filled Add or Edit. */
+/**
+ * The page shown under an overlay opened directly (a reload, a link from outside): the Inbox
+ * under Paste, Home under Add and Edit.
+ */
+export function overlayBackground(pathname: string): '/' | '/inbox' {
+  return pathname === '/inbox/paste' ? '/inbox' : '/';
+}
+
+/** Overlays aren't remembered: a tab never reopens on a half-filled Add, Edit or Paste. */
 export function rememberPath(pathname: string, search: string): void {
   const tab = tabFor(pathname);
-  if (!tab || isForm(pathname) || pathname.endsWith('/close')) return;
+  if (!tab || isOverlay(pathname) || pathname.endsWith('/close')) return;
   lastPath.set(tab, pathname + search);
 }
 

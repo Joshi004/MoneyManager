@@ -4,7 +4,7 @@
  * Synthetic accounts and messages only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { expectToast, pickCategory } from './helpers';
+import { expectToast, inboxItem, pickCategory, quickFixCategory, reviewForm } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 // The phone is in Dubai (UTC+4); Indian banks print IST (UTC+5:30). A pasted message takes the
@@ -33,7 +33,7 @@ const MESSAGES = [
   `Rs.120 spent on HDFC Bank Card x9988 at E2E SHOP on ${YMD}:11:00:00`,
 ];
 
-const item = (page: Page, text: string) => page.getByTestId('inbox-item').filter({ hasText: text });
+const item = inboxItem;
 
 async function pasteAll(page: Page) {
   await page.goto('/inbox/paste');
@@ -83,10 +83,7 @@ test('a card spend: pick the category, Confirm, and it is in Transactions with i
   await expect(spend.getByTestId('row-account')).toHaveText('E2E Inbox Card ··5501');
   await expect(spend.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
   // One missing field: fixed on the card through the category sheet (U8.2).
-  await spend.getByRole('button', { name: 'Category? Pick a category' }).click();
-  await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
-  await pickCategory(page, 'Groceries');
-  await expect(page.getByRole('dialog', { name: 'Category' })).toBeHidden();
+  await quickFixCategory(page, spend, 'Groceries');
   await expect(spend.getByTestId('inbox-ready')).toBeVisible();
   await spend.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
@@ -116,16 +113,17 @@ test('HDFC NEFT twins are one item; tapping it opens the form with the SMS and c
   await expect(neft).toContainText('2 messages');
   await neft.getByTestId('inbox-row').click();
 
-  await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
-  const form = page.getByRole('dialog', { name: 'Review message' });
+  // On the desktop the form is the pane beside the list (U8.7); elsewhere a sheet or dialog.
+  const form = reviewForm(page);
+  await expect(form.getByRole('heading', { name: 'Review message' })).toBeVisible();
   await expect(form.getByTestId('from-message')).toContainText('NEFT money transfer');
-  await expect(page.getByLabel('Amount')).toHaveValue('2500.00');
+  await expect(form.getByLabel('Amount')).toHaveValue('2500.00');
   // The message's time is on the date chip (UX_PLAN U7).
-  await expect(page.getByRole('button', { name: /^Date ?:/ })).toContainText('07:45');
-  await pickCategory(page, 'Groceries');
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(form.getByRole('button', { name: /^Date ?:/ })).toContainText('07:45');
+  await pickCategory(form, 'Groceries');
+  await form.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/inbox(\?|$)/);
   await expect(item(page, 'E2E PAYEE')).toHaveCount(0);
 });
 
@@ -151,7 +149,9 @@ test('unknown digits are flagged; Ignore can be undone', async ({ page }) => {
 
 test('a promo sits in Other messages; Ignore all clears the Inbox', async ({ page }) => {
   await page.goto('/inbox');
-  await page.getByRole('button', { name: 'Other messages (1)' }).click();
+  const others = page.getByTestId('inbox-others');
+  await expect(others.locator('summary')).toContainText('Other messages (1)');
+  await others.locator('summary').click();
   await expect(page.getByTestId('inbox-other')).toContainText('E2E SALE');
   await expect(
     page.getByTestId('inbox-other').getByRole('button', { name: 'Add as transaction' }),

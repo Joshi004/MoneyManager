@@ -8,6 +8,9 @@ import {
   quickFixFor,
   rowFromDraft,
   undoEvent,
+  keyAfter,
+  selectedIndex,
+  stepKey,
 } from './inbox-ui';
 
 // Synthetic draft (R10).
@@ -157,5 +160,32 @@ describe('mergeAdds', () => {
     expect(mergeAdds(draft, { occurredAt: 'x', latitude: 1 })).toBe(
       'Links the message to it; nothing on it changes.',
     );
+  });
+});
+
+describe('the Mac selection (U8.7)', () => {
+  const keys = ['a', 'b', 'c'];
+  it('selects the item asked for, else the one at the last position, else the first', () => {
+    expect(selectedIndex(keys, 'b', 0)).toBe(1);
+    expect(selectedIndex(keys, null, 0)).toBe(0);
+    // b was confirmed: c moved up to its place.
+    expect(selectedIndex(['a', 'c'], 'b', 1)).toBe(1);
+    // The last one went: the one before it.
+    expect(selectedIndex(['a', 'b'], 'c', 2)).toBe(1);
+    expect(selectedIndex([], 'a', 0)).toBe(-1);
+  });
+  it('j and k step through the list and stop at its ends', () => {
+    expect(stepKey(keys, 'a', 1)).toBe('b');
+    expect(stepKey(keys, 'c', 1)).toBe('c');
+    expect(stepKey(keys, 'b', -1)).toBe('a');
+    expect(stepKey(keys, 'a', -1)).toBe('a');
+    expect(stepKey(keys, null, 1)).toBe('a');
+    expect(stepKey([], 'a', 1)).toBeNull();
+  });
+  it('after Confirm or Ignore, the next item, else the previous', () => {
+    expect(keyAfter(keys, 'a')).toBe('b');
+    expect(keyAfter(keys, 'c')).toBe('b');
+    expect(keyAfter(['a'], 'a')).toBeNull();
+    expect(keyAfter(keys, 'x')).toBeNull();
   });
 });

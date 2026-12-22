@@ -16,13 +16,15 @@ import { Toaster } from '@/components/ui/sonner';
 import { useInboxCount } from '@/data';
 import { FormOverPageContext } from '@/lib/form-background';
 import { useLayout } from '@/lib/layout';
-import { isForm, rememberPath, scrollKey } from '@/lib/nav';
+import { isOverlay, overlayBackground, rememberPath, scrollKey } from '@/lib/nav';
 import { useGlobalKeys } from '@/lib/use-global-keys';
 import { cn } from '@/lib/utils';
 import { HomePage } from '@/routes/home';
 
 // Its own chunk, fetched the first time ⌘K or Search is used.
 const CommandPalette = lazy(() => import('@/components/command-palette'));
+// The Inbox under Paste opened directly; its own chunk, as its route (it loads @mm/parsers).
+const InboxPage = lazy(() => import('@/routes/inbox').then((m) => ({ default: m.InboxPage })));
 
 /**
  * The app's frame (UX_PLAN U4, §5.1): one navigation per layout. Phones get the floating tab
@@ -71,8 +73,10 @@ export function AppShell() {
           'mx-auto w-full min-w-0 px-4 pt-safe',
           layout === 'phone' ? 'pb-[calc(env(safe-area-inset-bottom)+6rem)]' : 'px-8 pb-10',
           // The holdings table has the sheet's eleven columns; Home's two columns (U6) hold the
-          // budget table and the chart; Budgets' table edits limits in place.
-          pagePath === '/investments' || (pagePath === '/' && layout === 'desktop')
+          // budget table and the chart; the Inbox's (U8.7) the list and the form; Budgets' table
+          // edits limits in place.
+          pagePath === '/investments' ||
+            ((pagePath === '/' || pagePath === '/inbox') && layout === 'desktop')
             ? 'max-w-6xl'
             : pagePath === '/budgets'
               ? 'max-w-5xl'
@@ -81,7 +85,9 @@ export function AppShell() {
       >
         <LocationContext.Provider value={pageContext}>{page}</LocationContext.Provider>
       </main>
-      <FormOverPageContext.Provider value={overPage}>{form}</FormOverPageContext.Provider>
+      <FormOverPageContext.Provider value={overPage ? pagePath : null}>
+        {form}
+      </FormOverPageContext.Provider>
 
       {layout === 'phone' ? (
         <LocationContext.Provider value={pageContext}>
@@ -104,14 +110,15 @@ export function AppShell() {
   );
 }
 
-const HOME: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
+const DIRECT: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
 
 /**
- * Add and Edit open as a sheet (a side panel on the desktop) over the page you were on (UX_PLAN
- * U7.4). On their routes the shell keeps showing that page: the element and location it last
- * rendered, so the page stays mounted, keeps its scroll, filters and state, and updates when
- * the form saves. The form's own route renders beside it, in its panel. Opened directly (a
- * reload, a link from outside), the page underneath is Home.
+ * Add, Edit and Paste open as a sheet (a side panel or dialog on the desktop) over the page you
+ * were on (UX_PLAN U7.4, U8.8). On their routes the shell keeps showing that page: the element
+ * and location it last rendered, so the page stays mounted, keeps its scroll, filters and
+ * state, and updates when the form saves. The overlay's own route renders beside it, in its
+ * panel. Opened directly (a reload, a link from outside), the page underneath is Home, or the
+ * Inbox under Paste.
  */
 function useBackgroundPage(): {
   page: ReactNode;
@@ -121,16 +128,25 @@ function useBackgroundPage(): {
 } {
   const outlet = useOutlet();
   const location = useLocation();
-  const formOpen = isForm(location.pathname);
+  const formOpen = isOverlay(location.pathname);
   const [kept, setKept] = useState<{ page: ReactNode; location: Location } | null>(null);
   // Kept during render, not in an effect, so the form's first render already has it.
   if (!formOpen && (kept?.location !== location || kept.page !== outlet)) {
     setKept({ page: outlet, location });
   }
   if (!formOpen) return { page: outlet, pageLocation: location, form: null, overPage: false };
+  const under = overlayBackground(location.pathname);
   return {
-    page: kept?.page ?? <HomePage />,
-    pageLocation: kept?.location ?? HOME,
+    page:
+      kept?.page ??
+      (under === '/inbox' ? (
+        <Suspense fallback={null}>
+          <InboxPage />
+        </Suspense>
+      ) : (
+        <HomePage />
+      )),
+    pageLocation: kept?.location ?? { ...DIRECT, pathname: under },
     form: outlet,
     overPage: kept !== null,
   };

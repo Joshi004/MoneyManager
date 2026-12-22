@@ -12,6 +12,7 @@ import {
   pickCategory,
   selectAccount,
   setCurrency,
+  reviewForm,
 } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
@@ -261,17 +262,18 @@ test('from the Inbox: Details is closed and names the merchant; the date chip ha
     .getByTestId('inbox-row')
     .click();
 
-  await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
+  const form = reviewForm(page);
+  await expect(form.getByRole('heading', { name: 'Review message' })).toBeVisible();
   await expect(amount(page)).toHaveValue('275.00');
   await expect(accountChip(page, 'Account')).toContainText(CARD);
-  const details = page.getByTestId('details');
+  const details = form.getByTestId('details');
   await expect(details).not.toHaveAttribute('open');
   await expect(details.locator('summary')).toContainText('E2E ADDEDIT');
-  await expect(page.getByRole('button', { name: /^Date ?:/ })).toContainText('11:35');
-  await pickCategory(page, 'Groceries');
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(form.getByRole('button', { name: /^Date ?:/ })).toContainText('11:35');
+  await pickCategory(form, 'Groceries');
+  await form.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/inbox(\?|$)/);
 });
 
 test('🧪 8: Invest from an instrument’s page records the shares and charges, then returns', async ({

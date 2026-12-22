@@ -127,6 +127,24 @@ test('seed made-up data', async ({ request }) => {
   });
   expect(confirmed.status()).toBe(201);
 
+  // The Inbox (U8): made-up messages waiting for review, from today. Two are ready (payees the
+  // ledger knows), one needs a category, one may already be recorded (Highway Fuels), one names
+  // a card that isn't the owner's, and a promotion goes to Other messages.
+  const d = new Date();
+  const today = `${month}-${String(d.getDate()).padStart(2, '0')}`;
+  const pending = [
+    `Spent Rs.180 On HDFC Bank Card 9034 At BEAN THERE On ${today}:08:40:00`,
+    `Spent Rs.950 On HDFC Bank Card 9034 At FRESH MART On ${today}:12:15:00`,
+    `Spent Rs.1,240 On HDFC Bank Card 9034 At URBAN TAILORS On ${today}:13:05:00`,
+    `Spent Rs.2100 On HDFC Bank Card 9034 At HIGHWAY FUELS On ${day(4)}:19:20:00`,
+    `Rs.120 spent on HDFC Bank Card x9988 at CORNER STORE on ${today}:11:00:00`,
+    'Get 20% off on your next order at E-SHOP! Use code SAVE20. T&C apply',
+  ];
+  const inboxPosted = await request.post('/api/inbox', {
+    data: { messages: pending.map((body) => ({ channel: 'paste', sender: 'HDFCBK', body })) },
+  });
+  expect(inboxPosted.status()).toBe(201);
+
   // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
   const limits: Array<Record<string, unknown>> = [
     { category: 'Food', amount: 10_000_00 },

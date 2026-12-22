@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { expectToast, pickCategory } from './helpers';
+import { expectToast, inboxItem, pickCategory, reviewForm } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ timezoneId: 'Asia/Dubai' });
@@ -28,7 +28,7 @@ interface Line {
   current: { id: string; categoryId: string } | null;
 }
 
-const item = (page: Page, text: string) => page.getByTestId('inbox-item').filter({ hasText: text });
+const item = inboxItem;
 
 async function categoryId(page: Page, name: string): Promise<string> {
   const res = await page.request.get('/api/categories');
@@ -96,9 +96,11 @@ test('change the category in the form and confirm: the transaction shows its mes
 
   await paste(page, CAFE);
   await item(page, 'E2E LOGCAFE').getByTestId('inbox-row').click();
-  await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
-  await pickCategory(page, 'Groceries');
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  const form = reviewForm(page);
+  await expect(form.getByRole('heading', { name: 'Review message' })).toBeVisible();
+  await expect(form.getByTestId('from-message')).toContainText('E2E LOGCAFE');
+  await pickCategory(form, 'Groceries');
+  await form.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
 
   // The transaction shows the SMS under From message.

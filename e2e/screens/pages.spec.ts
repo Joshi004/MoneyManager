@@ -31,7 +31,8 @@ test.beforeAll(async ({ request }) => {
 // The list is built from the seeded transactions' ids, so it's read inside each test.
 for (const { name } of screenPages(ids)) {
   test(name, async ({ page }, info) => {
-    const { path, press, act } = screenPages(ids).find((p) => p.name === name)!;
+    const { path, press, act, onPage, before } = screenPages(ids).find((p) => p.name === name)!;
+    if (before) await before(page);
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     // Skeletons gone: the page shows its data (the gallery shows skeletons on purpose).
@@ -42,7 +43,7 @@ for (const { name } of screenPages(ids)) {
       await page.waitForTimeout(400); // the panel's entrance
     }
     if (act) {
-      await expect(page.getByRole('dialog').first()).toBeVisible();
+      if (!onPage) await expect(page.getByRole('dialog').first()).toBeVisible();
       await act(page);
       await page.waitForTimeout(400); // the panel's entrance, a sheet closing
     }

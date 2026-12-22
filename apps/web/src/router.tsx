@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/app-shell';
 import { RedirectPrefix } from '@/components/redirect-prefix';
-import { isForm } from '@/lib/nav';
+import { isOverlay } from '@/lib/nav';
 import { AccountsPage } from '@/routes/accounts';
 import { HomePage } from '@/routes/home';
 import { MorePage } from '@/routes/more';
@@ -174,8 +174,8 @@ export const router = createBrowserRouter(routes);
 // the browser's Back); components/page-transition.tsx picks the direction. Same as adding
 // `viewTransition` to every Link and navigate() call.
 //
-// Except into and out of Add and Edit (U7.4): they slide in as a sheet over the page, which
-// stays where it is, so the whole screen doesn't move.
+// Except into and out of Add, Edit and Paste (U7.4, U8.8): they slide in as a sheet over the
+// page, which stays where it is, so the whole screen doesn't move.
 const navigateImpl = router.navigate.bind(router);
 router.navigate = ((
   to: Parameters<typeof navigateImpl>[0],
@@ -186,6 +186,6 @@ router.navigate = ((
     typeof to === 'string'
       ? new URL(to, window.location.href).pathname
       : (to?.pathname ?? router.state.location.pathname);
-  const form = isForm(target) || isForm(router.state.location.pathname);
+  const form = isOverlay(target) || isOverlay(router.state.location.pathname);
   return navigateImpl(to, { ...opts, viewTransition: opts?.viewTransition ?? !form });
 }) as typeof router.navigate;

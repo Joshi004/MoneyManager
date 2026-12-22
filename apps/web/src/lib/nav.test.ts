@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
-  isForm,
+  isOverlay,
+  overlayBackground,
   navDirection,
   redirectTarget,
   rememberPath,
@@ -75,13 +76,20 @@ describe('scrollKey', () => {
   });
 });
 
-describe('isForm', () => {
-  it('is Add and Edit only', () => {
-    expect(isForm('/add')).toBe(true);
-    expect(isForm('/transactions/t1')).toBe(true);
-    expect(isForm('/transactions')).toBe(false);
-    expect(isForm('/')).toBe(false);
-    expect(isForm('/months/2026-11/close')).toBe(false);
+describe('isOverlay', () => {
+  it('is Add, Edit and Paste only', () => {
+    expect(isOverlay('/add')).toBe(true);
+    expect(isOverlay('/transactions/t1')).toBe(true);
+    expect(isOverlay('/inbox/paste')).toBe(true);
+    expect(isOverlay('/inbox')).toBe(false);
+    expect(isOverlay('/transactions')).toBe(false);
+    expect(isOverlay('/')).toBe(false);
+    expect(isOverlay('/months/2026-11/close')).toBe(false);
+  });
+  it('opened directly, Paste sits over the Inbox and the forms over Home', () => {
+    expect(overlayBackground('/inbox/paste')).toBe('/inbox');
+    expect(overlayBackground('/add')).toBe('/');
+    expect(overlayBackground('/transactions/t1')).toBe('/');
   });
 });
 

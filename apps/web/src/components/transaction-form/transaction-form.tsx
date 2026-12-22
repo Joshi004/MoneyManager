@@ -65,9 +65,11 @@ export const FORM_PANEL = 'group/panel gap-0 overflow-hidden p-0';
 export const FORM_HEADER =
   'px-5 pt-7 pb-3 group-data-[panel=dialog]/panel:pt-5 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pt-6';
 const FORM_BODY =
-  'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-4 group-data-[panel=side]/panel:px-6';
+  'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-4 group-data-[panel=inline]/panel:px-6 group-data-[panel=side]/panel:px-6';
 const FORM_FOOTER =
-  'flex flex-col gap-2 border-t bg-popover px-5 pt-3 pb-5 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pb-6 group-data-[panel=sheet]/panel:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px)+3rem+var(--drawer-keyboard-inset,0px))]';
+  'flex flex-col gap-2 border-t bg-popover px-5 pt-3 pb-5 group-data-[panel=inline]/panel:bg-card group-data-[panel=inline]/panel:px-6 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pb-6 group-data-[panel=sheet]/panel:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px)+3rem+var(--drawer-keyboard-inset,0px))]';
+// In the page (the Inbox's pane on the Mac, U8.7): a plain heading, no close button beside it.
+const INLINE_HEADER = 'flex items-center gap-2 px-6 pt-5 pb-3';
 
 const MENU_POPUP =
   'min-w-48 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0';
@@ -83,7 +85,8 @@ type Sheet = 'account' | 'counter' | 'date' | 'currency' | null;
  * Add and Edit (UX_PLAN U7, SPEC §6.2): amount → category → save. The type (Expense · Income ·
  * Transfer, the rest in More), the amount with its currency chip and, on touch screens, the
  * keypad; the category picker; account and date chips; Details collapsed. Rendered inside the
- * route's panel (routes/transaction-form.tsx); `onDone` closes it.
+ * route's panel (routes/transaction-form.tsx), or in the page beside the Inbox's list on the
+ * Mac (`chrome="inline"`, UX_PLAN U8.7); `onDone` closes it, or moves to the next item.
  */
 export function TransactionForm({
   data,
@@ -92,6 +95,8 @@ export function TransactionForm({
   amountRef,
   onDone,
   onDirtyChange,
+  chrome = 'panel',
+  titleId,
 }: {
   data: TransactionFormData;
   sourceMessages: React.ComponentProps<typeof FromMessage>['messages'];
@@ -100,6 +105,14 @@ export function TransactionForm({
   onDone: () => void;
   /** Unsaved changes, so closing asks before discarding them. */
   onDirtyChange: (dirty: boolean) => void;
+  /**
+   * `panel` (default): inside a `ResponsivePanel`, titled by its `PanelTitle`. `inline`: in the
+   * page, inside an element with `group/panel` and `data-panel="inline"`; the title is a plain
+   * heading (`PanelTitle` needs a dialog around it).
+   */
+  chrome?: 'panel' | 'inline';
+  /** The heading's id, so the inline pane can be named by it. */
+  titleId?: string;
 }) {
   const { existing, inbox, categories, instruments } = data;
   const f = useTransactionForm(data, { onDone });
@@ -231,42 +244,56 @@ export function TransactionForm({
     </div>
   );
 
+  const menu =
+    actions.length > 0 ? (
+      <Menu.Root>
+        <Menu.Trigger
+          aria-label="More actions"
+          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-9"
+        >
+          <EllipsisIcon aria-hidden className="size-5" />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[60]">
+            <Menu.Popup className={MENU_POPUP}>
+              {actions.map((a) => (
+                <Menu.Item
+                  key={a.label}
+                  onClick={a.run}
+                  className={cn(MENU_ITEM, a.destructive && 'text-destructive')}
+                >
+                  {a.icon}
+                  {a.label}
+                </Menu.Item>
+              ))}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    ) : null;
+
   return (
     <>
-      <PanelHeader
-        className={cn(
-          FORM_HEADER,
-          'flex-row items-center gap-2 pr-16 group-data-[panel=side]/panel:pr-16',
-        )}
-      >
-        <PanelTitle className="flex-1 text-title">{title}</PanelTitle>
-        {actions.length > 0 ? (
-          <Menu.Root>
-            <Menu.Trigger
-              aria-label="More actions"
-              className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-9"
-            >
-              <EllipsisIcon aria-hidden className="size-5" />
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[60]">
-                <Menu.Popup className={MENU_POPUP}>
-                  {actions.map((a) => (
-                    <Menu.Item
-                      key={a.label}
-                      onClick={a.run}
-                      className={cn(MENU_ITEM, a.destructive && 'text-destructive')}
-                    >
-                      {a.icon}
-                      {a.label}
-                    </Menu.Item>
-                  ))}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        ) : null}
-      </PanelHeader>
+      {chrome === 'inline' ? (
+        <header className={INLINE_HEADER}>
+          <h2 id={titleId} className="flex-1 text-title">
+            {title}
+          </h2>
+          {menu}
+        </header>
+      ) : (
+        <PanelHeader
+          className={cn(
+            FORM_HEADER,
+            'flex-row items-center gap-2 pr-16 group-data-[panel=side]/panel:pr-16',
+          )}
+        >
+          <PanelTitle id={titleId} className="flex-1 text-title">
+            {title}
+          </PanelTitle>
+          {menu}
+        </PanelHeader>
+      )}
 
       <form
         noValidate

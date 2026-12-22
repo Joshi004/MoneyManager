@@ -140,3 +140,34 @@ export function mergeAdds(
   if (place) return 'Adds where it happened.';
   return 'Links the message to it; nothing on it changes.';
 }
+
+/**
+ * The Mac's selected item (U8.7), as an index into the list shown: the item in `?item=`, else
+ * the one now at the position last selected (the next one, once the selected item was confirmed
+ * or ignored), else the first; -1 for an empty list.
+ */
+export function selectedIndex(
+  keys: readonly string[],
+  wanted: string | null,
+  lastIndex: number,
+): number {
+  if (keys.length === 0) return -1;
+  const found = wanted === null ? -1 : keys.indexOf(wanted);
+  if (found >= 0) return found;
+  return Math.min(Math.max(lastIndex, 0), keys.length - 1);
+}
+
+/** The key `step` places from `key` (j/k), stopping at the ends. */
+export function stepKey(keys: readonly string[], key: string | null, step: 1 | -1): string | null {
+  if (keys.length === 0) return null;
+  const at = key === null ? -1 : keys.indexOf(key);
+  if (at < 0) return keys[0]!;
+  return keys[Math.min(Math.max(at + step, 0), keys.length - 1)]!;
+}
+
+/** The item to select once `key` leaves the list (confirmed, ignored): the next, else the previous. */
+export function keyAfter(keys: readonly string[], key: string): string | null {
+  const at = keys.indexOf(key);
+  if (at < 0) return null;
+  return keys[at + 1] ?? keys[at - 1] ?? null;
+}

@@ -59,17 +59,19 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm sms:report` | Parse and group your exported SMS in `data/sms/` with the built-in templates and print counts only (`--accounts <file>` adds account matching from a `wrangler d1 execute --json` account list) |
 | `pnpm sms:sweep` | The Mac SMS sweep console: send the bank SMS the iPhone Shortcut missed, from the days you choose, to the Inbox (below) |
 
-### The Inbox (Phase 9b)
+### The Inbox (Phase 9b, redesigned in U8)
 
-Bank SMS become transactions only when you confirm them. Copy one or more messages, open **Inbox → Paste**, leave a blank line between messages and add them. The same text within 24 hours is stored once, so pasting twice is safe.
+Bank SMS become transactions only when you confirm them. Copy one or more messages, open **Inbox → Paste** (a sheet over the Inbox; `/inbox/paste` still works), leave a blank line between messages and add them. The same text within 24 hours is stored once, so pasting twice is safe.
 
-Each card is one money movement: a bank's two messages for one NEFT, or a debit and a credit between your own accounts, show as one card. The app reads the messages in the browser with the 57 built-in templates (`packages/parsers`); no server or AI reads them. A card shows the amount, account, time, the suggested category and the SMS text.
+Each item is one money movement: a bank's two messages for one NEFT, or a debit and a credit between your own accounts, show as one item. The app reads the messages in the browser with the built-in templates (`packages/parsers`); no server or AI reads them. Each item looks exactly like the transaction it will become (category icon, merchant, amount, account logo, time), grouped by day, newest first, with chips for what's missing or unusual.
 
-- **Confirm** when nothing is missing; pick a missing account or category on the card.
-- **Edit** opens the form with the SMS above it; saving confirms.
-- **Merge** appears when the transaction is already recorded (same reference, or same account and amount within 2 days).
-- **Ignore** has Undo in its toast. Cards flagged **Not your account ··1234** (digits of no account) or **Card ··1234 is closed** suggest Ignore.
-- **Other messages** are those no template reads (promos, OTPs, new formats): **Add as transaction** or **Ignore all**. Making a template from one comes in Phase 9c.
+- **Confirm** records it in one tap; **Confirm N ready** records every complete item (up to 25) after showing them in a sheet. Every Confirm has **Undo** in its toast, which deletes exactly those transactions and puts the messages back (not after you've edited the transaction, or in a locked month).
+- **Category?** or **Account?** alone is fixed on the card with a picker; anything else shows **Review**. Tapping an item opens the Add form filled in, with the SMS under **From message** and Ignore and Merge beside Confirm.
+- **Merge** (on **Possible duplicate**) shows this message and the transaction already recorded before linking them.
+- **Ignore** (or swipe the item to the left) has Undo; the arrow beside it gives a reason (Not a transaction, Duplicate, Not mine, Other) for the Message dataset. Items flagged **Not your account ··1234** or **Card ··1234 is closed** suggest Ignore.
+- **Other messages** (promos, OTPs, new formats) sit collapsed under the items: **Add as transaction**, **Ignore** (or swipe), **Ignore all**. Making a template from one comes in Phase 9c.
+- **All caught up** says when the last message came and how ("Last message 13:05 · iPhone Shortcut"), so you can see capture works.
+- **On the Mac** the list is on the left and the selected item's form on the right. Keys: `j`/`k` or ↓/↑ move, Enter confirms, `I` ignores, ⌘Z undoes the last Confirm or Ignore (listed under `?`).
 
 Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
 

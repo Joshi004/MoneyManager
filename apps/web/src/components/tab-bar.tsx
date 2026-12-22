@@ -48,7 +48,6 @@ export function TabBar({ inboxCount }: { inboxCount: number }) {
                 <Link
                   to={active ? pathname : tabHref(tab)}
                   onClick={(e) => retap(tab, e)}
-                  aria-label={tab.label}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex h-14 cursor-pointer flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-muted-foreground transition-colors select-none active:opacity-60',

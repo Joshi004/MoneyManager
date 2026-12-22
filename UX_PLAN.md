@@ -36,7 +36,7 @@
 | U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
 | U6 | Home: this month's spending | M | U5 | 🔍 | |
 | U7 | Add and edit a transaction | L | U4 | 🔍 | |
-| U8 | Inbox: see what will be recorded | M | U2, U7 | 🟨 | |
+| U8 | Inbox: see what will be recorded | M | U2, U7 | 🔍 | |
 | U9 | Transactions list | M | U7 | ⬜ | |
 | U10 | Accounts | M | U4 | ⬜ | |
 | U11 | Net worth | M | U10 | ⬜ | |
@@ -1310,7 +1310,7 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 
 ## Phase U8: Inbox: see what will be recorded
 
-**Status:** 🟨 · **Size:** M · **Depends on:** U2, U7 · **Feedback:** FB5 · **Research:** [02 §3](docs/ux/research/02-add-inbox-dataset.md#3-inbox-review-queue) · **Decisions:** D9
+**Status:** 🔍 · **Size:** M · **Depends on:** U2, U7 · **Feedback:** FB5 · **Research:** [02 §3](docs/ux/research/02-add-inbox-dataset.md#3-inbox-review-queue) · **Decisions:** D9
 
 ### In plain words
 Each Inbox item looks exactly like the transaction it will become: category icon, merchant, amount, account logo, date and time. Chips say what's missing or unusual (Category?, Not your account, Possible duplicate). **Confirm** records it in one tap; tapping the item opens the same form as Edit, filled in. **Ignore** (or a swipe to the left) dismisses it, with Undo. **Confirm all ready** records every complete item at once, with one Undo. On the Mac the list sits on the left and the form on the right, driven by the keyboard.
@@ -1365,14 +1365,14 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 ### 🤖 Agent checklist
 - [x] U8.1 `TransactionRow` renders a draft as well as a saved transaction (one renderer); `InboxItemCard` is built on it, with the status chips.
 - [x] U8.2 Quick fixes on the card when exactly one field is missing (the category or account sheet from U7); otherwise **Review** opens the form.
-- [ ] U8.3 *(the phone's sheet and Merge done in Session B; the Mac's pane in Session C)* Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
+- [x] U8.3 *(the phone's sheet and Merge in Session B; the Mac's pane in Session C)* Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
 - [x] U8.4 Ignore by button and by swipe (U3's swipe row), Undo in the toast; the reason menu writes `ignore_reason` (U2).
 - [x] U8.5 Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
 - [x] U8.6 Day groups, newest first; counts in the header; "All caught up" with the last message's time and channel.
-- [ ] U8.7 Desktop two-pane layout and keys.
-- [ ] U8.8 Other messages and Paste restyled (Paste opens as a sheet; `/inbox/paste` still works).
-- [ ] U8.9 Tests: parsers (the "ready" rule), API (confirm-many atomic; unconfirm; locked month; events), E2E `18-inbox.spec.ts` updated, plus bulk confirm and Undo, swipe to ignore on a phone viewport, tap → prefilled form, desktop keys.
-- [ ] U8.10 Screenshots reviewed; DESIGN.md §22; completion record; 🙋 deploy with approval.
+- [x] U8.7 Desktop two-pane layout and keys.
+- [x] U8.8 Other messages and Paste restyled (Paste opens as a sheet; `/inbox/paste` still works).
+- [x] U8.9 Tests: parsers (the "ready" rule), API (confirm-many atomic; unconfirm; locked month; events), E2E `18-inbox.spec.ts` updated, plus bulk confirm and Undo, swipe to ignore on a phone viewport, tap → prefilled form, desktop keys.
+- [x] U8.10 Screenshots reviewed; DESIGN.md §22; completion record; 🙋 deploy with approval *(the deploy is still the owner's)*.
 
 ### 🧪 How you verify
 1. Paste five bank SMS → each item reads like a ledger row: icon, merchant, category, account logo, amount, time.
@@ -1385,7 +1385,7 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 ### Completion record
 - Built in three sessions as the owner chose (2026-12-22, U8 planning): **Session A** the ready rule, `confirm-many`, `unconfirm` and the data hooks (nothing changes for the user); **Session B** the phone Inbox (U8.1–U8.4, U8.6 and the bulk sheet); **Session C** the Mac's two panes and keys, Other messages, the Paste sheet, E2E, screens and docs (U8.7–U8.10).
 - Owner's choices (2026-12-22, SPEC v0.38): **Undo on every confirm**, single or bulk, through one unconfirm endpoint; on the Mac the form sits **in the page** beside the list (not U7's modal panel), so `j`/`k` keep working.
-- Completed on:
+- Completed on: 2026-12-22 (Session C; awaiting the owner's 🧪 on the iPhone and the Mac, and the deploy).
 - What was built (key files):
   - Session A (2026-12-22; nothing visible changes):
     - SPEC v0.38 (§6.7, decision log, changelog): the ready rule, the batch all or nothing, Undo on every confirm and when it is refused, the Mac's list and form, Paste as a sheet, All caught up.
@@ -1403,7 +1403,15 @@ OTHER MESSAGES (5) ▸                [Ignore all]
     - The form (Inbox mode): the item's messages under From message, open; Ignore and Merge beside Confirm; its Confirm toast has Undo (`useUndoConfirm`). `InboxFormState.inbox` gained `messages` and `candidates`.
     - `packages/parsers` `mergeCandidates` is generic, so it returns the caller's full transactions (the merge sheet draws them).
     - E2E 18, 19 and 25 follow the new card (quick fix sheet, tap the row, From message, All caught up); `e2e/screens/pages.ts` gained `gallery-inbox-cards` and `gallery-swipe-row`.
-- New dependencies: none (Sessions A and B).
+  - Session C (2026-12-22; the Mac, Paste, E2E, screens, docs):
+    - **The Mac's pane** (U8.7): `routes/inbox.tsx` at layout `desktop` is a grid, the list (420 px) and `components/inbox/inbox-pane.tsx` (`TransactionForm` with the new `chrome="inline"`: a plain `<h2>` instead of `PanelHeader`/`PanelTitle`, `titleId` names the pane's region "Review message"; `group/panel` with `data-panel="inline"` spaces body and footer; sticky, scrolling inside). Selection in `?item=` (replace); default the first item, and once the selected one is confirmed, merged or ignored, the next (`selectedIndex`, `stepKey`, `keyAfter` in `lib/inbox-ui.ts`, 3 tests). The pane is keyed by item and its card picks. Switching items with unsaved changes asks "Discard changes?". The card's `selected` ring and `data-selected`/`aria-current`. Tablets keep the list and open U7's dialog.
+    - **Keys** (U8.7): `inboxKeyFor` in `lib/hotkeys.ts` (3 tests): j/↓, k/↑, Enter (submits the pane's form, so what is confirmed is what the pane shows), I, ⌘Z/Ctrl+Z (`undoLast()`, any layout). Not while typing, with a panel open, or inside a menu, dialog or confirm; arrows stay with inputs and the type's segments; Enter on a focused button presses it. The keys dialog has an Inbox group.
+    - **Other messages** (U8.8): `components/inbox/other-messages.tsx`, a `Disclosure` "Other messages (N)" with Ignore all inside, each SMS with sender, channel and time, Ignore and Add as transaction, in a full-swipe `SwipeRow`.
+    - **Paste as a sheet** (U8.8): `lib/nav.ts` `isForm` → `isOverlay` (Add, Edit, Paste) and `overlayBackground` (the Inbox under Paste opened directly, lazily loaded by the shell); `FormOverPageContext` now holds the page's path (`useFormBackgroundPath`); `routes/inbox-paste.tsx` in a `ResponsivePanel` (dirty with text; Back through `useBlocker`), back to the Inbox after adding.
+    - E2E: `e2e/helpers.ts` gained `inboxItem`, `reviewForm` (dialog or pane), `quickFixCategory`, `ignoreWithReason`; `pickCategory` and `openDetails` take a sheet or the pane. 18, 19 and 25 scoped to the form (on the 1280 px E2E window the form is now the pane); new `26-inbox-review.spec.ts` (11 tests: Paste sheet, Confirm N ready + Undo, single Confirm + Undo, Ignore reason in the dataset, Merge both sides, the Mac's pane and keys with Discard changes?, phone tap → form → merchant, phone full swipe + Undo, quick fix → Ready, All caught up).
+    - Screens: `inbox` → `inbox-list`, plus `inbox-quick-fix`, `inbox-bulk`, `inbox-merge`, `inbox-pane`, `inbox-empty` (GET /api/inbox answered with no messages and a Shortcut `latest`), `inbox-paste` (now the sheet); `pages.ts` gained `onPage` and `before`; `seed.setup.ts` pastes six made-up messages (two ready, a missing category, a possible duplicate, not your account, a promotion). All axe-clean at phone, tablet and desktop, light and dark; images reviewed.
+    - Docs: DESIGN.md §6 (`confirm-many`, `unconfirm`, `latest`), §8 (nine U8 decisions), §9 (E2E 26), §22 rewritten; README's Inbox section.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
   - Session A: "edited since it was confirmed" is `updated_at ≠ created_at` on the transaction (an edit, a delete or a merge into it moves it). Changing only its labels doesn't (labels are another table), so Undo after a label change still works and the labels go with it.
   - Session A: `confirm-many` refuses fund buys and sells ("confirmed one at a time"): they need their folio and holding, which the batch doesn't load. The ready rule never offers them.
@@ -1412,12 +1420,26 @@ OTHER MESSAGES (5) ▸                [Ignore all]
   - Session B: the card's ⋯ menu from `SwipeRow` is off (`menu={false}`): Ignore is a visible button, and its reasons are the chevron beside it, so a second ⋯ would only repeat them.
   - Session B: a card that needs more than one field (or the form: a foreign amount, a fund) shows **Review** instead of Confirm; a locked month shows Review too.
   - Session B: the parser-free parts sit in `lib/inbox-ui.ts`, not `lib/inbox.ts` (which imports `@mm/parsers`), so the Add form can use them without pulling the parsers into the main chunk (checked: `hdfc-card-spent` is only in the parsers' chunk).
+  - Session C: the plan's `onConfirmed` prop wasn't needed: the form's existing `onDone` runs after Confirm, Merge and Ignore, and the pane passes "select the next item".
+  - Session C: Other messages' **Ignore all** sits inside the open disclosure (a button inside `<summary>` isn't its own control), so it takes one tap to open first.
+  - Session C: the phone tab bar's and tablet rail's links lost their `aria-label={tab.label}`: with the Inbox badge showing, axe flagged `label-content-name-mismatch` ("6Inbox" visible, "Inbox" as name); the name now comes from the content ("6 waiting Inbox"), as in the sidebar. Seen first now because the screens seed has pending messages.
+  - Session C: Paste goes to the Inbox after adding even when opened over another page (the palette's "Paste messages"); closed without adding, it goes back where it was.
+- Decided by the agent for the owner (2026-12-22, to review):
+  - The Mac's keys act only at the desktop layout (where there is a selection); ⌘Z works on every layout. `I` from the keyboard logs the item's proposal like the card's Ignore (`editorOpened: false`), though the form is showing in the pane; Ignore and Confirm from the pane's own buttons log `editorOpened: true`.
+  - Enter confirms by submitting the pane's form rather than the card's draft, so an edit in the pane is never lost and a missing field shows its error there.
+  - The selection uses `replace`, so Back leaves the Inbox instead of walking back through items.
 - Known issues / follow-ups:
+  - On touch (phone and tablet) the form for an item opens with the keypad showing, as U7's sheet does for Add (the panel's initial focus is the amount); for a Review, starting in the category might suit better. Left for the owner's 🧪.
+  - Leaving the Inbox page (another tab, the sidebar) with unsaved changes in the Mac's pane doesn't ask first; only switching items does.
+  - Times in the screens read "13:05 UTC+5:30" because the machine taking them isn't on IST (the app shows the offset when it differs from the device's, as designed).
 - Checks (Session A): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 452, parsers 88, sms-sweep 27, API 234, import 24, web 157); `pnpm build` (main chunk 977.67 kB, gzip 311.17); `pnpm test:e2e` 134 passed.
+- Checks (Session C): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 452, parsers 88, sms-sweep 27, API 234, import 24, web 172); `pnpm build` (main chunk 989.20 kB, gzip 314.28; `@mm/parsers` only in its own chunk; the Inbox chunk 18.5 kB, Paste 2.4 kB); `pnpm test:e2e` 145 passed (full suite); `pnpm screens` axe-clean, the Inbox's seven screens reviewed at phone, tablet and desktop, light and dark.
+  - E2E `07-month-close.spec.ts` "the wizard works on a phone" raced in full runs: More's Month close row also reads "Close November 2026", so the next click sometimes hit it before the page changed. The test now waits for `/months` first (test-only fix).
 - Notes for the next phase:
   - Session B: the card's status is `itemStatus(item, { ...item.draft, ...picks }, { candidates: mergeCandidates(item, nearby).length, currencyOf, isLocked: useLockedMonths() })`; "Confirm N ready" takes the first 25 ready items. Undo calls `useUnconfirmInbox` with the transaction ids (`/confirm` returns the transaction, `/confirm-many` returns `transactionIds`); a 409 from it goes to a toast as it is.
   - Session C: DESIGN.md §6 needs the two endpoints and `latest`.
   - Session C: the pane can reuse `InboxItemCard` (it has a `selected` prop, unused so far) for the list and `TransactionForm` with `inbox` state (`messages`, `candidates`) for the form; ⌘Z calls `undoLast()` from `use-inbox-actions.ts`. E2E helpers to add: the quick fix is the button "Category? Pick a category" and a sheet named "Category"; tapping an item is `getByTestId('inbox-row')`; the reasons are the button "Ignore with a reason".
+  - Session C, for U9 and later: `TransactionForm` has `chrome="inline"` for a form in the page (U9's list-and-detail on the Mac could reuse it); `isOverlay` in `lib/nav.ts` is the one list of routes that open as a sheet over the page; `FormOverPageContext` now holds the page's path (`useFormBackgroundPath`). E2E: on the 1280 px E2E window an Inbox item's form is the pane, so find it with `reviewForm(page)` and scope `pickCategory`/`openDetails` to it. The screens seed now has pending Inbox messages, so the Inbox badge shows on every page's navigation.
 - Owner verified on:
 
 ---

@@ -14,6 +14,10 @@ export interface ScreenPage {
   press?: string;
   /** Steps once it has loaded, e.g. typing into the Add form (its panel is already open). */
   act?: (page: Page) => Promise<void>;
+  /** `act` starts on the page itself, not in a panel that opened with it (the Inbox's acts). */
+  onPage?: boolean;
+  /** Steps before it loads, e.g. answering an API call with made-up data. */
+  before?: (page: Page) => Promise<void>;
 }
 
 /**
@@ -63,8 +67,85 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
         await expect(from).toHaveAttribute('open', '');
       },
     },
-    { name: 'inbox', path: '/inbox' },
-    { name: 'inbox-paste', path: '/inbox/paste' },
+    // The Inbox (U8): the list (with the Mac's pane), a quick fix, Confirm N ready, Merge, an
+    // item's form (a sheet on the phone, the next item in the pane on the Mac), All caught up,
+    // and Paste as a sheet over it.
+    { name: 'inbox-list', path: '/inbox' },
+    {
+      name: 'inbox-quick-fix',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        await page
+          .getByTestId('inbox-item')
+          .filter({ hasText: 'URBAN TAILORS' })
+          .getByRole('button', { name: 'Category? Pick a category' })
+          .click();
+        await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
+      },
+    },
+    {
+      name: 'inbox-bulk',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: /^Confirm \d+ ready$/ }).click();
+        await expect(page.getByRole('dialog', { name: /^Confirm \d+ ready/ })).toBeVisible();
+      },
+    },
+    {
+      name: 'inbox-merge',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: /Possible duplicate/ }).click();
+        await expect(page.getByRole('dialog', { name: /^Merge with/ })).toBeVisible();
+      },
+    },
+    {
+      name: 'inbox-pane',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        const desktop = (page.viewportSize()?.width ?? 0) >= 1024;
+        if (desktop) {
+          await page.keyboard.press('j');
+          await expect(page).toHaveURL(/\?item=/);
+        } else {
+          await page.getByTestId('inbox-row').first().click();
+          await expect(page.getByRole('dialog', { name: 'Review message' })).toBeVisible();
+        }
+      },
+    },
+    {
+      name: 'inbox-empty',
+      path: '/inbox',
+      before: async (page) => {
+        await page.route('**/api/inbox', (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({
+                json: {
+                  messages: [],
+                  payeeCategories: [],
+                  latest: { receivedAt: new Date().toISOString(), channel: 'shortcut' },
+                },
+              })
+            : route.fallback(),
+        );
+      },
+    },
+    {
+      name: 'inbox-paste',
+      path: '/inbox/paste',
+      onPage: true,
+      act: async (page) => {
+        const sheet = page.getByRole('dialog', { name: 'Paste messages' });
+        await expect(sheet).toBeVisible();
+        await sheet
+          .getByLabel('Bank messages')
+          .fill('Spent Rs.450 On HDFC Bank Card 9034 At GREEN BOWL On 2026-12-22:13:05:00');
+      },
+    },
     { name: 'net-worth', path: '/net-worth' },
     { name: 'accounts', path: '/accounts' },
     { name: 'investments', path: '/investments' },

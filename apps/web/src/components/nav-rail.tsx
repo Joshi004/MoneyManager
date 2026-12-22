@@ -36,7 +36,6 @@ export function NavRail({ inboxCount, onSearch }: { inboxCount: number; onSearch
                 <Link
                   to={active ? pathname : tabHref(tab)}
                   onClick={(e) => retap(tab, e)}
-                  aria-label={tab.label}
                   aria-current={active ? 'page' : undefined}
                   className="group flex flex-col items-center gap-1 py-1 text-[11px] font-medium text-muted-foreground aria-[current=page]:text-foreground"
                 >

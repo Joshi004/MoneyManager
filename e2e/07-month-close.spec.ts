@@ -139,6 +139,8 @@ test('the wizard works on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/more');
   await page.getByRole('link', { name: /Month close/ }).click();
+  // More's own Month close row also reads "Close ‹month›": wait for the Month close page first.
+  await expect(page).toHaveURL(/\/months$/);
   await page.getByRole('link', { name: `Close ${LAST_LABEL}` }).click();
   await expect(page.getByRole('list', { name: 'Steps' })).toBeVisible();
   const matches = page

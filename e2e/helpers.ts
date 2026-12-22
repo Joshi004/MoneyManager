@@ -76,8 +76,9 @@ export async function chooseType(page: Page, type: string) {
 /**
  * Pick a category in the form: a suggestion chip when there is one, else through All
  * categories; a sub-category through its parent (`pickCategory(page, 'Food', 'Groceries')`).
+ * Pass a sheet or the Inbox's form instead of the page when more than one picker shows.
  */
-export async function pickCategory(page: Page, parent: string, child?: string) {
+export async function pickCategory(page: Page | Locator, parent: string, child?: string) {
   const picker = page.getByRole('group', { name: 'Category', exact: true });
   await expect(picker).toBeVisible();
   const all = picker.getByRole('button', { name: 'All categories' });
@@ -123,7 +124,7 @@ export async function setCurrency(page: Page, code: string) {
 }
 
 /** Open the form's Details (merchant, note, labels) if it's closed. */
-export async function openDetails(page: Page) {
+export async function openDetails(page: Page | Locator) {
   const details = page.getByTestId('details');
   if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
 }
@@ -203,4 +204,34 @@ export async function statsTotals(page: Page, month?: string): Promise<Locator> 
   const totals = page.getByTestId('report-totals');
   await expect(totals).toBeVisible();
   return totals;
+}
+
+/** An Inbox item's card, by text on it (UX_PLAN U8). */
+export function inboxItem(page: Page, text: string): Locator {
+  return page.getByTestId('inbox-item').filter({ hasText: text });
+}
+
+/**
+ * The form for an Inbox item: a sheet or dialog over the Inbox (phones, tablets), or the pane
+ * beside the list on the desktop (U8.7). Both are named "Review message".
+ */
+export function reviewForm(page: Page): Locator {
+  return page
+    .getByRole('dialog', { name: 'Review message' })
+    .or(page.getByRole('region', { name: 'Review message' }));
+}
+
+/** The card's quick fix (U8.2): Category? opens the category sheet; pick one there. */
+export async function quickFixCategory(page: Page, item: Locator, parent: string, child?: string) {
+  await item.getByRole('button', { name: 'Category? Pick a category' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Category' });
+  await expect(sheet).toBeVisible();
+  await pickCategory(sheet, parent, child);
+  await expect(sheet).toBeHidden();
+}
+
+/** Ignore an item with a reason from the menu beside Ignore (U8.4). */
+export async function ignoreWithReason(page: Page, item: Locator, reason: string) {
+  await item.getByRole('button', { name: 'Ignore with a reason' }).click();
+  await page.getByRole('menuitem', { name: reason, exact: true }).click();
 }

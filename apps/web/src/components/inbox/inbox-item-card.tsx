@@ -46,7 +46,7 @@ export function InboxItemCard({
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
   busy: boolean;
-  /** The item shown in the Mac's form pane (Session C). */
+  /** The item shown in the Mac's form pane (U8.7). */
   selected?: boolean;
   onPick: (patch: Partial<InboxDraft>) => void;
   onConfirm: () => void;
@@ -70,6 +70,8 @@ export function InboxItemCard({
       )}
       data-testid="inbox-item"
       data-ready={status.ready || undefined}
+      data-selected={selected || undefined}
+      aria-current={selected || undefined}
     >
       <SwipeRow
         label={name}

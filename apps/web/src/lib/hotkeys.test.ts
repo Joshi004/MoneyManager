@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hotkeyFor, isTypingTarget } from './hotkeys';
+import { hotkeyFor, inboxKeyFor, isTypingTarget } from './hotkeys';
 
 const key = (
   k: string,
@@ -53,5 +53,32 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key('n', { altKey: true }), false, false)).toBeNull();
     expect(hotkeyFor(key('k'), false, false)).toBeNull();
     expect(hotkeyFor(key('k', { metaKey: true, altKey: true }), false, false)).toBeNull();
+  });
+});
+
+describe('inboxKeyFor', () => {
+  it('moves with j/k and the arrows, confirms with Enter, ignores with I', () => {
+    expect(inboxKeyFor(key('j'), false, false)).toBe('next');
+    expect(inboxKeyFor(key('ArrowDown'), false, false)).toBe('next');
+    expect(inboxKeyFor(key('k'), false, false)).toBe('previous');
+    expect(inboxKeyFor(key('ArrowUp'), false, false)).toBe('previous');
+    expect(inboxKeyFor(key('Enter'), false, false)).toBe('confirm');
+    expect(inboxKeyFor(key('i'), false, false)).toBe('ignore');
+    expect(inboxKeyFor(key('I'), false, false)).toBe('ignore');
+    expect(inboxKeyFor(key('x'), false, false)).toBeNull();
+  });
+  it('undoes with ⌘Z or Ctrl+Z, not ⌘⇧Z', () => {
+    expect(inboxKeyFor(key('z', { metaKey: true }), false, false)).toBe('undo');
+    expect(inboxKeyFor(key('z', { ctrlKey: true }), false, false)).toBe('undo');
+    expect(
+      inboxKeyFor({ ...key('Z', { metaKey: true }), shiftKey: true }, false, false),
+    ).toBeNull();
+    expect(inboxKeyFor(key('j', { metaKey: true }), false, false)).toBeNull();
+  });
+  it('does nothing while typing, with a sheet open, or with Alt', () => {
+    expect(inboxKeyFor(key('j'), true, false)).toBeNull();
+    expect(inboxKeyFor(key('Enter'), false, true)).toBeNull();
+    expect(inboxKeyFor(key('z', { metaKey: true }), true, false)).toBeNull();
+    expect(inboxKeyFor(key('i', { altKey: true }), false, false)).toBeNull();
   });
 });
