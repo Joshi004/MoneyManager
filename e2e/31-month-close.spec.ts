@@ -86,6 +86,18 @@ test('setup: M3 has its own bank, card and wallet, with spending', async ({ requ
   }
 });
 
+test('the months list: an ended open month is Ready to close and opens the checklist', async ({
+  page,
+}) => {
+  await page.goto('/months');
+  const row = page.getByRole('link').filter({ has: page.getByText(M3_LABEL, { exact: true }) });
+  await expect(row.getByTestId('month-status')).toHaveText('Ready to close');
+  await expect(row).toHaveAttribute('href', CLOSE);
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`${CLOSE}$`));
+  await expect(page.getByRole('list', { name: 'Close progress' })).toBeVisible();
+});
+
 test('leave and come back: matched rows stay matched, and the progress counts them', async ({
   page,
 }) => {
@@ -318,4 +330,16 @@ test.describe('the review on a phone', () => {
     const spent = (await figures.getByText('Spent', { exact: true }).boundingBox())!;
     expect(Math.abs(income.y - spent.y)).toBeLessThan(2);
   });
+});
+
+test('the months list: a locked month opens its review and shows its month-end net worth', async ({
+  page,
+}) => {
+  await page.goto('/months');
+  const row = page.getByRole('link').filter({ has: page.getByText(M3_LABEL, { exact: true }) });
+  await expect(row).toHaveAttribute('href', `/months/${M3}`);
+  await expect(row.getByTestId('month-status')).toHaveCount(0);
+  await expect(row).toContainText('₹');
+  await row.click();
+  await expect(page.getByTestId('review-headline')).toBeVisible();
 });

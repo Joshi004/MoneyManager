@@ -106,9 +106,11 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
   await page.getByText('Details', { exact: true }).click();
   await expect(page.getByText('Unaccounted', { exact: true })).toBeVisible();
 
-  // The months list shows it locked, and Home stops asking.
+  // The months list no longer asks to close it and shows its net worth; Home stops asking.
   await page.goto('/months');
-  await expect(page.locator(`a[href="/months/${LAST}"]`)).toContainText('Locked');
+  const listRow = page.locator(`a[href="/months/${LAST}"]`);
+  await expect(listRow).toContainText('₹');
+  await expect(listRow.getByTestId('month-status')).toHaveCount(0);
   await expect(page.getByRole('link', { name: `Close ${LAST_LABEL}` })).toBeHidden();
   await page.goto('/');
   await expect(page.getByTestId('close-month-prompt')).toBeHidden();

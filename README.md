@@ -158,6 +158,17 @@ More → Stats (Planning → Stats on the Mac) answers "how am I doing over time
 
 No migration in this phase.
 
+### Month close (Phase U14)
+
+More → Month close (Planning → Month close on the Mac; Home and ⌘K's "Close last month" open the same checklist):
+- **The months list**: one row per month with its month-end net worth and the change against the month before; **Ready to close** on an ended month that's still open (the row opens its checklist) and **Open** on an unlocked imported month. Older years and the imported cash-sheet months (one group, e.g. "2019–2025 · imported") are folded.
+- **The checklist** (`/months/‹YYYY-MM›/close`, full screen on the iPhone, two columns on the Mac with the live tally on the right): **Balances**, **Exchange rates**, **Prices** and **Gaps**, in any order, saved as you go, so it can be left half-done. Tap **Matches** when a balance matches, or type the real one (a credit card's outstanding amount, as a positive figure) and see the difference while typing; Enter or leaving the field saves it. **All remaining match** saves every balance not yet entered. Missing month-end prices are fetched on opening; "Market gain so far" follows any price you change.
+- **Gaps**: **Find it** opens Add for that account, dated the month's last day, over the checklist; save and the gap is recomputed. **Record as unaccounted** asks for a reason, kept in the adjustment's note. An `Other` account's change of value is **Record value change** (one tap).
+- **Lock ‹Month›** is available once every balance, rate and price is in and no gap is left; it asks for optional notes. Old `?step=` links still open the checklist (at Gaps for review and lock).
+- **The review** (a locked month's page): one neutral sentence ("You saved ₹62,000 (31 % of income). Net worth rose ₹1,85,000, mostly from market gains."), **Key figures** against last month and the 12-month average, **Why net worth changed** (the waterfall), **Budgets**, **Biggest changes**, **Unusual** (categories well above their average and the largest expenses), **Tracking** (unaccounted money and how many accounts matched without an adjustment), then **Details** (accounts, tally, sheet figures, rates, categories). **⋯ → Unlock month** reopens it with a reason. An open month shows how far its close has got; an imported month keeps the cash sheet's figures.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
@@ -193,7 +204,7 @@ After the import, the **Investments** page (Wealth → Investments; was Portfoli
 - **Net worth** (Home's card until U4, now Wealth → Net worth, Phase U11): cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR. A holding without a current price counts at its last month-end price, else at cost, and the page says how many (U12).
 - **Accounts → an account → Update value** (a button on the account's page since U10): when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
 - **Investments**: "Prices as of …" beside Update prices; a price more than 3 working days old shows ⚠ and its date on its row, and the page counts them ("⚠ 2 prices stale", a tap sorts by price date). A holding without a price reads "30 Nov month-end price" or "At cost" (U12).
-- **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Stats shows Total Cash and net worth by month.
+- **Month close → Prices** (was Balances → Month-end prices): the prices of what you held on the month's last day, fetched when the checklist opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Stats shows Total Cash and net worth by month.
 
 ### Cards, names and account groups (Phase 9a)
 
@@ -290,7 +301,7 @@ data/           Your private files: never committed (see data/README.md)
 - **Start over with an empty database**: `pnpm db:reset:local`.
 - **The form asks for a rate** ("1 AED in INR"): the stored rate is over 7 days old and no rate source answered. Enter the rate from your bank or app; or open More → System status → Run now and check the job's message.
 - **"N transactions in another currency aren't counted yet: they have no rate"** on Home or Budgets: open each one and save it; it's valued at the current rate.
-- **"November 2026 is locked"** when saving a transaction: that month is closed. Open More → Month close → the month → **Unlock month** (give a reason), make the change, then close it again.
+- **"November 2026 is locked"** when saving a transaction: that month is closed. Open More → Month close → the month → **⋯ → Unlock month** (give a reason), make the change, then close it again.
 - **Month close asks for a month-end price**: no source had a price for the month's last 10 days and there is no current price. Enter the closing price for that day from your broker or the AMFI site.
 - **Month close asks for a month-end rate**: no rate source answered for the month's last day and no current rate is stored. Enter the rate (1 AED in INR) from your bank or a rate site for that date.
 - **Investments in the tally**: until Phase 7, record a SIP or share purchase as a transfer to an account of type **Other** (e.g. "Investments"); the tally counts it as invested, not spent. Wallets belong in type **Wallet**, so they stay in Total Cash.

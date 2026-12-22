@@ -29,16 +29,21 @@ test.beforeAll(() => {
   );
 });
 
-test('imported months are listed with their badge; a skipped month is combined', async ({
-  page,
-}) => {
+test('imported months sit in one folded group; a skipped month is combined', async ({ page }) => {
   await page.goto('/months');
-  const april = page
+  // Every imported month is in one group, folded, named by its years.
+  const group = page.getByTestId('months-imported');
+  await expect(group.getByText('2019 · imported', { exact: true })).toBeVisible();
+  const april = group
     .getByRole('link')
     .filter({ has: page.getByText('April 2019', { exact: true }) });
-  await expect(april.getByTestId('month-imported')).toHaveText('Imported');
-  await expect(april.getByText('Locked', { exact: true })).toBeVisible();
-  const march = page
+  await expect(april).toBeHidden();
+  await group.getByText('2019 · imported', { exact: true }).click();
+  await expect(april).toBeVisible();
+  // A locked imported month needs nothing: no status, its month-end net worth.
+  await expect(april.getByTestId('month-status')).toHaveCount(0);
+  await expect(april).toContainText('₹');
+  const march = group
     .getByRole('link')
     .filter({ has: page.getByText('March 2019', { exact: true }) });
   await expect(march.getByText('Combined with April 2019')).toBeVisible();
@@ -103,7 +108,8 @@ test.describe('on a phone', () => {
     const fits = () =>
       page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     await page.goto('/months');
-    await expect(page.getByTestId('month-imported').first()).toBeVisible();
+    await page.getByText('2019 · imported', { exact: true }).click();
+    await expect(page.getByRole('link', { name: /^April 2019/ })).toBeVisible();
     expect(await fits()).toBe(true);
     await page.goto('/months/2019-04');
     await expect(page.getByTestId('imported-deficit')).toBeVisible();

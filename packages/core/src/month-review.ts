@@ -387,7 +387,11 @@ function wholePercent(rateBp: number): string {
  */
 export function reviewSentence(h: ReviewHeadline, money: (minor: number) => string): string {
   const parts: string[] = [];
+  // The first sentence already says spending ran ahead of income: the net-worth clause then
+  // points back to it rather than repeating it.
+  let saidSpentMore = false;
   if (h.income === null || h.income === 0) {
+    saidSpentMore = h.spending !== null && h.spending !== 0;
     parts.push(
       h.spending !== null && h.spending !== 0
         ? `No income was recorded; spending was ${money(Math.abs(h.spending))}.`
@@ -397,6 +401,7 @@ export function reviewSentence(h: ReviewHeadline, money: (minor: number) => stri
     const rate = h.savingsRateBp !== null ? ` (${wholePercent(h.savingsRateBp)} of income)` : '';
     parts.push(`You saved ${money(h.saved)}${rate}.`);
   } else if (h.saved !== null) {
+    saidSpentMore = true;
     parts.push(`You spent ${money(-h.saved)} more than you earned.`);
   } else if (h.spending !== null) {
     parts.push(`Income was ${money(h.income)} and spending ${money(Math.abs(h.spending))}.`);
@@ -405,9 +410,11 @@ export function reviewSentence(h: ReviewHeadline, money: (minor: number) => stri
   if (h.netWorthChange === 0) parts.push('Net worth didn’t change.');
   else if (h.netWorthChange !== null) {
     const moved = h.netWorthChange > 0 ? 'rose' : 'fell';
-    const by = h.driver
-      ? `, ${h.driverMostly ? 'mostly from' : 'led by'} ${DRIVER_PHRASE[h.driver]}`
-      : '';
+    const by = !h.driver
+      ? ''
+      : h.driver === 'spentMore' && saidSpentMore
+        ? `, ${h.driverMostly ? 'mostly' : 'partly'} because of that`
+        : `, ${h.driverMostly ? 'mostly from' : 'led by'} ${DRIVER_PHRASE[h.driver]}`;
     parts.push(`Net worth ${moved} ${money(Math.abs(h.netWorthChange))}${by}.`);
   }
   return parts.join(' ');

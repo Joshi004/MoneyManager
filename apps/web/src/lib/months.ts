@@ -85,3 +85,10 @@ export function groupMonths(items: readonly MonthListItem[], today: string): Mon
     imported: importedGroup,
   };
 }
+
+/** A folded group's summary: "12 months", "1 month", "8 months · 1 open". */
+export function groupSummary(rows: readonly MonthRow[]): string {
+  const open = rows.filter((r) => r.item.status === 'open').length;
+  const count = `${rows.length} ${rows.length === 1 ? 'month' : 'months'}`;
+  return open > 0 ? `${count} · ${open} open` : count;
+}

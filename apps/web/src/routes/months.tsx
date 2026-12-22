@@ -1,6 +1,8 @@
-import { addMonths, currentMonth, type MonthDetail } from '@mm/core';
-import { CalendarCheckIcon, ChevronRightIcon, LockIcon, LockOpenIcon } from 'lucide-react';
+import { addMonths, currentMonth, todayLocal, type MonthDetail } from '@mm/core';
+import { CalendarCheckIcon } from 'lucide-react';
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
+import { Money } from '@/components/money';
 import { ImportedMonth } from '@/components/month-review/imported-month';
 import { MonthMenu } from '@/components/month-review/month-menu';
 import { MonthReviewView } from '@/components/month-review/month-review';
@@ -8,18 +10,29 @@ import { OpenMonthView } from '@/components/month-review/open-month';
 import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Badge, Card } from '@/components/ui/misc';
+import { Disclosure } from '@/components/ui/disclosure';
+import { GroupedList, Row } from '@/components/ui/grouped-list';
+import { Badge } from '@/components/ui/misc';
 import { useMonth, useMonths, useSettings } from '@/data';
 import { monthLabel } from '@/lib/dates';
-import { useMoney } from '@/lib/format';
+import { closeHref } from '@/lib/month-close';
+import { changeArrow } from '@/lib/month-review';
+import { groupMonths, groupSummary, type MonthRow } from '@/lib/months';
+import { cn } from '@/lib/utils';
 
-/** More → Month close: every recent month with its status (SPEC §6.4). */
+/**
+ * More → Month close (UX_PLAN U14.4): one calm row per month with its month-end net worth and
+ * its change, a status only when it needs attention (Ready to close, Open); older years and every
+ * imported month folded into groups.
+ */
 export function MonthsPage() {
   const months = useMonths();
-  const money = useMoney();
-  const base = useSettings().data?.baseCurrency ?? 'INR';
   const last = addMonths(currentMonth(), -1);
   const lastItem = months.data?.find((m) => m.month === last);
+  const groups = useMemo(
+    () => (months.data ? groupMonths(months.data, todayLocal()) : null),
+    [months.data],
+  );
 
   return (
     <div>
@@ -28,50 +41,96 @@ export function MonthsPage() {
         <LoadingList />
       ) : months.isLoadingError ? (
         <ErrorState error={months.error} onRetry={() => months.refetch()} />
-      ) : months.data.length === 0 ? (
+      ) : months.data.length === 0 || !groups ? (
         <EmptyState icon={<CalendarCheckIcon className="size-6" />} title="No months to close yet">
           A month can be closed once it has ended.
         </EmptyState>
       ) : (
-        <>
-          {lastItem?.status === 'open' ? (
+        <div className="flex flex-col gap-4">
+          {lastItem?.status === 'open' && lastItem.kind === 'full' ? (
             <Button asChild size="lg" className="w-full">
-              <Link to={`/months/${last}/close`}>Close {monthLabel(last)}</Link>
+              <Link to={closeHref(last)}>Close {monthLabel(last)}</Link>
             </Button>
           ) : null}
-          <Card className="mt-4 divide-y">
-            {months.data.map((m) => (
-              <Link
-                key={m.month}
-                to={`/months/${m.month}`}
-                className="flex min-h-16 items-center gap-3 px-4 py-2 hover:bg-accent/60"
-              >
-                {m.status === 'locked' ? (
-                  <LockIcon className="size-5 text-muted-foreground" aria-label="Locked" />
-                ) : (
-                  <LockOpenIcon className="size-5 text-muted-foreground" aria-label="Open" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{monthLabel(m.month)}</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {m.combinedInto
-                      ? `Combined with ${monthLabel(m.combinedInto)}`
-                      : m.headline
-                        ? `Spent ${money(m.headline.countedExpense, base)} · unaccounted ${money(m.headline.unaccountedSpend, base)}`
-                        : 'Not closed'}
-                  </span>
-                </span>
-                {m.kind === 'snapshot_only' ? (
-                  <Badge data-testid="month-imported">Imported</Badge>
-                ) : null}
-                <Badge>{m.status === 'locked' ? 'Locked' : 'Open'}</Badge>
-                <ChevronRightIcon className="size-4 text-muted-foreground" />
-              </Link>
-            ))}
-          </Card>
-        </>
+          {groups.recent.length > 0 ? (
+            <GroupedList aria-label="Recent months">
+              {groups.recent.map((row) => (
+                <MonthListRow key={row.item.month} row={row} />
+              ))}
+            </GroupedList>
+          ) : null}
+          {groups.years.map((y) => (
+            <Disclosure
+              key={y.year}
+              title={y.year}
+              summary={groupSummary(y.months)}
+              data-testid="month-year"
+            >
+              <GroupedList className="-mx-4">
+                {y.months.map((row) => (
+                  <MonthListRow key={row.item.month} row={row} />
+                ))}
+              </GroupedList>
+            </Disclosure>
+          ))}
+          {groups.imported ? (
+            <Disclosure
+              title={groups.imported.label}
+              summary={groupSummary(groups.imported.months)}
+              data-testid="months-imported"
+            >
+              <GroupedList className="-mx-4">
+                {groups.imported.months.map((row) => (
+                  <MonthListRow key={row.item.month} row={row} />
+                ))}
+              </GroupedList>
+            </Disclosure>
+          ) : null}
+        </div>
       )}
     </div>
+  );
+}
+
+/** A month in the list: its name, a status when it needs one, its net worth and the change. */
+function MonthListRow({ row }: { row: MonthRow }) {
+  const base = useSettings().data?.baseCurrency ?? 'INR';
+  const { item, netWorth, change, status } = row;
+  const arrow = change === null ? null : changeArrow(change);
+  return (
+    <Row
+      to={status === 'ready' ? closeHref(item.month) : `/months/${item.month}`}
+      title={monthLabel(item.month)}
+      detail={item.combinedInto ? `Combined with ${monthLabel(item.combinedInto)}` : undefined}
+      value={
+        <span className="flex items-center gap-2">
+          {status ? (
+            <Badge
+              data-testid="month-status"
+              className={cn(status === 'ready' && 'bg-primary text-primary-foreground')}
+            >
+              {status === 'ready' ? 'Ready to close' : 'Open'}
+            </Badge>
+          ) : null}
+          {netWorth !== null ? (
+            <span className="flex flex-col items-end">
+              <Money minor={netWorth} currency={base} format="whole" />
+              {change !== null ? (
+                <span className="text-footnote whitespace-nowrap text-muted-foreground">
+                  {arrow ? (
+                    <>
+                      <span aria-hidden>{arrow.arrow} </span>
+                      <span className="sr-only">{arrow.word} </span>
+                    </>
+                  ) : null}
+                  <Money minor={Math.abs(change)} currency={base} format="whole" />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+      }
+    />
   );
 }
 
@@ -84,8 +143,11 @@ export function MonthPage() {
   const { month = '' } = useParams();
   const detail = useMonth(month);
   const d = detail.data;
+  // The review's cards take two columns on the Mac; an open or imported month is one column of
+  // tables, kept to the usual page width.
+  const narrow = d !== undefined && (d.imported !== null || d.status !== 'locked');
   return (
-    <div>
+    <div className={cn(narrow && 'mx-auto w-full max-w-3xl')}>
       <LargeTitleHeader
         title={monthLabel(month)}
         back="/months"

@@ -668,6 +668,32 @@ describe('reviewSentence', () => {
       { income: 0, spending: 0, saved: 0, savingsRateBp: null },
       'No income or spending was recorded.',
     ],
+    [
+      {
+        saved: -174_000_00,
+        savingsRateBp: null,
+        netWorthChange: -162_000_00,
+        driver: 'spentMore',
+        driverMostly: true,
+      },
+      'You spent ₹1,74,000 more than you earned. Net worth fell ₹1,62,000, mostly because of that.',
+    ],
+    [
+      { saved: -20_000_00, savingsRateBp: null, netWorthChange: -50_000_00, driver: 'spentMore' },
+      'You spent ₹20,000 more than you earned. Net worth fell ₹50,000, partly because of that.',
+    ],
+    [
+      {
+        income: 0,
+        spending: 8_000_00,
+        saved: -8_000_00,
+        savingsRateBp: null,
+        netWorthChange: -8_000_00,
+        driver: 'spentMore',
+        driverMostly: true,
+      },
+      'No income was recorded; spending was ₹8,000. Net worth fell ₹8,000, mostly because of that.',
+    ],
     [{ netWorthChange: 0 }, 'You saved ₹62,000 (31 % of income). Net worth didn’t change.'],
     [{ netWorthChange: 5_000_00 }, 'You saved ₹62,000 (31 % of income). Net worth rose ₹5,000.'],
     [

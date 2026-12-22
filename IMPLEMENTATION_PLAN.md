@@ -1298,7 +1298,7 @@ The statement's closing balance can fill in the month-end close. This phase buil
 - [ ] 11.4 First parser for the chosen bank. Tests against the owner's samples (from `data/`, skipped if absent) plus a synthetic fixture.
 - [ ] 11.5 Upload screen (Mac and iPhone): pick a file → enter the password if needed → parse in the browser → reconciliation view (matched / new / missing) → confirm. New items are added as `pending`, with a "Confirm all" button.
 - [ ] 11.6 A `statement_imports` table (account, period, opening, closing, parser, file hash; never the file itself unless Q7 says to keep it), so the same statement can't be imported twice.
-- [ ] 11.7 If the statement period ends at month end, offer to fill that month's actual closing balance in the month-end close (source: statement).
+- [ ] 11.7 If the statement period ends at month end, offer to fill that month's actual closing balance in the month-end close (source: statement). Since UX_PLAN U14 the close is a checklist: the offer goes into `BalanceRow` (`components/month-close/balance-section.tsx`) as **Import statement** beside **Matches**, and the balance saves through `useSaveSnapshots` like a typed one.
 - [ ] 11.8 Optional: `pnpm import:statement <file>`, to run a parser locally over many files (bulk history).
 - [ ] 11.9 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
 

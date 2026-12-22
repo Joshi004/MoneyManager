@@ -1,6 +1,6 @@
 import type { MonthHeadline, MonthListItem } from '@mm/core';
 import { describe, expect, it } from 'vitest';
-import { groupMonths, monthNetWorth, monthStatus } from './months';
+import { groupMonths, groupSummary, monthNetWorth, monthStatus } from './months';
 
 // Synthetic figures only (R10).
 const TODAY = '2026-12-22';
@@ -89,5 +89,19 @@ describe('groupMonths', () => {
   it('the net worth is the stored CashAsset Eq', () => {
     expect(monthNetWorth(item('2026-10', { headline: headline(42) }))).toBe(42);
     expect(monthNetWorth(open('2026-11'))).toBeNull();
+  });
+});
+
+describe('groupSummary', () => {
+  it('counts the months and the open ones', () => {
+    const g = groupMonths(
+      [imported('2019-04'), imported('2019-05', { status: 'open' }), imported('2019-06')],
+      TODAY,
+    );
+    expect(groupSummary(g.imported!.months)).toBe('3 months · 1 open');
+    expect(groupSummary(g.imported!.months.slice(0, 1))).toBe('1 month');
+    expect(
+      groupSummary(groupMonths([item('2024-06'), item('2024-05')], TODAY).years[0]!.months),
+    ).toBe('2 months');
   });
 });
