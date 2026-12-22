@@ -1,6 +1,14 @@
 /** Add/edit/delete, validation, refunds, filters and search, through the UI. */
 import { expect, test } from '@playwright/test';
-import { addTxn, expectToast, fillTxn, homeSpending } from './helpers';
+import {
+  accountChip,
+  addTxn,
+  expectToast,
+  fillTxn,
+  homeSpending,
+  pickCategory,
+  selectAccount,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -11,7 +19,7 @@ test('the form explains what is missing', async ({ page }) => {
   await expect(page.getByText('Choose a category')).toBeVisible();
 
   await page.getByLabel('Amount').fill('12.345');
-  await page.getByRole('button', { name: 'Food', exact: true }).first().click();
+  await pickCategory(page, 'Food');
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page.getByText('INR allows at most 2 decimal places')).toBeVisible();
 });
@@ -41,11 +49,10 @@ test('sub-categories can be picked and roll up into the parent on Home', async (
   await fillTxn(page, {
     type: 'Expense',
     amount: '200',
-    category: 'Food',
+    category: 'Food › Food delivery',
     account: 'HDFC',
     merchant: 'Swiggy',
   });
-  await page.getByRole('button', { name: 'Food delivery', exact: true }).click();
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expectToast(page, 'Added');
 
@@ -98,7 +105,7 @@ test('search and filters narrow the list', async ({ page }) => {
 test('a transaction can be edited', async ({ page }) => {
   await page.goto('/transactions?q=Swiggy%20refund');
   await page.getByRole('link', { name: /Swiggy refund/ }).click();
-  await expect(page.getByRole('heading', { name: 'Edit transaction' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Edit refund' })).toBeVisible();
   await expect(page.getByLabel('Amount')).toHaveValue('50.00');
   await page.getByLabel('Amount').fill('100');
   await page.getByRole('button', { name: 'Save changes' }).click();
@@ -111,11 +118,14 @@ test('a transaction can be edited', async ({ page }) => {
 test('deleting asks first, then removes the transaction from totals', async ({ page }) => {
   await page.goto('/transactions?q=Swiggy%20refund');
   await page.getByRole('link', { name: /Swiggy refund/ }).click();
-  await page.getByRole('button', { name: 'Delete transaction' }).click();
+  // Delete is in Edit's ⋯ menu (UX_PLAN U7).
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete transaction' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('heading', { name: 'Edit transaction' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Edit refund' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Delete transaction' }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete transaction' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expectToast(page, 'Deleted');
 
@@ -130,16 +140,20 @@ test('transfers offer accounts in any currency; a different one asks for the amo
 }) => {
   await page.goto('/add');
   await fillTxn(page, { type: 'Transfer', amount: '1', account: 'HDFC' });
-  const to = page.getByLabel('To', { exact: true });
-  await expect(to.locator('option', { hasText: 'HDFC Card' })).toHaveCount(1);
-  await expect(to.locator('option', { hasText: 'Mashreq' })).toHaveCount(1);
+  await accountChip(page, 'To').click();
+  const to = page.getByRole('dialog', { name: 'To', exact: true });
+  await expect(to.getByText('HDFC Card', { exact: true })).toHaveCount(1);
+  await expect(to.getByText('Mashreq', { exact: true })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(to).toBeHidden();
   await expect(page.getByLabel('Received')).toBeHidden();
-  await fillTxn(page, { type: 'Transfer', amount: '1', to: 'Mashreq' });
+  await selectAccount(page, 'To', 'Mashreq');
   await expect(page.getByLabel('Received')).toBeVisible();
 });
 
 test('Get repaid moves money back from Lent', async ({ page }) => {
   await page.goto('/add');
+  await page.getByRole('radio', { name: 'Transfer' }).click();
   await page.getByRole('button', { name: 'Get repaid' }).click();
   await page.getByLabel('Amount').fill('400');
   await page.getByRole('button', { name: 'Add transfer' }).click();

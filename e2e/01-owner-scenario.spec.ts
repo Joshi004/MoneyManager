@@ -3,6 +3,7 @@
  */
 import { expect, test } from '@playwright/test';
 import {
+  accountChip,
   accountRow,
   addAccount,
   addTxn,
@@ -50,6 +51,8 @@ test('step 4: ₹90,000 salary into HDFC', async ({ page }) => {
 
 test('step 5: Pay card bill does not count as spending again', async ({ page }) => {
   await page.goto('/add');
+  // The presets are under Transfer (UX_PLAN U7).
+  await page.getByRole('radio', { name: 'Transfer' }).click();
   await page.getByRole('button', { name: 'Pay card bill' }).click();
   // The shortcut prefills a transfer for the amount owed.
   await expect(page.getByRole('radio', { name: 'Transfer' })).toHaveAttribute(
@@ -57,7 +60,8 @@ test('step 5: Pay card bill does not count as spending again', async ({ page }) 
     'true',
   );
   await expect(page.getByLabel('Amount')).toHaveValue('5450.00');
-  await expect(page.getByLabel('To', { exact: true })).toHaveValue(/.+/);
+  await expect(accountChip(page, 'From')).toContainText('HDFC');
+  await expect(accountChip(page, 'To')).toContainText('HDFC Card');
   await page.getByRole('button', { name: 'Add transfer' }).click();
   await expectToast(page, 'Added');
 
@@ -70,6 +74,7 @@ test('step 5: Pay card bill does not count as spending again', async ({ page }) 
 
 test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ page }) => {
   await page.goto('/add');
+  await page.getByRole('radio', { name: 'Transfer' }).click();
   await page.getByRole('button', { name: 'Lend' }).click();
   await page.getByLabel('Amount').fill('1,000');
   await page.getByRole('button', { name: 'Add transfer' }).click();
@@ -113,9 +118,10 @@ test('step 8: closing Mashreq hides it from Add but keeps its history; reopening
   await expectToast(page, 'Mashreq closed');
 
   await page.goto('/add');
-  await expect(
-    page.getByLabel('Account', { exact: true }).locator('option', { hasText: 'Mashreq' }),
-  ).toHaveCount(0);
+  await accountChip(page, 'Account').click();
+  const accounts = page.getByRole('dialog', { name: 'Account', exact: true });
+  await expect(accounts.getByText('HDFC', { exact: true }).first()).toBeVisible();
+  await expect(accounts.getByText('Mashreq', { exact: true })).toHaveCount(0);
 
   await page.goto('/transactions');
   await expect(page.getByText('Carrefour')).toBeVisible();
@@ -127,8 +133,11 @@ test('step 8: closing Mashreq hides it from Add but keeps its history; reopening
   await expectToast(page, 'Mashreq reopened');
 
   await page.goto('/add');
+  await accountChip(page, 'Account').click();
   await expect(
-    page.getByLabel('Account', { exact: true }).locator('option', { hasText: 'Mashreq' }),
+    page
+      .getByRole('dialog', { name: 'Account', exact: true })
+      .getByText('Mashreq', { exact: true }),
   ).toHaveCount(1);
 });
 

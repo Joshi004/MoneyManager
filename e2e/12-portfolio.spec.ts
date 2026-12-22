@@ -107,7 +107,7 @@ test('add an instrument, invest from its page, edit the price, record a split', 
   );
   await page.getByLabel('Amount', { exact: true }).fill('1000');
   await page.getByLabel('Shares').fill('10');
-  await selectAccount(page.getByLabel('Paid from'), 'Portfolio Bank');
+  await selectAccount(page, 'Paid from', 'Portfolio Bank');
   await page.getByRole('button', { name: 'Add investment' }).click();
   await expectToast(page, 'Added');
   await expect(page.getByRole('heading', { level: 1, name: 'Delta Power' })).toBeVisible();
@@ -147,7 +147,7 @@ test('a pending fund buy’s units are entered on the fund’s page', async ({ p
   await expect(page.getByTestId('instrument-quantity')).toHaveText('100.5');
   await page.getByRole('link', { name: 'Invest', exact: true }).click();
   await page.getByLabel('Amount', { exact: true }).fill('2000');
-  await selectAccount(page.getByLabel('Paid from'), 'Portfolio Bank');
+  await selectAccount(page, 'Paid from', 'Portfolio Bank');
   await page.getByRole('button', { name: 'Add investment' }).click();
   await expectToast(page, 'Added');
 

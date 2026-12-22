@@ -1,6 +1,6 @@
 /** Categories (add, sub-category, rename, archive, restore) and Settings (number format). */
 import { expect, test } from '@playwright/test';
-import { accountRow, expectToast } from './helpers';
+import { accountRow, expectToast, pickCategory, showAllCategories } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -25,7 +25,7 @@ test('add a category and a sub-category, then rename', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Vet/ })).toBeVisible();
 
   await page.goto('/add');
-  await page.getByRole('button', { name: 'Pet care', exact: true }).click();
+  await pickCategory(page, 'Pet care');
   await expect(page.getByRole('button', { name: 'Vet', exact: true })).toBeVisible();
 });
 
@@ -47,6 +47,8 @@ test('archiving hides a category from Add; restoring brings it back', async ({ p
   await expectToast(page, 'Pet care archived');
 
   await page.goto('/add');
+  await showAllCategories(page);
+  await expect(page.getByRole('button', { name: 'Groceries', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pet care', exact: true })).toHaveCount(0);
 
   await page.goto('/more/categories');
@@ -55,6 +57,7 @@ test('archiving hides a category from Add; restoring brings it back', async ({ p
   await page.getByRole('dialog').getByRole('button', { name: 'Restore from archive' }).click();
   await expectToast(page, 'Pet care restored');
   await page.goto('/add');
+  await showAllCategories(page);
   await expect(page.getByRole('button', { name: 'Pet care', exact: true })).toBeVisible();
 });
 

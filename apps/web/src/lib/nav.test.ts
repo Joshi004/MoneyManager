@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
+  isForm,
   navDirection,
   redirectTarget,
   rememberPath,
@@ -58,6 +59,29 @@ describe('scrollKey', () => {
     );
     expect(scrollKey({ pathname: '/stats', search: '', key: 'k2' })).toBe('/stats');
     expect(scrollKey({ pathname: '/investments/abc', search: '', key: 'k3' })).toBe('k3');
+  });
+
+  it('gives Add and Edit the key of the page they open over', () => {
+    forgetPaths();
+    expect(scrollKey({ pathname: '/add', search: '', key: 'a0' })).toBe('a0');
+    scrollKey({ pathname: '/transactions', search: '?q=tea', key: 'k1' });
+    expect(scrollKey({ pathname: '/add', search: '', key: 'a1' })).toBe('/transactions?q=tea');
+    expect(scrollKey({ pathname: '/transactions/t1', search: '', key: 'a2' })).toBe(
+      '/transactions?q=tea',
+    );
+    scrollKey({ pathname: '/investments/abc', search: '', key: 'k3' });
+    expect(scrollKey({ pathname: '/add', search: '?type=investment', key: 'a3' })).toBe('k3');
+    forgetPaths();
+  });
+});
+
+describe('isForm', () => {
+  it('is Add and Edit only', () => {
+    expect(isForm('/add')).toBe(true);
+    expect(isForm('/transactions/t1')).toBe(true);
+    expect(isForm('/transactions')).toBe(false);
+    expect(isForm('/')).toBe(false);
+    expect(isForm('/months/2026-11/close')).toBe(false);
   });
 });
 

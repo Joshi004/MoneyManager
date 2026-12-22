@@ -11,6 +11,7 @@ export function KeysDialog({
 }) {
   const rows: [string[], string][] = [
     [['N'], 'New transaction'],
+    [[modKey(), 'Enter'], 'In the new transaction: save it and add another'],
     [[modKey(), 'K'], 'Go to a page, run an action or search transactions'],
     [['?'], 'This list'],
     [['Esc'], 'Close a sheet or dialog'],
@@ -24,7 +25,7 @@ export function KeysDialog({
         <dl className="divide-y">
           {rows.map(([keys, what]) => (
             <div key={what} className="flex items-center gap-4 py-2.5 text-sm">
-              <dt className="flex w-16 shrink-0 gap-1">
+              <dt className="flex w-20 shrink-0 gap-1">
                 {keys.map((k) => (
                   <kbd
                     key={k}

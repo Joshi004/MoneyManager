@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { expectToast } from './helpers';
+import { expectToast, pickCategory } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ timezoneId: 'Asia/Dubai' });
@@ -97,8 +97,7 @@ test('change the category in the form and confirm: the transaction shows its mes
   await paste(page, CAFE);
   await item(page, 'E2E LOGCAFE').getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
-  // Groceries may be both a recent and an "All categories" chip; both pick the same category.
-  await page.getByRole('button', { name: 'Groceries', exact: true }).last().click();
+  await pickCategory(page, 'Groceries');
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
 
@@ -109,7 +108,7 @@ test('change the category in the form and confirm: the transaction shows its mes
     .filter({ hasText: 'E2E LOGCAFE' })
     .filter({ hasText: '₹320' })
     .click();
-  await expect(page.getByRole('heading', { name: 'Edit transaction' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Edit expense' })).toBeVisible();
   const from = page.getByTestId('from-message');
   await expect(from).toBeVisible();
   await from.getByText('From message').click();

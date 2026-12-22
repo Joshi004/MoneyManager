@@ -1,6 +1,6 @@
 /** The same app at iPhone size: the tab bar and add button (D1), Wealth, More, an account sheet. */
 import { expect, test } from '@playwright/test';
-import { expectToast, homeSpending, homeSpent } from './helpers';
+import { expectToast, homeSpending, homeSpent, pickCategory } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -72,11 +72,16 @@ test('add an expense with the add button on a phone', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Add transaction' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Add transaction' }).click();
-  await expect(page.getByLabel('Amount')).toHaveAttribute('inputmode', 'decimal');
+  // The keypad types the amount (UX_PLAN U7): the iPhone's own keyboard stays down.
+  await expect(page.getByLabel('Amount')).toHaveAttribute('inputmode', 'none');
+  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
   // Not on the form itself.
   await expect(page.getByRole('link', { name: 'Add transaction' })).toHaveCount(0);
-  await page.getByLabel('Amount').fill('100');
-  await page.getByRole('button', { name: 'Groceries', exact: true }).click();
+  await page.getByRole('button', { name: '1', exact: true }).click();
+  await page.getByRole('button', { name: '0', exact: true }).click();
+  await page.getByRole('button', { name: '0', exact: true }).click();
+  await expect(page.getByLabel('Amount')).toHaveValue('100');
+  await pickCategory(page, 'Groceries');
   const save = page.getByRole('button', { name: 'Add expense' });
   await expect(save).toBeInViewport();
   await save.click();

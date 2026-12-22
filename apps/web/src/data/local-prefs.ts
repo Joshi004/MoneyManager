@@ -1,5 +1,5 @@
 /**
- * Small device-local preferences (not server data): the last-used account for quick add, the
+ * Small device-local preferences (not server data): the last-used account per type, the
  * theme (D11) and the currencies picked lately.
  */
 const LAST_ACCOUNT = 'mm.lastAccountId';
@@ -26,11 +26,17 @@ function write(key: string, value: string): void {
   }
 }
 
-export function getLastAccountId(): string | null {
-  return read(LAST_ACCOUNT);
+/** Which remembered account (SPEC §6.2, v0.36): one per type, the last used overall else. */
+export type LastAccountKind = 'expense' | 'income' | 'transfer';
+
+/** The last account used for `kind`, else the last one used for anything. */
+export function getLastAccountId(kind?: LastAccountKind): string | null {
+  return (kind ? read(`${LAST_ACCOUNT}.${kind}`) : null) ?? read(LAST_ACCOUNT);
 }
 
-export function setLastAccountId(id: string): void {
+/** Remembers the account for `kind` and as the last one used for anything. */
+export function setLastAccountId(kind: LastAccountKind | undefined, id: string): void {
+  if (kind) write(`${LAST_ACCOUNT}.${kind}`, id);
   write(LAST_ACCOUNT, id);
 }
 

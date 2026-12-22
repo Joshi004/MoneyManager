@@ -97,6 +97,12 @@ test.describe('desktop keys', () => {
     await page.keyboard.type('add inc');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/add\?type=income$/);
+    // The form opens over Stats (UX_PLAN U7); Esc closes it and goes back.
+    await expect(page.getByRole('dialog', { name: 'Add transaction' })).toBeVisible();
+    // (Under a modal panel the page is hidden from the accessibility tree, not from view.)
+    await expect(page.locator('main h1')).toHaveText('Stats');
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/\/stats$/);
 
     // Anything else searches the transactions; the sidebar's Go to… opens it too.
     await page.locator('aside').getByRole('button', { name: /Go to/ }).click();

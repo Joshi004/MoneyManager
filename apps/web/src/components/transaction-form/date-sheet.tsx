@@ -51,8 +51,10 @@ export function DateChip({
     >
       <CalendarIcon aria-hidden className="size-4 text-muted-foreground" />
       <span className="flex flex-col items-start leading-tight">
-        <span className="text-caption text-muted-foreground">Date</span>
-        <span className="sr-only">: </span>
+        <span className="text-caption text-muted-foreground">
+          Date
+          <span className="sr-only">:</span>
+        </span>
         <span className="font-medium whitespace-nowrap">{text}</span>
       </span>
       <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />

@@ -4,7 +4,7 @@
  * (Local dev has no Cloudflare Access; an expired login is simulated with 401 responses.)
  */
 import { expect, type Page, test } from '@playwright/test';
-import { accountRow, addAccount, expectToast } from './helpers';
+import { accountRow, addAccount, expectToast, pickCategory } from './helpers';
 
 /** The persisted query cache in IndexedDB (apps/web/src/data/persist.ts), as text. */
 async function persistedCache(page: Page): Promise<string> {
@@ -97,7 +97,7 @@ test.describe('on a phone', () => {
 
       await page.getByRole('link', { name: 'Add transaction' }).click();
       await page.getByLabel('Amount').fill('42');
-      await page.getByRole('button', { name: 'Groceries', exact: true }).click();
+      await pickCategory(page, 'Groceries');
       await page.getByRole('button', { name: 'Add expense' }).click();
       await expectToast(page, "You're offline — try again when connected");
       // Still on the form, nothing lost.

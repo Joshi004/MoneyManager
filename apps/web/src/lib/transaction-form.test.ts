@@ -1,5 +1,18 @@
+import { todayLocal, type InboxDraft, type Transaction } from '@mm/core';
 import { describe, expect, it } from 'vitest';
-import { accountName, detailsSummary } from './transaction-form';
+import {
+  accountName,
+  defaultAccountId,
+  detailsSummary,
+  draftState,
+  editState,
+  isForeign,
+  lastAccountKind,
+  newState,
+  refundHref,
+  settleCurrency,
+  withCurrency,
+} from './transaction-form';
 
 describe('detailsSummary', () => {
   it("lists what's filled in", () => {
@@ -36,5 +49,230 @@ describe('accountName', () => {
   it('adds the last 4 digits when there are any', () => {
     expect(accountName({ name: 'HDFC Savings', last4: '4321' })).toBe('HDFC Savings ··4321');
     expect(accountName({ name: 'Cash', last4: null })).toBe('Cash');
+  });
+});
+
+const ACCOUNTS = [
+  { id: 'lent', type: 'lent' as const, currency: 'INR' },
+  { id: 'hdfc', type: 'bank' as const, currency: 'INR' },
+  { id: 'card', type: 'credit_card' as const, currency: 'INR' },
+  { id: 'mashreq', type: 'bank' as const, currency: 'AED' },
+];
+const noLast = () => null;
+
+describe('newState', () => {
+  it('starts an expense today on the last account for the type', () => {
+    const f = newState(ACCOUNTS, new URLSearchParams(), (t) => (t === 'expense' ? 'card' : null));
+    expect(f).toMatchObject({
+      type: 'expense',
+      accountId: 'card',
+      date: todayLocal(),
+      originalCurrency: '',
+      amountMode: 'actual',
+    });
+  });
+  it('reads the URL, the type first so it picks that type’s account', () => {
+    const f = newState(
+      ACCOUNTS,
+      new URLSearchParams('type=income&date=2026-11-30&categoryId=c1&merchant=Acme'),
+      (t) => (t === 'income' ? 'mashreq' : 'card'),
+    );
+    expect(f).toMatchObject({
+      type: 'income',
+      accountId: 'mashreq',
+      date: '2026-11-30',
+      categoryId: 'c1',
+      merchant: 'Acme',
+    });
+    expect(newState(ACCOUNTS, new URLSearchParams('accountId=hdfc'), () => 'card').accountId).toBe(
+      'hdfc',
+    );
+  });
+  it('ignores a bad type or date and skips Lent as the usual account', () => {
+    const f = newState(ACCOUNTS, new URLSearchParams('type=gift&date=2026-02-30'), noLast);
+    expect(f.type).toBe('expense');
+    expect(f.date).toBe(todayLocal());
+    expect(f.accountId).toBe('hdfc');
+  });
+});
+
+describe('defaultAccountId and lastAccountKind', () => {
+  it('falls back from a closed or unknown account', () => {
+    expect(defaultAccountId(ACCOUNTS, 'gone')).toBe('hdfc');
+    expect(defaultAccountId([], null)).toBe('');
+  });
+  it('shares the expense account with refunds; trades use the last one used', () => {
+    expect(lastAccountKind('refund')).toBe('expense');
+    expect(lastAccountKind('transfer')).toBe('transfer');
+    expect(lastAccountKind('investment')).toBeUndefined();
+  });
+});
+
+describe('settleCurrency', () => {
+  const base = newState(ACCOUNTS, new URLSearchParams('accountId=hdfc'), noLast);
+  const usd = withCurrency({ ...base, amount: '20' }, 'USD', 'INR');
+  it('keeps a foreign spend that is still foreign', () => {
+    expect(settleCurrency(usd, 'INR')).toBe(usd);
+    expect(settleCurrency(base, 'INR')).toBe(base);
+  });
+  it('ends it on an account in that currency, or for a transfer', () => {
+    expect(settleCurrency(usd, 'USD')).toMatchObject({ originalCurrency: '', amount: '20' });
+    expect(settleCurrency({ ...usd, type: 'transfer' }, 'INR')).toMatchObject({
+      originalCurrency: '',
+      amount: '20',
+      amountMode: 'actual',
+    });
+  });
+});
+
+describe('withCurrency', () => {
+  const base = newState(ACCOUNTS, new URLSearchParams('accountId=hdfc'), noLast);
+  it('moves the typed amount to the original amount and estimates the charge', () => {
+    const f = withCurrency({ ...base, amount: '20' }, 'USD', 'INR');
+    expect(f).toMatchObject({
+      originalCurrency: 'USD',
+      originalAmount: '20',
+      amount: '',
+      amountMode: 'estimate',
+    });
+    expect(isForeign(f, 'INR')).toBe(true);
+  });
+  it('keeps the actual charge when switching between foreign currencies', () => {
+    const usd = { ...withCurrency({ ...base, amount: '20' }, 'USD', 'INR'), amount: '1700' };
+    const aed = withCurrency({ ...usd, amountMode: 'actual' }, 'AED', 'INR');
+    expect(aed).toMatchObject({
+      originalCurrency: 'AED',
+      originalAmount: '20',
+      amount: '1700',
+      amountMode: 'actual',
+    });
+  });
+  it("turns the foreign spend off with the account's own currency", () => {
+    const usd = withCurrency({ ...base, amount: '20' }, 'USD', 'INR');
+    const back = withCurrency(usd, 'INR', 'INR');
+    expect(back).toMatchObject({ originalCurrency: '', amount: '20', amountMode: 'actual' });
+    expect(isForeign(back, 'INR')).toBe(false);
+  });
+  it('is never foreign for transfers and trades', () => {
+    const usd = withCurrency(base, 'USD', 'INR');
+    expect(isForeign({ ...usd, type: 'transfer' }, 'INR')).toBe(false);
+    expect(isForeign({ ...usd, type: 'investment' }, 'INR')).toBe(false);
+  });
+});
+
+const saved = (over: Partial<Transaction>): Transaction => ({
+  id: 't1',
+  date: '2026-12-01',
+  type: 'expense',
+  status: 'confirmed',
+  source: 'manual',
+  accountId: 'hdfc',
+  currency: 'INR',
+  amount: 1710_00,
+  counterAccountId: null,
+  counterAmount: null,
+  categoryId: 'c1',
+  merchant: 'Shop',
+  note: null,
+  refNo: null,
+  location: null,
+  occurredAt: null,
+  utcOffset: null,
+  latitude: null,
+  longitude: null,
+  originalAmount: 20_00,
+  originalCurrency: 'USD',
+  amountIsEstimate: true,
+  baseAmount: 1710_00,
+  counterBaseAmount: null,
+  baseRate: null,
+  fxRate: null,
+  isAdjustment: false,
+  instrumentId: null,
+  folioId: null,
+  quantity: null,
+  charges: null,
+  labels: [{ id: 'l1', name: 'Trip' }],
+  createdAt: '',
+  updatedAt: '',
+  deletedAt: null,
+  ...over,
+});
+
+describe('editState', () => {
+  it('reads a foreign spend back', () => {
+    expect(editState(saved({}), ACCOUNTS)).toMatchObject({
+      amount: '1710.00',
+      originalCurrency: 'USD',
+      originalAmount: '20.00',
+      amountMode: 'estimate',
+      labelIds: ['l1'],
+    });
+  });
+  it('reads a cross-currency transfer’s amount received', () => {
+    const f = editState(
+      saved({
+        type: 'transfer',
+        currency: 'AED',
+        accountId: 'mashreq',
+        amount: 100_00,
+        counterAccountId: 'hdfc',
+        counterAmount: 2280_00,
+        originalAmount: null,
+        originalCurrency: null,
+        amountIsEstimate: false,
+        categoryId: null,
+      }),
+      ACCOUNTS,
+    );
+    expect(f).toMatchObject({ amount: '100.00', counterAmount: '2280.00', originalCurrency: '' });
+  });
+});
+
+describe('draftState', () => {
+  const draft: InboxDraft = {
+    type: 'expense',
+    accountId: 'card',
+    counterAccountId: null,
+    amount: null,
+    currency: 'INR',
+    originalAmount: 12_50,
+    originalCurrency: 'USD',
+    categoryId: 'c1',
+    merchant: 'Cafe Test',
+    note: null,
+    refNo: null,
+    date: '2026-12-20',
+    occurredAt: null,
+    utcOffset: null,
+    latitude: null,
+    longitude: null,
+    folioId: null,
+    quantity: null,
+  };
+  it('fills the form from the draft, estimating a foreign spend', () => {
+    expect(draftState(draft, ACCOUNTS, () => 'hdfc')).toMatchObject({
+      accountId: 'card',
+      amount: '',
+      originalCurrency: 'USD',
+      originalAmount: '12.50',
+      amountMode: 'estimate',
+      merchant: 'Cafe Test',
+      date: '2026-12-20',
+    });
+  });
+  it('leaves an unmatched account empty', () => {
+    expect(draftState({ ...draft, accountId: null }, ACCOUNTS, () => 'hdfc').accountId).toBe('');
+  });
+});
+
+describe('refundHref', () => {
+  it("prefills the expense's category, account and merchant", () => {
+    expect(refundHref({ categoryId: 'c1', accountId: 'hdfc', merchant: 'A & B' })).toBe(
+      '/add?type=refund&accountId=hdfc&categoryId=c1&merchant=A+%26+B',
+    );
+    expect(refundHref({ categoryId: null, accountId: 'hdfc', merchant: null })).toBe(
+      '/add?type=refund&accountId=hdfc',
+    );
   });
 });

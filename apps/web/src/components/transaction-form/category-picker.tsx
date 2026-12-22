@@ -83,19 +83,20 @@ export function CategoryPicker({
     if (!search) onExpandedChange(false);
   }
 
-  const legendId = useId();
-
   if (!expanded) {
+    // The chosen category first, so it's always in view.
     const chips = [
-      ...(selected && !suggested.some((s) => s.id === selected.id) ? [selected] : []),
-      ...suggested,
+      ...(selected ? [selected] : []),
+      ...suggested.filter((s) => s.id !== selected?.id),
     ];
     return (
-      <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-labelledby={legendId}>
-        <p id={legendId} className="text-footnote font-medium text-muted-foreground uppercase">
+      <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-label="Category">
+        <p aria-hidden className="text-footnote font-medium text-muted-foreground uppercase">
           Category
         </p>
-        <ChipScroller aria-label="Suggested categories">
+        {/* Keyed by its chips: chips that arrive later (the recent ones load after the form)
+            would otherwise keep the row snapped to All, scrolled to its end. */}
+        <ChipScroller aria-label="Suggested categories" key={chips.map((c) => c.id).join()}>
           {chips.map((c) => (
             <Chip
               key={c.id}
@@ -121,7 +122,7 @@ export function CategoryPicker({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby={legendId}>
+    <div className="flex min-w-0 flex-col gap-2" role="group" aria-label="Category">
       <div className="flex min-h-9 items-center gap-2">
         {level ? (
           <button
@@ -131,10 +132,10 @@ export function CategoryPicker({
             className="-ml-2 flex h-11 cursor-pointer items-center gap-0.5 rounded-lg pr-2 text-body font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-9"
           >
             <ChevronLeftIcon aria-hidden className="size-5" />
-            <span id={legendId}>{level.parent.name}</span>
+            <span>{level.parent.name}</span>
           </button>
         ) : (
-          <p id={legendId} className="text-footnote font-medium text-muted-foreground uppercase">
+          <p aria-hidden className="text-footnote font-medium text-muted-foreground uppercase">
             Category
           </p>
         )}

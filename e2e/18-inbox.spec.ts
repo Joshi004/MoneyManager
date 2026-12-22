@@ -3,7 +3,7 @@
  * Confirm, Edit, Merge or Ignore. Synthetic accounts and messages only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { expectToast } from './helpers';
+import { expectToast, pickCategory } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 // The phone is in Dubai (UTC+4); Indian banks print IST (UTC+5:30). A pasted message takes the
@@ -110,11 +110,12 @@ test('HDFC NEFT twins are one item; Edit opens the form with the SMS and confirm
   await neft.getByRole('button', { name: 'Edit', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
-  await expect(page.getByTestId('inbox-text')).toContainText('NEFT money transfer');
+  const form = page.getByRole('dialog', { name: 'Review message' });
+  await expect(form.getByTestId('inbox-text')).toContainText('NEFT money transfer');
   await expect(page.getByLabel('Amount')).toHaveValue('2500.00');
-  await expect(page.getByTestId('event-time')).toHaveText('at 07:45');
-  // Groceries may be both a recent and an "All categories" chip; both pick the same category.
-  await page.getByRole('button', { name: 'Groceries', exact: true }).last().click();
+  // The message's time is on the date chip (UX_PLAN U7).
+  await expect(page.getByRole('button', { name: /^Date ?:/ })).toContainText('07:45');
+  await pickCategory(page, 'Groceries');
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
   await expect(page).toHaveURL(/\/inbox$/);

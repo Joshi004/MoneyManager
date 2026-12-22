@@ -3,23 +3,25 @@
  * The E2E server uses fixed rates (FX_SOURCE=fixture): 1 USD = ₹85.5 = AED 3.6725.
  */
 import { expect, test } from '@playwright/test';
-import { expectToast, fillTxn, homeSpending, selectAccount } from './helpers';
+import { expectToast, fillTxn, homeSpending, selectAccount, setCurrency } from './helpers';
 
 test('🧪 3: a USD 20 spend on an INR card, ₹1,712 actually charged', async ({ page }) => {
   await page.goto('/add');
   await fillTxn(page, { type: 'Expense', amount: '', category: 'Shopping', account: 'HDFC Card' });
-  await page.getByRole('button', { name: 'Paid in another currency' }).click();
-  await expect(page.getByLabel('Paid in')).toHaveValue('USD');
+  // The amount's currency chip (UX_PLAN U7): a spend in USD on the same card.
+  await setCurrency(page, 'USD');
+  await expect(page.getByRole('button', { name: 'Currency: USD' })).toBeVisible();
+  await page.getByLabel('Amount', { exact: true }).fill('20');
 
-  // The account amount is estimated from the rate…
-  await page.getByLabel('Amount paid').fill('20');
-  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('1710.00');
-  await expect(page.getByTestId('amount-mode')).toContainText('Estimated');
-  await expect(page.getByTestId('amount-mode')).toContainText('1 USD = 85.5 INR');
+  // The card's amount is estimated from the rate…
+  const line = page.getByTestId('amount-mode');
+  await expect(line).toContainText('Estimated ≈ ₹1,710');
+  await expect(line).toContainText('1 USD = 85.5 INR');
 
   // …until the actual charge is entered.
-  await page.getByLabel('Amount', { exact: true }).fill('1712');
-  await expect(page.getByTestId('amount-mode')).toContainText('Actual');
+  await line.getByRole('button', { name: 'Actual charge' }).click();
+  await expect(page.getByLabel('Actual charge')).toHaveValue('1710.00');
+  await page.getByLabel('Actual charge').fill('1712');
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expectToast(page, 'Added');
 
@@ -28,21 +30,21 @@ test('🧪 3: a USD 20 spend on an INR card, ₹1,712 actually charged', async (
   await expect(row).toContainText('−₹1,712');
   await expect(row).not.toContainText('est.');
 
-  // The details keep both amounts.
+  // Edit keeps both amounts.
   await row.click();
-  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('1712.00');
-  await expect(page.getByLabel('Amount paid')).toHaveValue('20.00');
-  await expect(page.getByTestId('amount-mode')).toContainText('Actual');
+  await expect(page.getByRole('button', { name: 'Currency: USD' })).toBeVisible();
+  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('20.00');
+  await expect(page.getByLabel('Actual charge')).toHaveValue('1712.00');
 });
 
 test('a foreign spend saved as an estimate is marked "est."', async ({ page }) => {
   await page.goto('/add');
-  await fillTxn(page, { type: 'Expense', amount: '', category: 'Food', account: 'HDFC Card' });
-  await page.getByRole('button', { name: 'Paid in another currency' }).click();
-  await page.getByLabel('Paid in').selectOption('AED');
-  await page.getByLabel('Amount paid').fill('10');
+  await fillTxn(page, { type: 'Expense', amount: '10', category: 'Food', account: 'HDFC Card' });
+  // What was typed stays: AED 10 on the INR card.
+  await setCurrency(page, 'AED');
+  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('10');
   // AED 10 × 85.5 / 3.6725 = ₹232.81
-  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('232.81');
+  await expect(page.getByTestId('amount-mode')).toContainText('≈ ₹232.81');
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expectToast(page, 'Added');
   await page.goto('/transactions');
@@ -60,7 +62,7 @@ test('🧪 4: AED 1,000 from Mashreq to HDFC shows the rate obtained and is not 
 
   await page.goto('/add');
   await fillTxn(page, { type: 'Transfer', amount: '1000', account: 'Mashreq' });
-  await selectAccount(page.getByLabel('To', { exact: true }), 'HDFC');
+  await selectAccount(page, 'To', 'HDFC');
   await page.getByLabel('Received').fill('23000');
   await expect(page.getByTestId('implied-rate')).toContainText('Rate obtained: 1 AED = 23 INR');
   // The AED side is valued in INR at the current rate; the difference is the conversion cost.

@@ -12,13 +12,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
  * Known issues on pages a later phase redesigns: page → axe rule ids, with the phase that fixes
  * them. Keep this short; remove an entry when its phase lands.
  */
-const KNOWN: Record<string, { rules: string[]; until: string; why: string }> = {
-  edit: {
-    rules: ['target-size'],
-    until: 'U7',
-    why: 'the sticky Save bar overlaps the Account select on the phone',
-  },
-};
+const KNOWN: Record<string, { rules: string[]; until: string; why: string }> = {};
 
 let txn = '';
 test.beforeAll(async ({ request }) => {

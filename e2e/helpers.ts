@@ -35,19 +35,112 @@ export async function expectBalance(page: Page, name: string, formatted: string)
   await expect(accountRow(page, name)).toContainText(formatted);
 }
 
-/** Choose an account in a native <select> by the account's name. */
-export async function selectAccount(select: Locator, name: string) {
-  const option = select
-    .locator('option')
-    .filter({ hasText: new RegExp(`^${escape(name)} (··|\\()`) });
-  await select.selectOption((await option.getAttribute('value'))!);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The Add/Edit form (UX_PLAN U7): open an account chip ("Account", "From", "To", "Paid from",
+ * "Received in") and pick the account by its exact name in the sheet.
+ */
+export async function selectAccount(page: Page, label: string, name: string) {
+  await page.getByRole('button', { name: new RegExp(`^${escape(label)} ?:`) }).click();
+  const sheet = page.getByRole('dialog', { name: label, exact: true });
+  await sheet
+    .getByRole('button')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first()
+    .click();
+  await expect(sheet).toBeHidden();
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The form's account chip, e.g. to check which account it shows. */
+export function accountChip(page: Page, label: string): Locator {
+  return page.getByRole('button', { name: new RegExp(`^${escape(label)} ?:`) });
+}
+
+/** The form's type: Expense, Income and Transfer are segments; the others are in More. */
+export async function chooseType(page: Page, type: string) {
+  const more: Record<string, string> = {
+    Refund: 'Refund',
+    Investment: 'Buy investment',
+    Redemption: 'Sell investment',
+  };
+  const menuItem = more[type];
+  if (!menuItem) {
+    await page.getByRole('radio', { name: type, exact: true }).click();
+    return;
+  }
+  await page.getByRole('button', { name: 'More types' }).click();
+  await page.getByRole('menuitem', { name: menuItem, exact: true }).click();
+}
+
+/**
+ * Pick a category in the form: a suggestion chip when there is one, else through All
+ * categories; a sub-category through its parent (`pickCategory(page, 'Food', 'Groceries')`).
+ */
+export async function pickCategory(page: Page, parent: string, child?: string) {
+  const picker = page.getByRole('group', { name: 'Category', exact: true });
+  await expect(picker).toBeVisible();
+  const all = picker.getByRole('button', { name: 'All categories' });
+  if (await all.isVisible()) {
+    const chip = picker.getByRole('button', {
+      name: child ? `${parent} › ${child}` : parent,
+      exact: true,
+    });
+    if ((await chip.count()) > 0) {
+      await chip.first().click();
+      return;
+    }
+    await all.click();
+  }
+  const back = picker.getByRole('button', { name: /^Back to all categories/ });
+  if ((await back.count()) > 0) await back.click();
+  await picker.getByRole('button', { name: parent, exact: true }).click();
+  if (child) await picker.getByRole('button', { name: child, exact: true }).click();
+}
+
+/** Expand the form's category picker to every category (it may already be open). */
+export async function showAllCategories(page: Page) {
+  const picker = page.getByRole('group', { name: 'Category', exact: true });
+  await expect(picker).toBeVisible();
+  const all = picker.getByRole('button', { name: 'All categories' });
+  if (await all.isVisible()) await all.click();
+  const back = picker.getByRole('button', { name: /^Back to all categories/ });
+  if ((await back.count()) > 0) await back.click();
+}
+
+/** The amount's currency chip: another currency is a foreign spend on the same account. */
+export async function setCurrency(page: Page, code: string) {
+  await page
+    .getByRole('button', { name: /^Currency: / })
+    .first()
+    .click();
+  const sheet = page.getByRole('dialog', { name: 'Currency' });
+  await sheet
+    .getByRole('button', { name: new RegExp(`^${code}\\b`) })
+    .first()
+    .click();
+  await expect(sheet).toBeHidden();
+}
+
+/** Open the form's Details (merchant, note, labels) if it's closed. */
+export async function openDetails(page: Page) {
+  const details = page.getByTestId('details');
+  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+}
+
+/** The form's date, through the date chip's sheet. */
+export async function setDate(page: Page, date: string) {
+  await page.getByRole('button', { name: /^Date ?: / }).click();
+  const sheet = page.getByRole('dialog', { name: 'Date', exact: true });
+  await sheet.getByLabel('Date', { exact: true }).fill(date);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(sheet).toBeHidden();
+}
 
 export interface NewTxn {
   type: 'Expense' | 'Income' | 'Transfer' | 'Refund';
   amount: string;
+  /** A category, or "Parent › Child" for a sub-category. */
   category?: string;
   account?: string;
   to?: string;
@@ -57,17 +150,19 @@ export interface NewTxn {
 
 /** Fill the Add form (already open) without saving. */
 export async function fillTxn(page: Page, t: NewTxn) {
-  await page.getByRole('radio', { name: t.type, exact: true }).click();
+  await chooseType(page, t.type);
   await page.getByLabel('Amount', { exact: true }).fill(t.amount);
-  if (t.category) await page.getByRole('button', { name: t.category, exact: true }).first().click();
-  if (t.account)
-    await selectAccount(
-      page.getByLabel(t.type === 'Transfer' ? 'From' : 'Account', { exact: true }),
-      t.account,
-    );
-  if (t.to) await selectAccount(page.getByLabel('To', { exact: true }), t.to);
-  if (t.merchant) await page.getByLabel('Merchant').fill(t.merchant);
-  if (t.date) await page.getByLabel('Date').fill(t.date);
+  if (t.category) {
+    const [parent, child] = t.category.split(' › ');
+    await pickCategory(page, parent!, child);
+  }
+  if (t.account) await selectAccount(page, t.type === 'Transfer' ? 'From' : 'Account', t.account);
+  if (t.to) await selectAccount(page, 'To', t.to);
+  if (t.merchant) {
+    await openDetails(page);
+    await page.getByLabel('Merchant').fill(t.merchant);
+  }
+  if (t.date) await setDate(page, t.date);
 }
 
 export async function addTxn(page: Page, t: NewTxn) {

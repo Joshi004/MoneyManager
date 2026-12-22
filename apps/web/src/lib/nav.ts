@@ -161,13 +161,24 @@ const NAV_PATHS = new Set([
   ...SIDEBAR_GROUPS.flatMap((g) => g.pages.map((p) => p.to)),
 ]);
 
+// The key of the last page that wasn't Add or Edit: the page the form opens over.
+let backgroundKey: string | null = null;
+
 /**
  * The key `<ScrollRestoration>` stores a scroll position under: a navigation destination (a
  * tab's root or a sidebar page) by its path, so coming back to it from another tab lands where
  * you left it; any other page by its history entry, as the router does by default.
+ *
+ * Add and Edit open over the page you were on (UX_PLAN U7.4), so they share that page's key:
+ * the router saves the page's position as the form opens and puts it back, instead of
+ * scrolling the page underneath to the top. The router asks for the old location's key before
+ * the new one's, so the page's key is known by the time the form's is asked for.
  */
 export function scrollKey(location: { pathname: string; search: string; key: string }): string {
-  return NAV_PATHS.has(location.pathname) ? location.pathname + location.search : location.key;
+  if (isForm(location.pathname)) return backgroundKey ?? location.key;
+  const key = NAV_PATHS.has(location.pathname) ? location.pathname + location.search : location.key;
+  backgroundKey = key;
+  return key;
 }
 
 /**
@@ -187,11 +198,12 @@ export function redirectTarget(
 // In memory only: a reload starts each tab at its root.
 const lastPath = new Map<TabId, string>();
 
-/** Forms aren't remembered: a tab never reopens on a half-filled Add or Edit. */
-function isForm(pathname: string): boolean {
+/** Add (`/add`) or Edit (`/transactions/:id`): opened as a sheet over the page you were on. */
+export function isForm(pathname: string): boolean {
   return pathname === '/add' || (under(pathname, '/transactions') && pathname !== '/transactions');
 }
 
+/** Forms aren't remembered: a tab never reopens on a half-filled Add or Edit. */
 export function rememberPath(pathname: string, search: string): void {
   const tab = tabFor(pathname);
   if (!tab || isForm(pathname) || pathname.endsWith('/close')) return;
@@ -206,6 +218,7 @@ export function tabHref(tab: Tab): string {
 /** For tests. */
 export function forgetPaths(): void {
   lastPath.clear();
+  backgroundKey = null;
 }
 
 /** How a navigation animates (UX_PLAN U4.5); `<html data-nav>`, read by index.css. */

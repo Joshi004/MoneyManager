@@ -64,8 +64,10 @@ export function AccountChip({
     >
       {account ? <InstitutionLogo account={account} size={24} /> : null}
       <span className="flex min-w-0 flex-col items-start leading-tight">
-        <span className="text-caption text-muted-foreground">{label}</span>
-        <span className="sr-only">: </span>
+        <span className="text-caption text-muted-foreground">
+          {label}
+          <span className="sr-only">:</span>
+        </span>
         <span className="max-w-full truncate font-medium text-foreground">
           {account ? accountName(account) : 'Choose'}
         </span>

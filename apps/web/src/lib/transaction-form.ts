@@ -1,6 +1,240 @@
 /**
- * Pure helpers of the Add and Edit form (UX_PLAN U7). Tested without a browser.
+ * Pure helpers of the Add and Edit form (UX_PLAN U7): its state, where that state starts (a
+ * saved transaction, an Inbox draft, the URL) and the currency switch. Tested without a browser.
  */
+import {
+  formatQuantity,
+  isValidDate,
+  todayLocal,
+  toDecimalString,
+  TXN_TYPES,
+  type Account,
+  type InboxDraft,
+  type Transaction,
+  type TxnType,
+} from '@mm/core';
+import type { LastAccountKind } from '@/data';
+
+export interface FormState {
+  type: TxnType;
+  accountId: string;
+  counterAccountId: string;
+  /** In the account's currency: what was paid, or for a foreign spend what was charged. */
+  amount: string;
+  /** Cross-currency transfers: the amount received, in the destination's currency. */
+  counterAmount: string;
+  categoryId: string | null;
+  date: string;
+  merchant: string;
+  note: string;
+  /**
+   * The currency on the amount's chip when it isn't the account's: a spend in another currency
+   * on the same account (SPEC §6.3, v0.36). Empty: the account's own currency.
+   */
+  originalCurrency: string;
+  /** A foreign spend: the amount in `originalCurrency` (the large amount). */
+  originalAmount: string;
+  /**
+   * A foreign spend's account amount. `estimate`: the original amount × the day's rate.
+   * `actual`: the owner entered the actual charge.
+   */
+  amountMode: 'estimate' | 'actual';
+  /**
+   * The rate the owner entered to value the foreign side in the base currency ("1 AED = x INR"),
+   * for the currency in `baseRateFor`. Empty: the transaction's own rate, else the current one.
+   */
+  baseRate: string;
+  baseRateFor: string;
+  /** The rate input is open (the owner chose "Change rate"). */
+  editRate: boolean;
+  labelIds: string[];
+  /** Investments and redemptions: the folio, the quantity (text) and the charges (text). */
+  folioId: string;
+  quantity: string;
+  charges: string;
+  /** A dividend's instrument (optional). */
+  instrumentId: string;
+}
+
+type FormAccount = Pick<Account, 'id' | 'type' | 'currency'>;
+
+/** Which remembered account a type starts with (SPEC §6.2, v0.36); trades use the last one. */
+export function lastAccountKind(type: TxnType): LastAccountKind | undefined {
+  if (type === 'expense' || type === 'refund') return 'expense';
+  if (type === 'income' || type === 'transfer') return type;
+  return undefined;
+}
+
+/** The account a new transaction starts with: the one asked for, the last used, else a usual one. */
+export function defaultAccountId(active: readonly FormAccount[], preferred: string | null): string {
+  return (
+    (active.find((a) => a.id === preferred) ?? active.find((a) => a.type !== 'lent') ?? active[0])
+      ?.id ?? ''
+  );
+}
+
+/** Whether the amount is in another currency than the account's (expenses, income, refunds). */
+export function isForeign(form: FormState, accountCurrency: string): boolean {
+  return (
+    form.type !== 'transfer' &&
+    form.type !== 'investment' &&
+    form.type !== 'redemption' &&
+    form.originalCurrency !== '' &&
+    form.originalCurrency !== accountCurrency
+  );
+}
+
+/**
+ * The amount's currency chip (SPEC §6.3, v0.36): another currency records a spend in it on the
+ * same account, estimated from the day's rate until the actual charge is entered; the account's
+ * own currency turns that off. The large amount keeps what was typed.
+ */
+export function withCurrency(form: FormState, code: string, accountCurrency: string): FormState {
+  const wasForeign = isForeign(form, accountCurrency);
+  const large = wasForeign ? form.originalAmount : form.amount;
+  if (code === accountCurrency) {
+    return {
+      ...form,
+      originalCurrency: '',
+      originalAmount: '',
+      amount: large,
+      amountMode: 'actual',
+    };
+  }
+  return {
+    ...form,
+    originalCurrency: code,
+    originalAmount: large,
+    amount: wasForeign ? form.amount : '',
+    amountMode: wasForeign ? form.amountMode : 'estimate',
+  };
+}
+
+/**
+ * After the account or type changes: a "foreign" currency that is now the account's own, or a
+ * type without one (transfers, trades), stops being a foreign spend; what was typed in the
+ * large amount stays there.
+ */
+export function settleCurrency(form: FormState, accountCurrency: string): FormState {
+  if (form.originalCurrency === '' || isForeign(form, accountCurrency)) return form;
+  return {
+    ...form,
+    amount: form.originalAmount || form.amount,
+    originalCurrency: '',
+    originalAmount: '',
+    amountMode: 'actual',
+  };
+}
+
+/** A saved transaction, as the form edits it. */
+export function editState(existing: Transaction, accounts: readonly FormAccount[]): FormState {
+  const counterCurrency = accounts.find((a) => a.id === existing.counterAccountId)?.currency;
+  return {
+    type: existing.type,
+    accountId: existing.accountId,
+    counterAccountId: existing.counterAccountId ?? '',
+    amount: toDecimalString(existing.amount, existing.currency),
+    counterAmount:
+      counterCurrency && counterCurrency !== existing.currency && existing.counterAmount !== null
+        ? toDecimalString(existing.counterAmount, counterCurrency)
+        : '',
+    categoryId: existing.categoryId,
+    date: existing.date,
+    merchant: existing.merchant ?? '',
+    note: existing.note ?? '',
+    originalCurrency: existing.originalCurrency ?? '',
+    originalAmount:
+      existing.originalAmount !== null && existing.originalCurrency
+        ? toDecimalString(existing.originalAmount, existing.originalCurrency)
+        : '',
+    amountMode: existing.amountIsEstimate ? 'estimate' : 'actual',
+    baseRate: '',
+    baseRateFor: '',
+    editRate: false,
+    labelIds: existing.labels.map((l) => l.id),
+    folioId: existing.folioId ?? '',
+    quantity: existing.quantity !== null ? formatQuantity(existing.quantity) : '',
+    charges: existing.charges !== null ? toDecimalString(existing.charges, existing.currency) : '',
+    instrumentId: existing.instrumentId ?? '',
+  };
+}
+
+/**
+ * A new transaction from the URL: `?type=`, `?accountId=`, `?date=`, `?categoryId=`,
+ * `?merchant=` (Record refund, v0.36), `?folioId=` and `?instrumentId=` (Invest, Redeem and
+ * Record dividend from an instrument's page). The account is the one asked for, else the last
+ * one used for the type (`lastAccountId`).
+ */
+export function newState(
+  active: readonly FormAccount[],
+  params: URLSearchParams,
+  lastAccountId: (type: TxnType) => string | null,
+): FormState {
+  const typeParam = params.get('type');
+  const type = (TXN_TYPES as readonly string[]).includes(typeParam ?? '')
+    ? (typeParam as TxnType)
+    : 'expense';
+  const dateParam = params.get('date');
+  return {
+    type,
+    accountId: defaultAccountId(active, params.get('accountId') ?? lastAccountId(type)),
+    counterAccountId: '',
+    amount: '',
+    counterAmount: '',
+    categoryId: params.get('categoryId'),
+    date: dateParam && isValidDate(dateParam) ? dateParam : todayLocal(),
+    merchant: (params.get('merchant') ?? '').slice(0, 100),
+    note: '',
+    originalCurrency: '',
+    originalAmount: '',
+    amountMode: 'actual',
+    baseRate: '',
+    baseRateFor: '',
+    editRate: false,
+    labelIds: [],
+    folioId: params.get('folioId') ?? '',
+    quantity: '',
+    charges: '',
+    instrumentId: params.get('instrumentId') ?? '',
+  };
+}
+
+/** The form filled from an Inbox item's draft; what the draft lacks keeps the usual default. */
+export function draftState(
+  d: InboxDraft,
+  active: readonly FormAccount[],
+  lastAccountId: (type: TxnType) => string | null,
+): FormState {
+  const blank = newState(active, new URLSearchParams(), lastAccountId);
+  const account = active.find((a) => a.id === d.accountId);
+  const currency = account?.currency ?? d.currency;
+  const foreign = d.originalAmount !== null && d.originalCurrency !== null;
+  return {
+    ...blank,
+    type: d.type,
+    // Unmatched: the owner picks the account (no silent default).
+    accountId: account?.id ?? '',
+    counterAccountId: d.counterAccountId ?? '',
+    amount: d.amount !== null ? toDecimalString(d.amount, currency) : '',
+    categoryId: d.categoryId,
+    date: d.date,
+    merchant: d.merchant ?? '',
+    note: d.note ?? '',
+    originalCurrency: foreign ? d.originalCurrency! : '',
+    originalAmount: foreign ? toDecimalString(d.originalAmount!, d.originalCurrency!) : '',
+    amountMode: foreign && d.amount === null ? 'estimate' : 'actual',
+    folioId: d.folioId ?? '',
+    quantity: d.quantity !== null ? formatQuantity(d.quantity) : '',
+  };
+}
+
+/** Record refund, on an expense's Edit: Add with the expense's category, account and merchant (v0.36). */
+export function refundHref(t: Pick<Transaction, 'categoryId' | 'accountId' | 'merchant'>): string {
+  const q = new URLSearchParams({ type: 'refund', accountId: t.accountId });
+  if (t.categoryId) q.set('categoryId', t.categoryId);
+  if (t.merchant) q.set('merchant', t.merchant);
+  return `/add?${q.toString()}`;
+}
 
 const NOTE_PREVIEW = 24;
 

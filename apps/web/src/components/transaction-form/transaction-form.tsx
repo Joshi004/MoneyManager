@@ -1,0 +1,686 @@
+import { Menu } from '@base-ui/react/menu';
+import { monthOf, scaledToDecimal, type TxnType } from '@mm/core';
+import {
+  ChevronRightIcon,
+  CreditCardIcon,
+  EllipsisIcon,
+  HandCoinsIcon,
+  Trash2Icon,
+  UndoIcon,
+  UndoDotIcon,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useNavigate } from 'react-router';
+import { CurrencySheet } from '@/components/currency-sheet';
+import { MoneyInput } from '@/components/money-input';
+import { LockedMonthBanner } from '@/components/month-lock';
+import { FieldError } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Chip, ChipScroller } from '@/components/ui/chip';
+import { Confirm } from '@/components/ui/confirm';
+import { Input, Label, NativeSelect } from '@/components/ui/input';
+import { PanelHeader, PanelTitle } from '@/components/ui/responsive-panel';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { getLastAccountId } from '@/data';
+import { suggestedCategories } from '@/lib/categories';
+import { eventTime, monthLabel, shortDate } from '@/lib/dates';
+import { useMoney } from '@/lib/format';
+import { TXN_TYPE_LABEL } from '@/lib/labels';
+import { isTypingTarget } from '@/lib/hotkeys';
+import { useLayout } from '@/lib/layout';
+import { lastAccountKind, refundHref } from '@/lib/transaction-form';
+import { cn } from '@/lib/utils';
+import { AccountChip, AccountSheet } from './account-sheet';
+import { AmountField } from './amount-field';
+import { AmountPad } from './amount-pad';
+import { CategoryPicker } from './category-picker';
+import { DateChip, DateSheet } from './date-sheet';
+import { DetailsSection } from './details-section';
+import { FromMessage } from './from-message';
+import { TradeFields } from './trade-fields';
+import { useTransactionForm, type TransactionFormData } from './use-transaction-form';
+
+/** The submit button's and Edit title's noun per type ("Add investment", "Edit refund"). */
+const NOUN: Record<TxnType, string> = {
+  expense: 'expense',
+  income: 'income',
+  transfer: 'transfer',
+  refund: 'refund',
+  investment: 'investment',
+  redemption: 'redemption',
+};
+
+/** The three everyday types; the others are in More (D3). */
+const MAIN_TYPES = ['expense', 'income', 'transfer'] as const satisfies readonly TxnType[];
+const MORE_TYPES: { type: TxnType; label: string }[] = [
+  { type: 'refund', label: 'Refund' },
+  { type: 'investment', label: 'Buy investment' },
+  { type: 'redemption', label: 'Sell investment' },
+];
+
+// The panel's parts, spaced for each of its modes (`data-panel` on the popup, see
+// ResponsivePanel): a sheet on phones, a dialog on tablets, a side panel on the desktop.
+export const FORM_PANEL = 'group/panel gap-0 overflow-hidden p-0';
+export const FORM_HEADER =
+  'px-5 pt-7 pb-3 group-data-[panel=dialog]/panel:pt-5 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pt-6';
+const FORM_BODY =
+  'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-4 group-data-[panel=side]/panel:px-6';
+const FORM_FOOTER =
+  'flex flex-col gap-2 border-t bg-popover px-5 pt-3 pb-5 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pb-6 group-data-[panel=sheet]/panel:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px)+3rem+var(--drawer-keyboard-inset,0px))]';
+
+const MENU_POPUP =
+  'min-w-48 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0';
+const MENU_ITEM =
+  'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-body outline-none select-none data-highlighted:bg-accent pointer-fine:min-h-8 [&_svg]:size-4';
+
+const LINK_BUTTON =
+  'inline-flex min-h-11 cursor-pointer items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline pointer-fine:min-h-6';
+
+type Sheet = 'account' | 'counter' | 'date' | 'currency' | null;
+
+/**
+ * Add and Edit (UX_PLAN U7, SPEC §6.2): amount → category → save. The type (Expense · Income ·
+ * Transfer, the rest in More), the amount with its currency chip and, on touch screens, the
+ * keypad; the category picker; account and date chips; Details collapsed. Rendered inside the
+ * route's panel (routes/transaction-form.tsx); `onDone` closes it.
+ */
+export function TransactionForm({
+  data,
+  sourceMessages,
+  recentCategoryIds,
+  amountRef,
+  onDone,
+  onDirtyChange,
+}: {
+  data: TransactionFormData;
+  sourceMessages: React.ComponentProps<typeof FromMessage>['messages'];
+  recentCategoryIds: (string | null)[];
+  amountRef: RefObject<HTMLInputElement | null>;
+  onDone: () => void;
+  /** Unsaved changes, so closing asks before discarding them. */
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const { existing, inbox, categories, instruments } = data;
+  const f = useTransactionForm(data, { onDone });
+  useEffect(() => onDirtyChange(f.dirty), [f.dirty, onDirtyChange]);
+  const { form, errors, locked } = f;
+  const navigate = useNavigate();
+  const money = useMoney();
+  const { coarse } = useLayout();
+  const pad = coarse;
+  // The keypad shows while the amount is being typed (touch screens); a new form starts there.
+  const [amountActive, setAmountActive] = useState(pad && !existing && !inbox);
+  // On the Mac, Add opens with every category and the search showing: Tab from the amount
+  // lands in the search (type "gro", Enter picks, Enter saves).
+  const [categoriesOpen, setCategoriesOpen] = useState(!coarse && !existing && !inbox);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const isNew = !existing && !inbox;
+  // Add starts in the amount. The panel's own initial focus can't do it while the data loads
+  // (the field isn't there yet), so the form does it once it's shown.
+  useEffect(() => {
+    if (isNew) amountRef.current?.focus({ preventScroll: true });
+  }, [isNew, amountRef]);
+  const title = existing ? `Edit ${NOUN[form.type]}` : inbox ? 'Review message' : 'Add transaction';
+  const amountCurrency = f.foreign ? form.originalCurrency : f.currency;
+  const amountText = f.foreign ? form.originalAmount : form.amount;
+  const amountError = f.foreign ? (errors.originalAmount ?? errors.amount) : errors.amount;
+  const time = f.occurredAt ? eventTime(f.occurredAt, f.utcOffset) : null;
+  const canPickCurrency = !f.isTransfer && !f.isTrade && !locked;
+  const suggested = useMemo(
+    () =>
+      suggestedCategories(
+        categories,
+        form.type,
+        recentCategoryIds,
+        inbox?.draft.categoryId ?? null,
+      ),
+    [categories, form.type, recentCategoryIds, inbox],
+  );
+
+  async function save(another: boolean) {
+    const ok = await f.submit(another);
+    if (ok && another) {
+      setCategoriesOpen(false);
+      amountRef.current?.focus();
+      setAmountActive(pad);
+    }
+  }
+
+  const submitLabel = locked
+    ? 'Locked'
+    : f.saving
+      ? 'Saving…'
+      : existing
+        ? 'Save changes'
+        : inbox
+          ? 'Confirm'
+          : `Add ${NOUN[form.type]}`;
+
+  const actions: { label: string; icon: ReactNode; destructive?: boolean; run: () => void }[] = [];
+  if (existing?.type === 'expense' && form.type === 'expense') {
+    actions.push({
+      label: 'Record refund',
+      icon: <UndoDotIcon />,
+      run: () => void navigate(refundHref(existing), { replace: true }),
+    });
+  }
+  if (existing && !locked) {
+    actions.push({
+      label: 'Delete transaction',
+      icon: <Trash2Icon />,
+      destructive: true,
+      run: () => setConfirmDelete(true),
+    });
+  }
+
+  const typeOptions = [
+    ...MAIN_TYPES.map((t) => ({ value: t as TxnType, label: TXN_TYPE_LABEL[t] })),
+    // A rarer type stays visible as a fourth segment, so the form always says what it is.
+    ...((MAIN_TYPES as readonly TxnType[]).includes(form.type)
+      ? []
+      : [{ value: form.type, label: TXN_TYPE_LABEL[form.type] }]),
+  ];
+
+  return (
+    <>
+      <PanelHeader
+        className={cn(
+          FORM_HEADER,
+          'flex-row items-center gap-2 pr-16 group-data-[panel=side]/panel:pr-16',
+        )}
+      >
+        <PanelTitle className="flex-1 text-title">{title}</PanelTitle>
+        {actions.length > 0 ? (
+          <Menu.Root>
+            <Menu.Trigger
+              aria-label="More actions"
+              className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-9"
+            >
+              <EllipsisIcon aria-hidden className="size-5" />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[60]">
+                <Menu.Popup className={MENU_POPUP}>
+                  {actions.map((a) => (
+                    <Menu.Item
+                      key={a.label}
+                      onClick={a.run}
+                      className={cn(MENU_ITEM, a.destructive && 'text-destructive')}
+                    >
+                      {a.icon}
+                      {a.label}
+                    </Menu.Item>
+                  ))}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        ) : null}
+      </PanelHeader>
+
+      <form
+        noValidate
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(false);
+        }}
+        onKeyDown={(e) => {
+          // ⌘Enter (Ctrl+Enter): save and add another.
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (!locked && !f.saving) void save(isNew);
+          }
+        }}
+        onFocusCapture={(e) => {
+          // The keypad is for the amount; another text field takes over from it. A chip or
+          // button doesn't (hiding the keypad on focus would move the sheet under the tap).
+          const target = e.target as HTMLElement;
+          if (target === amountRef.current) setAmountActive(pad);
+          else if (isTypingTarget(target)) setAmountActive(false);
+        }}
+      >
+        <div className={FORM_BODY}>
+          {locked && existing ? (
+            // Its Unlock dialog has a form of its own: React bubbles that form's submit through
+            // the portal to this one, which must not save.
+            <div onSubmit={(e) => e.stopPropagation()}>
+              <LockedMonthBanner month={monthOf(existing.date)} />
+            </div>
+          ) : null}
+          {existing && sourceMessages.length > 0 ? <FromMessage messages={sourceMessages} /> : null}
+          {inbox ? (
+            <blockquote
+              data-testid="inbox-text"
+              className="rounded-xl bg-muted p-3 text-subhead whitespace-pre-wrap text-muted-foreground"
+            >
+              {inbox.text}
+            </blockquote>
+          ) : null}
+
+          <fieldset disabled={locked} className="contents">
+            <div className="flex items-center gap-2">
+              <SegmentedControl
+                aria-label="Type"
+                className="min-w-0 flex-1"
+                value={form.type}
+                onChange={f.changeType}
+                options={typeOptions}
+              />
+              <Menu.Root>
+                <Menu.Trigger
+                  aria-label="More types"
+                  disabled={locked}
+                  className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-muted text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:text-foreground pointer-fine:size-8"
+                >
+                  <EllipsisIcon aria-hidden className="size-5" />
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[60]">
+                    <Menu.Popup className={MENU_POPUP}>
+                      {MORE_TYPES.map((m) => (
+                        <Menu.Item
+                          key={m.type}
+                          onClick={() => f.changeType(m.type)}
+                          className={MENU_ITEM}
+                        >
+                          {m.label}
+                        </Menu.Item>
+                      ))}
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            </div>
+
+            {/* Card payments and lending are transfers (SPEC §6.2). */}
+            {f.isTransfer && isNew ? (
+              <ChipScroller aria-label="Transfer presets" className="-mx-5 px-5">
+                <Chip onClick={() => f.applyShortcut('card')}>
+                  <CreditCardIcon aria-hidden className="size-4" /> Pay card bill
+                </Chip>
+                <Chip onClick={() => f.applyShortcut('lend')}>
+                  <HandCoinsIcon aria-hidden className="size-4" /> Lend
+                </Chip>
+                <Chip onClick={() => f.applyShortcut('repay')}>
+                  <UndoIcon aria-hidden className="size-4" /> Get repaid
+                </Chip>
+              </ChipScroller>
+            ) : null}
+
+            <div>
+              <AmountField
+                inputRef={amountRef}
+                value={amountText}
+                onValueChange={f.changeAmount}
+                currency={amountCurrency}
+                {...(canPickCurrency ? { onCurrencyClick: () => setSheet('currency') } : {})}
+                pad={pad}
+                active={amountActive}
+                invalid={Boolean(amountError)}
+                describedBy="amount-error"
+                onFocus={() => {
+                  // On touch the keypad needs the room; the Mac keeps the categories open.
+                  if (pad) setCategoriesOpen(false);
+                }}
+              />
+              <FieldError id="amount-error">{amountError}</FieldError>
+              {f.foreign ? <ForeignLine f={f} money={money} /> : null}
+            </div>
+
+            {/* Where and when */}
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap gap-2">
+                <AccountChip
+                  label={
+                    f.isTransfer
+                      ? 'From'
+                      : f.isBuy
+                        ? 'Paid from'
+                        : f.isTrade
+                          ? 'Received in'
+                          : 'Account'
+                  }
+                  account={f.from}
+                  onClick={() => setSheet('account')}
+                  invalid={Boolean(errors.accountId)}
+                  describedBy="account-error"
+                />
+                {f.isTransfer ? (
+                  <AccountChip
+                    label="To"
+                    account={f.to}
+                    onClick={() => setSheet('counter')}
+                    invalid={Boolean(errors.counterAccountId)}
+                    describedBy="counter-error"
+                  />
+                ) : null}
+                <DateChip
+                  value={form.date}
+                  time={time}
+                  onClick={() => setSheet('date')}
+                  invalid={Boolean(errors.date)}
+                  describedBy="date-error"
+                />
+              </div>
+              <FieldError id="account-error">{errors.accountId}</FieldError>
+              <FieldError id="counter-error">{errors.counterAccountId}</FieldError>
+              <FieldError id="date-error">{errors.date}</FieldError>
+              {f.isTransfer ? (
+                <p className="text-footnote text-muted-foreground">
+                  Transfers move money between your own accounts and never count as spending.
+                </p>
+              ) : null}
+              {!locked && f.isLocked(form.date) ? (
+                <p className="text-footnote text-muted-foreground">
+                  {monthLabel(monthOf(form.date))} is locked: unlock it to save this.
+                </p>
+              ) : null}
+            </div>
+
+            {f.isTransfer || f.isTrade ? null : (
+              <CategoryPicker
+                type={form.type}
+                categories={categories}
+                value={form.categoryId}
+                onChange={(id) => f.set('categoryId', id)}
+                suggested={suggested}
+                expanded={categoriesOpen}
+                onExpandedChange={(open) => {
+                  setCategoriesOpen(open);
+                  if (open) setAmountActive(false);
+                }}
+                search={!coarse}
+                error={errors.categoryId}
+                errorId="category-error"
+              />
+            )}
+
+            {/* A dividend: the instrument that paid it (optional). */}
+            {f.isDividend ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="instrument">
+                  Paid by <span className="font-normal text-muted-foreground">(optional)</span>
+                </Label>
+                <NativeSelect
+                  id="instrument"
+                  value={form.instrumentId}
+                  aria-invalid={Boolean(errors.instrumentId)}
+                  onChange={(e) => f.set('instrumentId', e.target.value)}
+                >
+                  <option value="">No instrument</option>
+                  {instruments
+                    .filter((i) => i.archivedAt === null || i.id === existing?.instrumentId)
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                      </option>
+                    ))}
+                </NativeSelect>
+                <FieldError>{errors.instrumentId}</FieldError>
+              </div>
+            ) : null}
+
+            {f.isTrade ? (
+              <TradeFields
+                isBuy={f.isBuy}
+                instruments={instruments}
+                currentFolioId={existing?.folioId ?? null}
+                form={form}
+                errors={errors}
+                set={f.set}
+                currency={f.currency}
+                unitWord={f.unitWord}
+                pendingAllowed={f.isBuy && f.folioChoice?.instrument.type === 'mf'}
+                held={f.folioChoice ? f.folioChoice.folio.quantity : null}
+              />
+            ) : null}
+
+            {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
+            {f.crossCurrency && f.to ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="counter-amount">Received</Label>
+                <MoneyInput
+                  id="counter-amount"
+                  currency={f.to.currency}
+                  placeholder="0"
+                  value={form.counterAmount}
+                  onValueChange={(v) => f.set('counterAmount', v)}
+                  aria-invalid={Boolean(errors.counterAmount)}
+                />
+                <FieldError>{errors.counterAmount}</FieldError>
+                <p className="text-footnote text-muted-foreground" data-testid="implied-rate">
+                  {f.obtained !== undefined
+                    ? `Rate obtained: 1 ${f.currency} = ${scaledToDecimal(f.obtained, 4)} ${f.to.currency}`
+                    : `Enter what arrived in ${f.to.name}.`}
+                </p>
+              </div>
+            ) : null}
+
+            <BaseRate f={f} />
+          </fieldset>
+
+          <DetailsSection
+            merchant={form.merchant}
+            onMerchantChange={(v) => f.set('merchant', v)}
+            merchantLabel={
+              f.isTransfer || f.isTrade
+                ? null
+                : form.type === 'income'
+                  ? 'From (payer)'
+                  : 'Merchant'
+            }
+            note={form.note}
+            onNoteChange={(v) => f.set('note', v)}
+            labelIds={form.labelIds}
+            onLabelsChange={(ids) =>
+              locked ? void f.saveLockedLabels(ids) : f.set('labelIds', ids)
+            }
+            labelsDisabled={f.saving || f.labelsSaving}
+            time={time}
+            locked={locked}
+            errors={{ merchant: errors.merchant, note: errors.note }}
+            defaultOpen={Boolean(existing && (existing.note || existing.labels.length > 0))}
+          />
+        </div>
+
+        <fieldset disabled={locked} className={FORM_FOOTER}>
+          {pad && amountActive ? (
+            <AmountPad
+              value={amountText}
+              onValueChange={f.changeAmount}
+              currency={amountCurrency}
+            />
+          ) : null}
+          <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
+            {submitLabel}
+          </Button>
+        </fieldset>
+      </form>
+
+      <AccountSheet
+        open={sheet === 'account' || sheet === 'counter'}
+        onOpenChange={(open) => {
+          if (!open) setSheet(null);
+        }}
+        title={
+          sheet === 'counter'
+            ? 'To'
+            : f.isTransfer
+              ? 'From'
+              : f.isBuy
+                ? 'Paid from'
+                : f.isTrade
+                  ? 'Received in'
+                  : 'Account'
+        }
+        accounts={sheet === 'counter' ? f.toOptions : f.fromOptions}
+        value={sheet === 'counter' ? form.counterAccountId : form.accountId}
+        lastUsedId={sheet === 'counter' ? null : getLastAccountId(lastAccountKind(form.type))}
+        onSelect={(id) => {
+          if (sheet === 'counter') f.set('counterAccountId', id);
+          else f.changeFrom(id);
+          setSheet(null);
+        }}
+      />
+      <DateSheet
+        open={sheet === 'date'}
+        onOpenChange={(open) => {
+          if (!open) setSheet(null);
+        }}
+        value={form.date}
+        onChange={(d) => f.set('date', d)}
+        time={time}
+        isLocked={f.isLocked}
+      />
+      <CurrencySheet
+        open={sheet === 'currency'}
+        onOpenChange={(open) => {
+          if (!open) setSheet(null);
+        }}
+        value={amountCurrency}
+        accountCurrency={f.currency}
+        onSelect={f.changeCurrency}
+      />
+      <Confirm
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete this transaction?"
+        description="It will be removed from your balances and reports."
+        confirmLabel="Delete"
+        destructive
+        pending={f.deleting}
+        onConfirm={() => {
+          void f.doDelete().then((ok) => {
+            if (ok) setConfirmDelete(false);
+          });
+        }}
+      />
+    </>
+  );
+}
+
+type Model = ReturnType<typeof useTransactionForm>;
+
+/**
+ * A spend in another currency (SPEC §6.3): the account amount, estimated from the day's rate
+ * until the actual charge is entered.
+ */
+function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney> }) {
+  const { form, errors } = f;
+  const rate = f.fxRate.data;
+  return (
+    <div className="flex flex-col gap-2 pt-1" data-testid="amount-mode">
+      {f.estimating ? (
+        <p className="flex flex-wrap items-center gap-x-1.5 text-footnote text-muted-foreground">
+          <span>
+            Estimated
+            {f.estimateMinor !== undefined ? ` ≈ ${money(f.estimateMinor, f.currency)}` : ''}
+          </span>
+          <span>
+            ·{' '}
+            {rate
+              ? `1 ${form.originalCurrency} = ${scaledToDecimal(rate.rateScaled, 4)} ${f.currency}${
+                  rate.rateDate ? ` · ${shortDate(rate.rateDate)}` : ''
+                }`
+              : f.fxRate.isPending
+                ? 'Getting the rate…'
+                : 'No exchange rate available'}
+          </span>
+          <span aria-hidden>·</span>
+          <button type="button" className={LINK_BUTTON} onClick={f.enterCharge}>
+            Actual charge
+            <ChevronRightIcon aria-hidden className="size-4" />
+          </button>
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="actual-charge">Actual charge</Label>
+            {f.estimate ? (
+              <button
+                type="button"
+                className={cn(LINK_BUTTON, 'text-footnote')}
+                onClick={f.backToEstimate}
+              >
+                Use estimate
+              </button>
+            ) : null}
+          </div>
+          <MoneyInput
+            id="actual-charge"
+            currency={f.currency}
+            placeholder={f.estimate ?? '0'}
+            value={form.amount}
+            onValueChange={f.changeCharge}
+            aria-invalid={Boolean(errors.amount)}
+            aria-describedby="actual-charge-hint"
+          />
+          <p id="actual-charge-hint" className="text-footnote text-muted-foreground">
+            What {f.from?.name ?? 'the account'} was charged, in {f.currency}.
+          </p>
+        </div>
+      )}
+      {f.estimating && errors.amount ? <FieldError>{errors.amount}</FieldError> : null}
+    </div>
+  );
+}
+
+/** The rate that values the foreign side in the base currency (SPEC §6.3), and Change rate. */
+function BaseRate({ f }: { f: Model }) {
+  const { form, errors, rateCurrency, base, current, shownRate } = f;
+  if (rateCurrency === null) return null;
+  if (f.rateOpen) {
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor="base-rate">
+          1 {rateCurrency} in {base}
+        </Label>
+        <div className="relative">
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium text-muted-foreground">
+            {base}
+          </span>
+          <Input
+            id="base-rate"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder={current.data ? scaledToDecimal(current.data.rateScaled, 4) : '0'}
+            className="pl-14 tabular-nums"
+            value={form.baseRateFor === rateCurrency ? form.baseRate : ''}
+            aria-invalid={Boolean(errors.baseRate)}
+            aria-describedby="base-rate-hint"
+            onChange={(e) => f.changeRate(e.target.value)}
+          />
+        </div>
+        <FieldError>{errors.baseRate}</FieldError>
+        <p id="base-rate-hint" className="text-footnote text-muted-foreground">
+          {current.data && !current.data.fresh
+            ? `The last rate, ${scaledToDecimal(current.data.rateScaled, 4)} on ${current.data.rateDate}, is over 7 days old.`
+            : shownRate !== null
+              ? `Leave empty to use ${scaledToDecimal(shownRate, 4)}.`
+              : 'No exchange rate is available right now.'}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <p className="text-footnote text-muted-foreground" data-testid="base-rate">
+      {shownRate === null
+        ? 'Getting the exchange rate…'
+        : `In ${base} at 1 ${rateCurrency} = ${scaledToDecimal(shownRate, 4)} ${base}${
+            f.storedRate !== null
+              ? ' (saved with this transaction)'
+              : f.freshRate
+                ? ` (rate of ${f.freshRate.rateDate})`
+                : ''
+          }`}
+      {shownRate === null ? null : (
+        <button type="button" className={cn(LINK_BUTTON, 'ml-2')} onClick={f.openRate}>
+          Change rate
+        </button>
+      )}
+    </p>
+  );
+}

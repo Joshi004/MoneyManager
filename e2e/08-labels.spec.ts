@@ -1,6 +1,6 @@
 /** Phase 5: labels on transactions (SPEC §6.2). Synthetic data only. */
 import { expect, test } from '@playwright/test';
-import { addAccount, expectToast, fillTxn } from './helpers';
+import { addAccount, expectToast, fillTxn, openDetails } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -14,6 +14,8 @@ test('add an expense with a new label, see it on the row and filter by it', asyn
 
   await page.goto('/add');
   await fillTxn(page, { type: 'Expense', amount: '300', category: 'Food', account: 'Trip wallet' });
+  // Labels are in Details (UX_PLAN U7).
+  await openDetails(page);
   await page.getByLabel('Add a label').fill('Beach trip');
   await page.getByRole('button', { name: 'New' }).click();
   await expect(page.getByRole('button', { name: 'Remove label Beach trip' })).toBeVisible();
@@ -40,6 +42,7 @@ test('add an expense with a new label, see it on the row and filter by it', asyn
 test('typing an existing label picks it, and removing it updates the filter', async ({ page }) => {
   await page.goto('/transactions');
   await page.getByRole('link').filter({ hasText: '₹120' }).click();
+  await openDetails(page);
   await page.getByLabel('Add a label').fill('beach TRIP');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Remove label Beach trip' })).toBeVisible();
@@ -51,6 +54,8 @@ test('typing an existing label picks it, and removing it updates the filter', as
   await expect(page.getByText('2 transactions', { exact: true })).toBeVisible();
 
   await page.getByRole('link').filter({ hasText: '₹300' }).click();
+  // A transaction with labels opens with Details open.
+  await expect(page.getByTestId('details')).toHaveAttribute('open', '');
   await page.getByRole('button', { name: 'Remove label Beach trip' }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expectToast(page, 'Saved');

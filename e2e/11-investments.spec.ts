@@ -9,7 +9,15 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { addAccount, expectBalance, expectToast, homeSpent, selectAccount } from './helpers';
+import {
+  addAccount,
+  chooseType,
+  expectBalance,
+  expectToast,
+  homeSpent,
+  pickCategory,
+  selectAccount,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -34,9 +42,14 @@ async function chooseHolding(page: Page, label: string) {
   await page.getByLabel('Holding').selectOption({ label });
 }
 
-async function openForm(page: Page, type: 'Invest' | 'Redeem' | 'Income') {
+async function openForm(page: Page, type: 'Investment' | 'Redemption' | 'Income') {
   await page.goto('/add');
-  await page.getByRole('radio', { name: type, exact: true }).click();
+  // Buy and Sell investment are in More (UX_PLAN U7); the type then shows as a fourth segment.
+  await chooseType(page, type);
+  if (type !== 'Income') {
+    const label = type === 'Investment' ? 'Invest' : 'Redeem';
+    await expect(page.getByRole('radio', { name: label, exact: true })).toBeChecked();
+  }
 }
 
 test('a share buy: the holding grows, the bank pays, spending stays the same', async ({ page }) => {
@@ -44,13 +57,13 @@ test('a share buy: the holding grows, the bank pays, spending stays the same', a
   await page.goto('/');
   const spendingBefore = await homeSpent(page);
 
-  await openForm(page, 'Invest');
+  await openForm(page, 'Investment');
   await page.getByLabel('Amount', { exact: true }).fill('1020');
   await chooseHolding(page, 'Alpha Mills · Broker');
   await expect(page.getByTestId('held')).toHaveText('Held now: 12 shares');
   await page.getByLabel('Shares').fill('10');
   await page.getByLabel('Charges').fill('20');
-  await selectAccount(page.getByLabel('Paid from'), 'Broker Bank');
+  await selectAccount(page, 'Paid from', 'Broker Bank');
   await page.getByRole('button', { name: 'Add investment' }).click();
   await expectToast(page, 'Added');
 
@@ -59,7 +72,7 @@ test('a share buy: the holding grows, the bank pays, spending stays the same', a
   expect(await homeSpent(page)).toBe(spendingBefore);
 
   // The holding now has 22 shares, and the list shows the buy.
-  await openForm(page, 'Invest');
+  await openForm(page, 'Investment');
   await chooseHolding(page, 'Alpha Mills · Broker');
   await expect(page.getByTestId('held')).toHaveText('Held now: 22 shares');
   await page.goto('/transactions');
@@ -69,13 +82,13 @@ test('a share buy: the holding grows, the bank pays, spending stays the same', a
 });
 
 test('a fund buy can wait for its units; they are entered later', async ({ page }) => {
-  await openForm(page, 'Invest');
+  await openForm(page, 'Investment');
   // No new money into an inactive folio: it isn't offered.
   const holding = page.getByLabel('Holding');
   await expect(holding.locator('option', { hasText: 'Fund Two · Old app' })).toHaveCount(0);
   await page.getByLabel('Amount', { exact: true }).fill('5000');
   await chooseHolding(page, 'Fund Two · Platform A');
-  await selectAccount(page.getByLabel('Paid from'), 'Broker Bank');
+  await selectAccount(page, 'Paid from', 'Broker Bank');
   await page.getByRole('button', { name: 'Add investment' }).click();
   await expectToast(page, 'Added');
 
@@ -92,11 +105,11 @@ test('a fund buy can wait for its units; they are entered later', async ({ page 
 });
 
 test('a sell larger than the holding is refused', async ({ page }) => {
-  await openForm(page, 'Redeem');
+  await openForm(page, 'Redemption');
   await page.getByLabel('Amount', { exact: true }).fill('5000');
   await chooseHolding(page, 'Alpha Mills · Broker');
   await page.getByLabel('Shares').fill('30');
-  await selectAccount(page.getByLabel('Received in'), 'Broker Bank');
+  await selectAccount(page, 'Received in', 'Broker Bank');
   await page.getByRole('button', { name: 'Add redemption' }).click();
   await expect(
     page.getByText(/That's more than the 22 units held in Alpha Mills \(Broker\)/),
@@ -108,9 +121,9 @@ test('a dividend is income linked to its instrument, not spending', async ({ pag
   const spendingBefore = await homeSpent(page);
   await openForm(page, 'Income');
   await page.getByLabel('Amount', { exact: true }).fill('45');
-  await page.getByRole('button', { name: 'Dividend', exact: true }).first().click();
+  await pickCategory(page, 'Dividend');
   await page.getByLabel('Paid by').selectOption({ label: 'Alpha Mills' });
-  await selectAccount(page.getByLabel('Account', { exact: true }), 'Broker Bank');
+  await selectAccount(page, 'Account', 'Broker Bank');
   await page.getByRole('button', { name: 'Add income' }).click();
   await expectToast(page, 'Added');
 

@@ -1,5 +1,6 @@
 import { evaluateAmount, formatMoney } from '@mm/core';
 import { ChevronDownIcon } from 'lucide-react';
+import type * as React from 'react';
 import { useGrouping } from '@/lib/format';
 import { groupTyped, sumResult, ungroupTyped } from '@/lib/amount-keys';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,7 @@ export function AmountField({
   describedBy,
   autoFocus,
   onFocus,
+  inputRef,
   className,
 }: {
   id?: string;
@@ -45,6 +47,7 @@ export function AmountField({
   describedBy?: string;
   autoFocus?: boolean;
   onFocus?: () => void;
+  inputRef?: React.Ref<HTMLInputElement>;
   className?: string;
 }) {
   const grouping = useGrouping();
@@ -90,6 +93,7 @@ export function AmountField({
           <span className={cn(chipClass, 'text-muted-foreground')}>{currency}</span>
         )}
         <input
+          ref={inputRef}
           id={id}
           type="text"
           inputMode={pad ? 'none' : 'decimal'}

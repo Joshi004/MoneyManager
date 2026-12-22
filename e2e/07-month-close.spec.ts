@@ -61,9 +61,14 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
 
   // A forgotten ₹200 spend explains part of it (and comes back to the wizard).
   await gap.getByRole('link', { name: 'Add a forgotten transaction' }).click();
-  await expect(page.getByLabel('Date')).toHaveValue(
+  // The date chip's sheet holds the date (UX_PLAN U7).
+  await page.getByRole('button', { name: /^Date ?:/ }).click();
+  const dateSheet = page.getByRole('dialog', { name: 'Date', exact: true });
+  await expect(dateSheet.getByLabel('Date', { exact: true })).toHaveValue(
     `${LAST}-${pad(new Date(lastMonthDate.getFullYear(), lastMonthDate.getMonth() + 1, 0).getDate())}`,
   );
+  await dateSheet.getByRole('button', { name: 'Done' }).click();
+  await expect(dateSheet).toBeHidden();
   await fillTxn(page, { type: 'Expense', amount: '200', category: 'Groceries' });
   await page.getByRole('button', { name: 'Add expense' }).click();
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}/close\\?step=review$`));
@@ -114,7 +119,7 @@ test('🧪 5: a transaction in the locked month is blocked until the month is un
   await expect(page.getByRole('button', { name: 'Delete transaction' })).toBeHidden();
 
   await page.getByRole('button', { name: 'Unlock month' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: /^Unlock / });
   await dialog.getByRole('button', { name: 'Unlock month' }).click();
   await expect(dialog.getByText('Give a reason for unlocking')).toBeVisible();
   await dialog.getByLabel('Reason').fill('Fix a test amount');

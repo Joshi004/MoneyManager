@@ -5,7 +5,7 @@
  * - from 640 px: a centred dialog;
  * - from 1024 px with `desktop="side"`: a right side panel.
  *
- * Every mode: Back closes it (a history entry), and with `dirty` set, any close the user starts
+ * Every mode: Back closes it (a history entry, unless `history={false}`), and with `dirty` set, any close the user starts
  * (swipe, Esc, the backdrop, Close, Back) asks "Discard changes?" first. Closing it from code,
  * as a form does after saving, never asks.
  */
@@ -59,6 +59,13 @@ export interface ResponsivePanelProps {
   detents?: PanelDetents;
   /** At ≥ 1024 px: a centred dialog (default) or a right side panel. */
   desktop?: 'dialog' | 'side';
+  /**
+   * Push a history entry so Back closes the panel (default). Off for a panel that is a page of
+   * its own (Add and Edit, U7.4): the route is already the history entry.
+   */
+  history?: boolean;
+  /** Called once the panel has closed and its closing animation has ended. */
+  onClosed?: () => void;
   children?: React.ReactNode;
 }
 
@@ -69,6 +76,8 @@ export function ResponsivePanel({
   dirty = false,
   detents = 'fit',
   desktop = 'dialog',
+  history = true,
+  onClosed,
   children,
 }: ResponsivePanelProps) {
   const panelMode = usePanelMode();
@@ -108,13 +117,19 @@ export function ResponsivePanel({
   // The phone's tab bar and add button step aside while a panel is open (UX_PLAN U4.2).
   useCountOpenPanel(open);
 
-  useBackToClose(open, () => {
+  useBackToClose(open && history, () => {
     if (dirty) {
       setAsking(true);
       return false;
     }
     setOpen(false);
   });
+
+  const onOpenChangeComplete = onClosed
+    ? (isOpen: boolean) => {
+        if (!isOpen) onClosed();
+      }
+    : undefined;
 
   const ctx: PanelContextValue = {
     mode,
@@ -134,6 +149,7 @@ export function ResponsivePanel({
         <Drawer.Root
           open={open}
           onOpenChange={handleOpenChange}
+          onOpenChangeComplete={onOpenChangeComplete}
           {...(detents === 'medium-large'
             ? { snapPoints: SNAP_POINTS, snapPoint, onSnapPointChange: setSnapPoint }
             : {})}
@@ -141,7 +157,11 @@ export function ResponsivePanel({
           <Drawer.VirtualKeyboardProvider>{children}</Drawer.VirtualKeyboardProvider>
         </Drawer.Root>
       ) : (
-        <BaseDialog.Root open={open} onOpenChange={handleOpenChange}>
+        <BaseDialog.Root
+          open={open}
+          onOpenChange={handleOpenChange}
+          onOpenChangeComplete={onOpenChangeComplete}
+        >
           {children}
         </BaseDialog.Root>
       )}
@@ -175,7 +195,14 @@ const SHEET_POPUP = cn(
 );
 
 /** The panel's surface: header, fields and actions go inside, in a column. */
-export function PanelContent({ className, children }: React.ComponentProps<'div'>) {
+export function PanelContent({
+  className,
+  children,
+  initialFocus,
+}: React.ComponentProps<'div'> & {
+  /** The element focused on opening (default: the first one that takes focus). */
+  initialFocus?: React.RefObject<HTMLElement | null>;
+}) {
   const { mode, detents, expand, asking, setAsking, discard } = usePanel();
 
   const closeButton = (
@@ -209,6 +236,7 @@ export function PanelContent({ className, children }: React.ComponentProps<'div'
         <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
           <Drawer.Popup
             data-panel="sheet"
+            {...(initialFocus ? { initialFocus } : {})}
             className={cn(
               SHEET_POPUP,
               snapping
@@ -244,6 +272,7 @@ export function PanelContent({ className, children }: React.ComponentProps<'div'
       <BaseDialog.Backdrop className={BACKDROP} />
       <BaseDialog.Popup
         data-panel={mode}
+        {...(initialFocus ? { initialFocus } : {})}
         className={cn(
           'fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain bg-popover text-popover-foreground outline-none',
           mode === 'side'

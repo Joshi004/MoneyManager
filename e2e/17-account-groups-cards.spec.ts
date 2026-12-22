@@ -4,7 +4,7 @@
  * digits; accounts are grouped by type on Accounts, Home and the account pickers.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { accountRow, expectToast } from './helpers';
+import { accountChip, accountRow, expectToast } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -94,12 +94,13 @@ test('digits already on another account of the same institution are refused', as
 
 test('the account picker on Add is grouped by type', async ({ page }) => {
   await page.goto('/add');
-  const select = page.locator('#account');
+  await accountChip(page, 'Account').click();
+  const sheet = page.getByRole('dialog', { name: 'Account', exact: true });
   await expect(
-    select.locator('optgroup[label="Bank accounts"] option', { hasText: BANK }),
+    sheet.getByRole('region', { name: 'Bank accounts' }).getByText(BANK, { exact: true }),
   ).toHaveCount(1);
   await expect(
-    select.locator('optgroup[label="Credit cards"] option', { hasText: 'E2E Infinia' }),
+    sheet.getByRole('region', { name: 'Credit cards' }).getByText('E2E Infinia', { exact: true }),
   ).toHaveCount(1);
 });
 

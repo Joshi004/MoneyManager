@@ -1,5 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Outlet, ScrollRestoration, useLocation } from 'react-router';
+import { lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  ScrollRestoration,
+  UNSAFE_LocationContext as LocationContext,
+  useLocation,
+  useOutlet,
+  type Location,
+} from 'react-router';
 import { SessionExpiredBanner, UpdateAvailableBanner } from '@/components/app-status';
 import { KeysDialog } from '@/components/keys-dialog';
 import { NavRail } from '@/components/nav-rail';
@@ -8,10 +14,12 @@ import { Sidebar } from '@/components/sidebar';
 import { TabBar } from '@/components/tab-bar';
 import { Toaster } from '@/components/ui/sonner';
 import { useInboxCount } from '@/data';
+import { FormOverPageContext } from '@/lib/form-background';
 import { useLayout } from '@/lib/layout';
-import { rememberPath, scrollKey } from '@/lib/nav';
+import { isForm, rememberPath, scrollKey } from '@/lib/nav';
 import { useGlobalKeys } from '@/lib/use-global-keys';
 import { cn } from '@/lib/utils';
+import { HomePage } from '@/routes/home';
 
 // Its own chunk, fetched the first time ⌘K or Search is used.
 const CommandPalette = lazy(() => import('@/components/command-palette'));
@@ -23,8 +31,17 @@ const CommandPalette = lazy(() => import('@/components/command-palette'));
  * and the native bounce keep working on the iPhone.
  */
 export function AppShell() {
-  const { pathname, search } = useLocation();
+  const location = useLocation();
+  const { pathname, search } = location;
   const { layout } = useLayout();
+  const { page, pageLocation, form, overPage } = useBackgroundPage();
+  const pagePath = pageLocation.pathname;
+  const routerLocation = useContext(LocationContext);
+  // The page under Add or Edit keeps reading its own location (its filters, its search).
+  const pageContext = useMemo(
+    () => ({ ...routerLocation, location: pageLocation }),
+    [routerLocation, pageLocation],
+  );
   const inboxCount = useInboxCount();
   const [palette, setPaletteState] = useState(false);
   const [paletteLoaded, setPaletteLoaded] = useState(false);
@@ -52,15 +69,16 @@ export function AppShell() {
           layout === 'phone' ? 'pb-[calc(env(safe-area-inset-bottom)+6rem)]' : 'px-8 pb-10',
           // The holdings table has the sheet's eleven columns; Home's two columns (U6) hold the
           // budget table and the chart; Budgets' table edits limits in place.
-          pathname === '/investments' || (pathname === '/' && layout === 'desktop')
+          pagePath === '/investments' || (pagePath === '/' && layout === 'desktop')
             ? 'max-w-6xl'
-            : pathname === '/budgets'
+            : pagePath === '/budgets'
               ? 'max-w-5xl'
               : 'max-w-3xl',
         )}
       >
-        <Outlet />
+        <LocationContext.Provider value={pageContext}>{page}</LocationContext.Provider>
       </main>
+      <FormOverPageContext.Provider value={overPage}>{form}</FormOverPageContext.Provider>
 
       {layout === 'phone' ? <TabBar inboxCount={inboxCount} /> : null}
       {/* A tab or sidebar page comes back where you left it; other pages by history entry. */}
@@ -77,4 +95,36 @@ export function AppShell() {
       <Toaster />
     </div>
   );
+}
+
+const HOME: Location = { pathname: '/', search: '', hash: '', state: null, key: 'default' };
+
+/**
+ * Add and Edit open as a sheet (a side panel on the desktop) over the page you were on (UX_PLAN
+ * U7.4). On their routes the shell keeps showing that page: the element and location it last
+ * rendered, so the page stays mounted, keeps its scroll, filters and state, and updates when
+ * the form saves. The form's own route renders beside it, in its panel. Opened directly (a
+ * reload, a link from outside), the page underneath is Home.
+ */
+function useBackgroundPage(): {
+  page: ReactNode;
+  pageLocation: Location;
+  form: ReactNode;
+  overPage: boolean;
+} {
+  const outlet = useOutlet();
+  const location = useLocation();
+  const formOpen = isForm(location.pathname);
+  const [kept, setKept] = useState<{ page: ReactNode; location: Location } | null>(null);
+  // Kept during render, not in an effect, so the form's first render already has it.
+  if (!formOpen && (kept?.location !== location || kept.page !== outlet)) {
+    setKept({ page: outlet, location });
+  }
+  if (!formOpen) return { page: outlet, pageLocation: location, form: null, overPage: false };
+  return {
+    page: kept?.page ?? <HomePage />,
+    pageLocation: kept?.location ?? HOME,
+    form: outlet,
+    overPage: kept !== null,
+  };
 }
