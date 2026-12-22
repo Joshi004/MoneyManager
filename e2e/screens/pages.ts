@@ -428,7 +428,38 @@ export function screenPages(ids: {
     },
     { name: 'month-open', path: `/months/${monthsAgo(4)}` },
     { name: 'more', path: '/more' },
+    // Categories (U15): the tree with this month's figures, Income, Edit mode, a category's sheet
+    // (a side panel on the desktop) and Add with the name suggestions.
     { name: 'categories', path: '/more/categories' },
+    { name: 'categories-income', path: '/more/categories?kind=income' },
+    {
+      name: 'categories-edit',
+      path: '/more/categories',
+      onPage: true,
+      act: (page) => page.getByRole('button', { name: 'Edit', exact: true }).click(),
+    },
+    {
+      name: 'category-sheet',
+      path: '/more/categories',
+      onPage: true,
+      act: (page) =>
+        page
+          .getByRole('button', { name: /^Food(?!\p{L}| [\p{L}&])/u })
+          .first()
+          .click(),
+    },
+    {
+      name: 'category-add-hint',
+      path: '/more/categories',
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Add', exact: true }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Inside').selectOption({ label: 'Food' });
+        await dialog.getByLabel('Name').fill('Fu');
+        await expect(dialog.getByRole('button', { name: 'Fuel · Transport' })).toBeVisible();
+      },
+    },
     { name: 'settings', path: '/more/settings' },
     { name: 'backup', path: '/more/backup' },
     { name: 'system', path: '/more/system' },
