@@ -105,6 +105,31 @@ describe('the draft tally and gaps', () => {
     expect(adj.body).toMatchObject({ type: 'income', amount: 300_00, categoryId: UNACCOUNTED_ID });
   });
 
+  it('keeps a reason in the note (trimmed); 201 without one; 400 over 200 characters', async () => {
+    const hdfc = await hdfcScenario();
+    await putSnapshots([{ accountId: hdfc.id, balance: 97_500_00 }]);
+    const tooLong = await api<Err>('POST', `/months/${LAST}/adjustments`, {
+      accountId: hdfc.id,
+      reason: 'x'.repeat(201),
+    });
+    expect(tooLong.status).toBe(400);
+    const adj = await api<Transaction>('POST', `/months/${LAST}/adjustments`, {
+      accountId: hdfc.id,
+      reason: '  Cash spends at the market  ',
+    });
+    expect(adj.status).toBe(201);
+    expect(adj.body.note).toMatch(/^Month-end gap, .+: Cash spends at the market$/);
+
+    // Without a reason (and with an empty one) the note is as before.
+    await putSnapshots([{ accountId: hdfc.id, balance: 97_400_00 }]);
+    const plain = await api<Transaction>('POST', `/months/${LAST}/adjustments`, {
+      accountId: hdfc.id,
+      reason: '   ',
+    });
+    expect(plain.status).toBe(201);
+    expect(plain.body.note).toMatch(/^Month-end gap, [A-Za-z]+ \d{4}$/);
+  });
+
   it('refuses a gap without an actual balance, and unknown accounts in snapshots', async () => {
     const hdfc = await hdfcScenario();
     const adj = await api<Err>('POST', `/months/${LAST}/adjustments`, { accountId: hdfc.id });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
+  isFullScreen,
   isOverlay,
   isSameMasterDetail,
   leavesPage,
@@ -226,5 +227,16 @@ describe('navDirection', () => {
     expect(navDirection(at('/transactions', 1), at('/transactions', 2))).toBe('none');
     expect(navDirection(at('/net-worth', 2), at('/accounts', 2))).toBe('none');
     expect(navDirection(at('/stats', 2), at('/more', 1), true)).toBe('none');
+  });
+});
+
+describe('isFullScreen', () => {
+  it('is the month-close checklist only', () => {
+    expect(isFullScreen('/months/2026-11/close')).toBe(true);
+    expect(isFullScreen('/months/2026-11/close/')).toBe(true);
+    expect(isFullScreen('/months/close')).toBe(false);
+    expect(isFullScreen('/months/2026-11')).toBe(false);
+    expect(isFullScreen('/months')).toBe(false);
+    expect(isFullScreen('/add')).toBe(false);
   });
 });

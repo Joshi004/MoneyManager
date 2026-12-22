@@ -279,7 +279,7 @@ monthsRoute.post(
   validate('json', MonthAdjustmentSchema),
   async (c) => {
     const { month } = c.req.valid('param');
-    const { accountId } = c.req.valid('json');
+    const { accountId, reason } = c.req.valid('json');
     const db = getDb(c.env.DB);
     const date = lastDayOfMonth(month);
     await assertMonthsOpen(db, [date]);
@@ -314,9 +314,9 @@ monthsRoute.post(
         amount: adjustment.amount,
         // An `other` account's gap is the change of its value (SPEC v0.21).
         categoryId: adjustmentCategoryId(row.type),
-        note: row.inTotalCash
-          ? `Month-end gap, ${monthLabel(month)}`
-          : `Month-end value, ${monthLabel(month)}`,
+        note: `${row.inTotalCash ? 'Month-end gap' : 'Month-end value'}, ${monthLabel(month)}${
+          reason ? `: ${reason}` : ''
+        }`,
         baseRate,
         baseAmount: foreign
           ? applyRate(adjustment.amount, row.currency, baseCurrency, baseRate!)

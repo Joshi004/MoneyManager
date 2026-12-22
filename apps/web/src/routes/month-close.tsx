@@ -578,7 +578,7 @@ function ReviewStep({
 
   async function record(row: TallyAccountRow) {
     try {
-      await recordGap.mutateAsync(row.accountId);
+      await recordGap.mutateAsync({ accountId: row.accountId });
       toast.success(
         row.inTotalCash
           ? `Recorded as Unaccounted on ${row.name}`

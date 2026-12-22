@@ -248,6 +248,14 @@ export function isOverlay(pathname: string): boolean {
 }
 
 /**
+ * A page shown full screen on phones, without the tab bar or the add button (UX_PLAN U14.5):
+ * closing a month (`/months/YYYY-MM/close`).
+ */
+export function isFullScreen(pathname: string): boolean {
+  return /^\/months\/\d{4}-\d{2}\/close\/?$/.test(pathname);
+}
+
+/**
  * Whether a navigation leaves the page with a form beside its list (the Transactions and Inbox
  * panes, UX_PLAN U8.7, U9.5), so unsaved changes there must be confirmed first: Back or Forward
  * to another history entry, or a link, the sidebar or ⌘K to another page. Add, Edit and Paste

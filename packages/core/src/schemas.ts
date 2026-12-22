@@ -430,7 +430,9 @@ export const MonthRatesSchema = z.object({
 });
 export type MonthRatesInput = z.input<typeof MonthRatesSchema>;
 
-export const MonthAdjustmentSchema = z.object({ accountId: IdSchema });
+/** Record a month-end gap; the reason (SPEC v0.45) is appended to the adjustment's note. */
+export const MonthAdjustmentSchema = z.object({ accountId: IdSchema, reason: optionalText(200) });
+export type MonthAdjustmentInput = z.input<typeof MonthAdjustmentSchema>;
 
 export const MonthLockSchema = z.object({ notes: optionalText(1000) });
 export type MonthLockInput = z.input<typeof MonthLockSchema>;

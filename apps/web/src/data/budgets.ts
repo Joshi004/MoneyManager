@@ -18,12 +18,12 @@ import { keys } from './keys';
 import { useSpending } from './spending';
 
 /** The limits in effect in a month (SPEC §6.11, UX_PLAN U5). */
-export function useCategoryLimits(month: string) {
+export function useCategoryLimits(month: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: keys.categoryLimits(month),
-    queryFn: () =>
-      request<CategoryLimitsResponse>('GET', '/category-limits', { query: { month } }),
+    queryFn: () => request<CategoryLimitsResponse>('GET', '/category-limits', { query: { month } }),
     placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -69,10 +69,10 @@ export interface BudgetData {
  * A month's budget: categories, the limits in effect and the month's spending (`/api/spending`,
  * UX_PLAN U6), joined by core `budgetMonth` with today's local date.
  */
-export function useBudget(month: string): BudgetData {
+export function useBudget(month: string, options: { enabled?: boolean } = {}): BudgetData {
   const categories = useCategories();
-  const limits = useCategoryLimits(month);
-  const spending = useSpending(month);
+  const limits = useCategoryLimits(month, options);
+  const spending = useSpending(month, options);
   const today = todayLocal();
   const spendingByCategory = useMemo(
     () =>

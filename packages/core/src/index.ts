@@ -15,6 +15,7 @@ export * from './institutions';
 export * from './investment-transactions';
 export * from './investments';
 export * from './money';
+export * from './month-close';
 export * from './month-prices';
 export * from './net-worth';
 export * from './net-worth-bridge';
