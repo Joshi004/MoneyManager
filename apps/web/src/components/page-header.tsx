@@ -1,4 +1,4 @@
-import { ChevronLeftIcon } from 'lucide-react';
+import { ChevronLeftIcon, XIcon } from 'lucide-react';
 import type * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,23 +11,46 @@ type HeaderProps = {
   title: string;
   /** Show a back button (goes back in history, or to `back` if there is none). */
   back?: string;
+  /**
+   * A full-screen task (month close on a phone, UX_PLAN U14.5): a leading ✕ instead of Back,
+   * with the same history logic (back, or to `dismiss` if there is no history).
+   */
+  dismiss?: string;
   /** At most two, trailing. */
   actions?: React.ReactNode;
 };
 
-function BackButton({ to, className }: { to: string; className?: string }) {
+function BackButton({
+  to,
+  dismiss = false,
+  className,
+}: {
+  to: string;
+  /** A ✕ ("Close") instead of the chevron. */
+  dismiss?: boolean;
+  className?: string;
+}) {
   const navigate = useNavigate();
   return (
     <Button
       variant="ghost"
       size="icon"
-      aria-label="Back"
+      aria-label={dismiss ? 'Close' : 'Back'}
       className={className}
       onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate(to))}
     >
-      <ChevronLeftIcon className="size-6" />
+      {dismiss ? <XIcon className="size-6" /> : <ChevronLeftIcon className="size-6" />}
     </Button>
   );
+}
+
+function Leading({
+  back,
+  dismiss,
+  className,
+}: Pick<HeaderProps, 'back' | 'dismiss'> & { className?: string }) {
+  if (dismiss) return <BackButton to={dismiss} dismiss className={className} />;
+  return back ? <BackButton to={back} className={className} /> : null;
 }
 
 /**
@@ -37,13 +60,13 @@ function BackButton({ to, className }: { to: string; className?: string }) {
  * copy is `aria-hidden`, so each page has one heading). On tablets and the desktop: a plain title
  * row. The sync banner (offline, or a failed refresh) sits right below it.
  */
-export function LargeTitleHeader({ title, back, actions }: HeaderProps) {
+export function LargeTitleHeader({ title, back, dismiss, actions }: HeaderProps) {
   const { layout } = useLayout();
   if (layout !== 'phone') {
     return (
       <>
         <header className="flex min-h-16 items-center gap-2 py-3">
-          {back ? <BackButton to={back} className="-ml-3" /> : null}
+          <Leading back={back} dismiss={dismiss} className="-ml-3" />
           <h1 className="flex-1 truncate text-2xl font-semibold tracking-tight">{title}</h1>
           {actions}
         </header>
@@ -51,10 +74,10 @@ export function LargeTitleHeader({ title, back, actions }: HeaderProps) {
       </>
     );
   }
-  return <PhoneHeader title={title} back={back} actions={actions} />;
+  return <PhoneHeader title={title} back={back} dismiss={dismiss} actions={actions} />;
 }
 
-function PhoneHeader({ title, back, actions }: HeaderProps) {
+function PhoneHeader({ title, back, dismiss, actions }: HeaderProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -85,7 +108,7 @@ function PhoneHeader({ title, back, actions }: HeaderProps) {
         )}
       >
         <div className="relative flex h-12 items-center gap-1 px-2">
-          {back ? <BackButton to={back} /> : null}
+          <Leading back={back} dismiss={dismiss} />
           <span
             aria-hidden
             className={cn(

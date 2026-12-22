@@ -16,7 +16,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { useInboxCount } from '@/data';
 import { FormOverPageContext } from '@/lib/form-background';
 import { useLayout } from '@/lib/layout';
-import { isOverlay, overlayBackground, rememberPath, scrollKey } from '@/lib/nav';
+import { isFullScreen, isOverlay, overlayBackground, rememberPath, scrollKey } from '@/lib/nav';
 import { useGlobalKeys } from '@/lib/use-global-keys';
 import { cn } from '@/lib/utils';
 import { HomePage } from '@/routes/home';
@@ -38,6 +38,7 @@ export function AppShell() {
   const { layout } = useLayout();
   const { page, pageLocation, form, overPage } = useBackgroundPage();
   const pagePath = pageLocation.pathname;
+  const fullScreen = isFullScreen(pagePath);
   const routerLocation = useContext(LocationContext);
   // The page under Add or Edit keeps reading its own location (its filters, its search), and the
   // navigation marks that page's section, not the form's URL.
@@ -71,14 +72,21 @@ export function AppShell() {
       <main
         className={cn(
           'mx-auto w-full min-w-0 px-4 pt-safe',
-          layout === 'phone' ? 'pb-[calc(env(safe-area-inset-bottom)+6rem)]' : 'px-8 pb-10',
+          // A full-screen task has no tab bar: its own bar holds the safe area (U14.5).
+          layout === 'phone'
+            ? fullScreen
+              ? 'pb-0'
+              : 'pb-[calc(env(safe-area-inset-bottom)+6rem)]'
+            : 'px-8 pb-10',
           // The holdings table has the sheet's eleven columns; Home's two columns (U6) hold the
           // budget table and the chart; the Inbox's (U8.7) the list and the form; Transactions'
           // (U9.5) the table and its pane; Accounts' (U10.3) the list and the account; Net
           // worth's (U11) the figure beside the bridge; Stats' (U13) two columns of cards and the
-          // selected month's pane; Budgets' table edits limits in place.
+          // selected month's pane; Month close's (U14) the sections and the live tally; Budgets'
+          // table edits limits in place.
           pagePath === '/investments' ||
             ((pagePath === '/' ||
+              fullScreen ||
               pagePath === '/net-worth' ||
               pagePath === '/inbox' ||
               pagePath === '/transactions' ||

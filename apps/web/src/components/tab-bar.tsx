@@ -2,7 +2,7 @@ import { PlusIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { InboxBadge } from '@/components/inbox-badge';
 import { useKeyboardOpen } from '@/lib/keyboard-open';
-import { tabFor, tabHref, TABS } from '@/lib/nav';
+import { isFullScreen, tabFor, tabHref, TABS } from '@/lib/nav';
 import { useAnyPanelOpen } from '@/lib/overlay-open';
 import { useRetap } from '@/lib/use-retap';
 import { cn } from '@/lib/utils';
@@ -16,7 +16,8 @@ function showsAdd(pathname: string): boolean {
  * The phone's navigation (UX_PLAN §5.2, D1): a floating translucent tab bar with Home,
  * Transactions, Inbox, Wealth and More, and a round add button beside it at the trailing end
  * (thumb reach). Both step aside while a sheet or the keyboard is open. Each tab reopens the
- * page you were last on in it.
+ * page you were last on in it. A full-screen task (month close, UX_PLAN U14.5) has neither: the
+ * page's location is read, so they stay away under a form opened over it.
  */
 export function TabBar({ inboxCount }: { inboxCount: number }) {
   const { pathname } = useLocation();
@@ -25,6 +26,7 @@ export function TabBar({ inboxCount }: { inboxCount: number }) {
   const panelOpen = useAnyPanelOpen();
   const keyboardOpen = useKeyboardOpen();
   const hidden = panelOpen || keyboardOpen;
+  if (isFullScreen(pathname)) return null;
 
   return (
     <div

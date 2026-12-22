@@ -116,3 +116,47 @@ export function findItHref(month: string, accountId: string): string {
   });
   return `/add?${q.toString()}`;
 }
+
+/** The element id of a checklist section (the progress bar's links scroll to it). */
+export const sectionId = (section: CloseSection) => `close-${section}`;
+
+export interface ProgressItem {
+  section: CloseSection;
+  label: string;
+  /** "7/9" for counted sections; Gaps: the number left to explain, empty when none. */
+  count: string;
+  done: boolean;
+  /** The state in words, for screen readers: "7 of 9 done", "1 to explain". */
+  status: string;
+}
+
+/**
+ * The progress bar's items (UX_PLAN U14.2): Balances, Rates and Prices (only when the month
+ * has foreign accounts or holdings) and Gaps (always; foreign transactions without a base
+ * amount count as one more thing to explain).
+ */
+export function progressItems(p: CloseProgress): ProgressItem[] {
+  const counted = (
+    section: CloseSection,
+    label: string,
+    { done, total }: { done: number; total: number },
+  ): ProgressItem => ({
+    section,
+    label,
+    count: `${done}/${total}`,
+    done: done === total,
+    status: `${done} of ${total} done`,
+  });
+  const items = [counted('balances', 'Balances', p.balances)];
+  if (p.rates.total > 0) items.push(counted('rates', 'Rates', p.rates));
+  if (p.prices.total > 0) items.push(counted('prices', 'Prices', p.prices));
+  const open = p.gaps.open + (p.unconverted > 0 ? 1 : 0);
+  items.push({
+    section: 'gaps',
+    label: 'Gaps',
+    count: open > 0 ? String(open) : '',
+    done: open === 0,
+    status: open > 0 ? `${open} to explain` : 'nothing to explain',
+  });
+  return items;
+}

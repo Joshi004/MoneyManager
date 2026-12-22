@@ -6,6 +6,7 @@ import {
   differenceText,
   findItHref,
   inputFromActual,
+  progressItems,
   remainingText,
   sectionFromParams,
   shownBalance,
@@ -116,5 +117,35 @@ describe('sections and links', () => {
     expect(url.searchParams.get('date')).toBe('2026-11-30');
     expect(url.searchParams.get('returnTo')).toBe('/months/2026-11/close?section=gaps');
     expect(closeHref('2026-11')).toBe('/months/2026-11/close');
+  });
+});
+
+describe('progressItems', () => {
+  const base: CloseProgress = {
+    balances: { done: 7, total: 9, rows: [] },
+    rates: { done: 0, total: 0, missing: [] },
+    prices: { done: 12, total: 14, missing: ['A', 'B'] },
+    gaps: { open: 1, accountIds: ['a'] },
+    unconverted: 0,
+    remaining: 5,
+    canLock: false,
+  };
+  it('counts each section, hides Rates without foreign accounts, says the state in words', () => {
+    expect(progressItems(base)).toEqual([
+      { section: 'balances', label: 'Balances', count: '7/9', done: false, status: '7 of 9 done' },
+      { section: 'prices', label: 'Prices', count: '12/14', done: false, status: '12 of 14 done' },
+      { section: 'gaps', label: 'Gaps', count: '1', done: false, status: '1 to explain' },
+    ]);
+  });
+  it('Gaps done when nothing is left; unconverted transactions count as one more', () => {
+    const none = progressItems({ ...base, gaps: { open: 0, accountIds: [] } }).at(-1);
+    expect(none).toMatchObject({ count: '', done: true, status: 'nothing to explain' });
+    const foreign = progressItems({
+      ...base,
+      rates: { done: 1, total: 1, missing: [] },
+      unconverted: 2,
+    });
+    expect(foreign.map((i) => i.section)).toEqual(['balances', 'rates', 'prices', 'gaps']);
+    expect(foreign.at(-1)).toMatchObject({ count: '2', status: '2 to explain' });
   });
 });

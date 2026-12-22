@@ -384,6 +384,19 @@ export function screenPages(ids: {
         await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
       },
     },
+    // Month close (U14): the checklist of a month left half-done four months back (a card ₹450
+    // off, prices fetched), at its Gaps, and Record as unaccounted's sheet.
+    { name: 'month-close', path: `/months/${monthsAgo(4)}/close` },
+    { name: 'month-close-gaps', path: `/months/${monthsAgo(4)}/close?section=gaps` },
+    {
+      name: 'month-close-record',
+      path: `/months/${monthsAgo(4)}/close?section=gaps`,
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Record as unaccounted' }).click();
+        await expect(page.getByRole('dialog', { name: /^Record .* as unaccounted/ })).toBeVisible();
+      },
+    },
     { name: 'months', path: '/months' },
     { name: 'month', path: `/months/${thisMonth()}` },
     { name: 'more', path: '/more' },

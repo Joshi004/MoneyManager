@@ -3,7 +3,15 @@
  * last month holds only the account created here.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { addTxn, expectToast, fillTxn } from './helpers';
+import {
+  addTxn,
+  closeRow,
+  enterBalance,
+  expectToast,
+  fillTxn,
+  lockMonth,
+  recordGap,
+} from './helpers';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const now = new Date();
@@ -46,21 +54,23 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}/close$`));
   await expect(page.getByRole('heading', { name: `Close ${LAST_LABEL}` })).toBeVisible();
 
-  // 🧪 1: enter Axis ₹500 lower than expected.
-  const row = page.getByTestId('balance-row').filter({ hasText: 'Axis' });
+  // 🧪 1: enter Axis ₹500 lower than expected: the difference shows while typing, Enter saves.
+  const row = closeRow(page, 'Axis');
   await expect(row).toContainText('Expected ₹48,000');
-  await row.getByRole('button', { name: 'Matches' }).click();
-  await expect(row.getByLabel('Axis')).toHaveValue('48000.00');
-  await row.getByLabel('Axis').fill('47,500');
-  await page.getByRole('button', { name: 'Save and review' }).click();
+  await row.getByLabel('Axis', { exact: true }).fill('47,500');
+  await expect(row).toContainText('Difference: ₹500 unaccounted');
+  await enterBalance(page, 'Axis', '47,500');
+  await expect(row).toContainText('₹500 unaccounted');
 
-  // 🧪 2: Axis ₹500 unaccounted, and ₹500 overall.
+  // 🧪 2: Axis ₹500 unaccounted, and ₹500 overall (the Mac's column beside the sections).
   const gap = page.getByTestId('gap-row').filter({ hasText: 'Axis' });
-  await expect(gap).toContainText('Axis: ₹500 unaccounted');
+  await expect(gap).toContainText('Axis · ₹500 unaccounted');
   await expect(page.getByTestId('unaccounted-spend')).toContainText('₹500');
+  await expect(page.getByRole('button', { name: `Lock ${LAST_LABEL}` })).toBeDisabled();
+  await expect(page.getByText('1 gap left')).toBeVisible();
 
-  // A forgotten ₹200 spend explains part of it (and comes back to the wizard).
-  await gap.getByRole('link', { name: 'Add a forgotten transaction' }).click();
+  // Find it: a forgotten ₹200 spend explains part of it, added over the checklist.
+  await gap.getByRole('link', { name: 'Find it' }).click();
   // The date chip's sheet holds the date (UX_PLAN U7).
   await page.getByRole('button', { name: /^Date ?:/ }).click();
   const dateSheet = page.getByRole('dialog', { name: 'Date', exact: true });
@@ -71,26 +81,22 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
   await expect(dateSheet).toBeHidden();
   await fillTxn(page, { type: 'Expense', amount: '200', category: 'Groceries' });
   await page.getByRole('button', { name: 'Add expense' }).click();
-  await expect(page).toHaveURL(new RegExp(`/months/${LAST}/close\\?step=review$`));
-  await expect(gap).toContainText('Axis: ₹300 unaccounted');
+  await expect(page).toHaveURL(new RegExp(`/months/${LAST}/close$`));
+  await expect(gap).toContainText('Axis · ₹300 unaccounted');
 
-  // 🧪 3: record the rest as Unaccounted → ₹0.
-  await gap.getByRole('button', { name: 'Record gap as Unaccounted' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Record gap' }).click();
-  await expectToast(page, 'Recorded as Unaccounted on Axis');
+  // 🧪 3: record the rest as Unaccounted, with a reason → ₹0.
+  await recordGap(page, 'Axis', 'Cash spends');
   await expect(page.getByTestId('no-gaps')).toBeVisible();
   await expect(page.getByTestId('unaccounted-spend')).toContainText('₹0');
 
   // 🧪 4: Total Reduction = previous Total Cash 50,000 + income 0 − Total Cash 47,500.
+  await page.getByText('Sheet figures', { exact: true }).click();
   await expect(page.getByTestId('total-reduction')).toContainText('₹2,500');
   // Deficit = invested 0 + counted expense 2,500 (gap included) − Total Reduction 2,500.
   await expect(page.getByTestId('deficit')).toContainText('₹0');
 
   // Lock with a note.
-  await page.getByRole('button', { name: 'Next' }).click();
-  await page.getByLabel('Notes (optional)').fill('Test close');
-  await page.getByRole('button', { name: 'Lock month' }).click();
-  await expectToast(page, `${LAST_LABEL} locked`);
+  await lockMonth(page, LAST_LABEL, 'Test close');
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}$`));
   await expect(page.getByText(/^Locked on/)).toBeVisible();
   await expect(page.getByText('Test close')).toBeVisible();
@@ -135,23 +141,32 @@ test('🧪 5: a transaction in the locked month is blocked until the month is un
   await expect(page.getByText('Open: not closed yet')).toBeVisible();
 });
 
-test('the wizard works on a phone', async ({ page }) => {
+test('the checklist works on a phone: full screen, the gap must be resolved to lock', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/more');
   await page.getByRole('link', { name: /Month close/ }).click();
   // More's own Month close row also reads "Close ‹month›": wait for the Month close page first.
   await expect(page).toHaveURL(/\/months$/);
   await page.getByRole('link', { name: `Close ${LAST_LABEL}` }).click();
-  await expect(page.getByRole('list', { name: 'Steps' })).toBeVisible();
-  const matches = page
-    .getByTestId('balance-row')
-    .filter({ hasText: 'Axis' })
-    .getByRole('button', { name: 'Matches' });
-  expect((await matches.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await page.getByRole('button', { name: 'Save and review' }).click();
+  await expect(page.getByRole('list', { name: 'Close progress' })).toBeVisible();
+  // Full screen: no tab bar, a ✕ instead of Back.
+  await expect(page.locator('nav[aria-label="Main"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   // The edit above added ₹100 of spending, so Axis is ₹100 over its actual balance.
+  const row = closeRow(page, 'Axis');
+  await expect(row).toContainText('₹100 more than expected');
   await expect(page.getByTestId('gap-row')).toContainText('₹100 more than expected');
-  await page.getByRole('button', { name: 'Next' }).click();
-  await page.getByRole('button', { name: 'Lock month' }).click();
-  await expectToast(page, `${LAST_LABEL} locked`);
+  const lock = page.getByRole('button', { name: `Lock ${LAST_LABEL}` });
+  await expect(lock).toBeDisabled();
+  await expect(page.getByTestId('lock-bar')).toContainText('1 gap left');
+  // Change opens the field again, with Matches in thumb reach.
+  await row.getByRole('button', { name: /^Change/ }).click();
+  const matches = row.getByRole('button', { name: 'Matches' });
+  expect((await matches.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await row.getByLabel('Axis', { exact: true }).press('Escape');
+  await recordGap(page, 'Axis', 'Edited amount');
+  await expect(lock).toBeEnabled();
+  await lockMonth(page, LAST_LABEL);
 });

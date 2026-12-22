@@ -62,6 +62,27 @@ async function lockMonth(
   expect(locked.status(), await locked.text()).toBe(200);
 }
 
+/**
+ * A month's checklist left half-done (U14): the month-end prices fetched, some balances matched,
+ * one a little off (`short`: a card ₹450 further in debt than expected), the rest not entered.
+ */
+async function halfClose(
+  request: APIRequestContext,
+  month: string,
+  { matched, short }: { matched: string[]; short: Record<string, number> },
+) {
+  for (const type of ['equity', 'mf']) {
+    const res = await request.post(`/api/months/${month}/prices/fetch?type=${type}`);
+    expect(res.status(), await res.text()).toBe(200);
+  }
+  const detail = (await (await request.get(`/api/months/${month}`)).json()) as MonthDetail;
+  const balances = (detail.tally?.accounts ?? [])
+    .filter((a) => matched.includes(a.accountId) || a.accountId in short)
+    .map((a) => ({ accountId: a.accountId, balance: a.expected - (short[a.accountId] ?? 0) }));
+  const res = await request.put(`/api/months/${month}/snapshots`, { data: { balances } });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
 /** A holding opened with a trade on `date` (quantities × 1000, prices × 10⁴). */
 async function holding(
   request: APIRequestContext,
@@ -107,12 +128,14 @@ test('seed made-up data', async ({ request }) => {
     openingBalance: 3_20_000_00,
     openingDate: `${addMonth(month, -8)}-01`,
   });
+  // Opened six months back, so the month-close checklist has a card to ask about (U14).
   const card = await account(request, {
     name: 'Rewards Card',
     type: 'credit_card',
     institution: 'Axis Bank',
     last4: '9034',
     openingBalance: -18_250_00,
+    openingDate: `${addMonth(month, -6)}-01`,
   });
   await account(request, { name: 'Wallet cash', type: 'cash', openingBalance: 3_500_00 });
   await account(request, {
@@ -219,6 +242,26 @@ test('seed made-up data', async ({ request }) => {
       },
     );
   });
+  // The month left open four months back (U14's checklist screens): a trip on the card, paid
+  // off the month after, so today's balances are as before.
+  const m4 = addMonth(month, -4);
+  rows.push(
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 18_450_00,
+      categoryId: await categoryId(request, 'Travel'),
+      date: `${m4}-14`,
+      merchant: 'Skyline Air',
+    },
+    {
+      type: 'transfer',
+      accountId: savings,
+      counterAccountId: card,
+      amount: 18_450_00,
+      date: `${addMonth(month, -3)}-02`,
+    },
+  );
   for (const data of rows) {
     const res = await request.post('/api/transactions', { data });
     expect(res.status(), JSON.stringify(data)).toBe(201);
@@ -284,7 +327,8 @@ test('seed made-up data', async ({ request }) => {
     openingDate: `${addMonth(month, -4)}-10`,
   });
   const priceDay = { date: day(new Date().getDate()) };
-  const opened = `${addMonth(month, -3)}-05`;
+  // Held from four months back: the open month's checklist has prices (U14).
+  const opened = `${addMonth(month, -4)}-05`;
   await holding(
     request,
     { type: 'equity', name: 'Northwind Industries', symbol: 'NWIND', sector: 'Capital goods' },
@@ -336,6 +380,7 @@ test('seed made-up data', async ({ request }) => {
   await lockMonth(request, addMonth(month, -2), { [savings]: 1_200_00 });
   await lockMonth(request, addMonth(month, -1));
   await goldValue(day(new Date().getDate()), 2_54_000_00);
+  await halfClose(request, m4, { matched: [savings], short: { [card]: 450_00 } });
   await holding(
     request,
     { type: 'equity', name: 'Tailspin Pharma', symbol: 'TAILSPIN', sector: 'Pharma' },

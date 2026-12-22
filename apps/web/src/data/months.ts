@@ -37,12 +37,17 @@ export function useLockedMonths(): (date: string | null | undefined) => boolean 
   }, [data]);
 }
 
-/** A month's tally: live while open, the stored figures once locked. */
-export function useMonth(month: string, options: { enabled?: boolean } = {}) {
+/**
+ * A month's tally: live while open, the stored figures once locked. `fresh`: fetched again on
+ * every mount, even when the cached copy is recent (the month-close checklist must not act on
+ * a status restored from the cache).
+ */
+export function useMonth(month: string, options: { enabled?: boolean; fresh?: boolean } = {}) {
   return useQuery({
     queryKey: keys.month(month),
     queryFn: () => request<MonthDetail>('GET', `/months/${month}`),
     enabled: options.enabled ?? true,
+    ...(options.fresh ? { refetchOnMount: 'always' as const } : {}),
   });
 }
 

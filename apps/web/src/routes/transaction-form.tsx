@@ -67,13 +67,14 @@ export function TransactionFormPage() {
   const leaving = useRef(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
-  // ?returnTo= (e.g. back to the Close Month wizard after adding a forgotten transaction).
+  // Over a page, back to it (it stayed mounted with its state, e.g. the month-close checklist
+  // after Find it, UX_PLAN U14). Opened directly (a reload), ?returnTo= says where to go.
   const returnTo = params.get('returnTo');
   function goBack() {
     leaving.current = true;
     if (inbox) void navigate('/inbox', { replace: true });
-    else if (returnTo?.startsWith('/')) void navigate(returnTo, { replace: true });
     else if (overPage) void navigate(-1);
+    else if (returnTo?.startsWith('/')) void navigate(returnTo, { replace: true });
     else void navigate('/');
   }
   function close() {

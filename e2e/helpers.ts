@@ -386,3 +386,43 @@ export async function classValue(
     await page.getByTestId(`nw-class-${cls}`).getByTestId('nw-class-value').textContent(),
   );
 }
+
+/** A balance row of the month-close checklist (UX_PLAN U14), by its account's name. */
+export function closeRow(page: Page, name: string): Locator {
+  return page.getByTestId('balance-row').filter({ has: page.getByText(name, { exact: true }) });
+}
+
+/** Matches on a balance row: saved at once, the row turns to "Matched" with Change. */
+export async function matchBalance(page: Page, name: string) {
+  const row = closeRow(page, name);
+  await row.getByRole('button', { name: 'Matches' }).click();
+  await expect(row.getByRole('button', { name: /^Change/ })).toBeVisible();
+}
+
+/** Type a balance (a card's outstanding amount) and press Enter: saved, the row leaves its field. */
+export async function enterBalance(page: Page, name: string, text: string) {
+  const row = closeRow(page, name);
+  const input = row.getByLabel(name, { exact: true });
+  await input.fill(text);
+  await input.press('Enter');
+  await expect(row.getByRole('button', { name: /^Change/ })).toBeVisible();
+}
+
+/** Record a gap as Unaccounted, with its reason (the sheet asks for one). */
+export async function recordGap(page: Page, name: string, reason: string) {
+  const gap = page.getByTestId('gap-row').filter({ hasText: name });
+  await gap.getByRole('button', { name: 'Record as unaccounted' }).click();
+  const sheet = page.getByRole('dialog', { name: /^Record .* as unaccounted/ });
+  await sheet.getByLabel('Reason').fill(reason);
+  await sheet.getByRole('button', { name: 'Record as unaccounted' }).click();
+  await expectToast(page, `Recorded as Unaccounted on ${name}`);
+}
+
+/** Lock the month from its checklist ("Lock November 2026" → the sheet → Lock month). */
+export async function lockMonth(page: Page, label: string, notes?: string) {
+  await page.getByRole('button', { name: `Lock ${label}` }).click();
+  const sheet = page.getByRole('dialog', { name: `Lock ${label}?` });
+  if (notes) await sheet.getByLabel('Notes (optional)').fill(notes);
+  await sheet.getByRole('button', { name: 'Lock month' }).click();
+  await expectToast(page, `${label} locked`);
+}
