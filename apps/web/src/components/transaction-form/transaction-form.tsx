@@ -183,6 +183,53 @@ export function TransactionForm({
       : [{ value: form.type, label: TXN_TYPE_LABEL[form.type] }]),
   ];
 
+  // Account and date, above the amount: in view whatever the categories show, and Tab goes
+  // from the amount straight to the category search on the Mac (🧪 6).
+  const whereWhen = (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap gap-2">
+        <AccountChip
+          label={
+            f.isTransfer ? 'From' : f.isBuy ? 'Paid from' : f.isTrade ? 'Received in' : 'Account'
+          }
+          account={f.from}
+          onClick={() => setSheet('account')}
+          invalid={Boolean(errors.accountId)}
+          describedBy="account-error"
+        />
+        {f.isTransfer ? (
+          <AccountChip
+            label="To"
+            account={f.to}
+            onClick={() => setSheet('counter')}
+            invalid={Boolean(errors.counterAccountId)}
+            describedBy="counter-error"
+          />
+        ) : null}
+        <DateChip
+          value={form.date}
+          time={time}
+          onClick={() => setSheet('date')}
+          invalid={Boolean(errors.date)}
+          describedBy="date-error"
+        />
+      </div>
+      <FieldError id="account-error">{errors.accountId}</FieldError>
+      <FieldError id="counter-error">{errors.counterAccountId}</FieldError>
+      <FieldError id="date-error">{errors.date}</FieldError>
+      {f.isTransfer ? (
+        <p className="text-footnote text-muted-foreground">
+          Transfers move money between your own accounts and never count as spending.
+        </p>
+      ) : null}
+      {!locked && f.isLocked(form.date) ? (
+        <p className="text-footnote text-muted-foreground">
+          {monthLabel(monthOf(form.date))} is locked: unlock it to save this.
+        </p>
+      ) : null}
+    </div>
+  );
+
   return (
     <>
       <PanelHeader
@@ -310,6 +357,8 @@ export function TransactionForm({
               </ChipScroller>
             ) : null}
 
+            {whereWhen}
+
             <div>
               <AmountField
                 inputRef={amountRef}
@@ -328,56 +377,6 @@ export function TransactionForm({
               />
               <FieldError id="amount-error">{amountError}</FieldError>
               {f.foreign ? <ForeignLine f={f} money={money} /> : null}
-            </div>
-
-            {/* Where and when */}
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap gap-2">
-                <AccountChip
-                  label={
-                    f.isTransfer
-                      ? 'From'
-                      : f.isBuy
-                        ? 'Paid from'
-                        : f.isTrade
-                          ? 'Received in'
-                          : 'Account'
-                  }
-                  account={f.from}
-                  onClick={() => setSheet('account')}
-                  invalid={Boolean(errors.accountId)}
-                  describedBy="account-error"
-                />
-                {f.isTransfer ? (
-                  <AccountChip
-                    label="To"
-                    account={f.to}
-                    onClick={() => setSheet('counter')}
-                    invalid={Boolean(errors.counterAccountId)}
-                    describedBy="counter-error"
-                  />
-                ) : null}
-                <DateChip
-                  value={form.date}
-                  time={time}
-                  onClick={() => setSheet('date')}
-                  invalid={Boolean(errors.date)}
-                  describedBy="date-error"
-                />
-              </div>
-              <FieldError id="account-error">{errors.accountId}</FieldError>
-              <FieldError id="counter-error">{errors.counterAccountId}</FieldError>
-              <FieldError id="date-error">{errors.date}</FieldError>
-              {f.isTransfer ? (
-                <p className="text-footnote text-muted-foreground">
-                  Transfers move money between your own accounts and never count as spending.
-                </p>
-              ) : null}
-              {!locked && f.isLocked(form.date) ? (
-                <p className="text-footnote text-muted-foreground">
-                  {monthLabel(monthOf(form.date))} is locked: unlock it to save this.
-                </p>
-              ) : null}
             </div>
 
             {f.isTransfer || f.isTrade ? null : (

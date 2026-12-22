@@ -96,6 +96,20 @@ Home shows how this month's spending is going, in INR:
 - **Past months** (‹): the final figures, without the pace tick or the per-day amount.
 - Income and spending by original currency are no longer on Home: income is on **Stats** and in **Transactions**; each transaction shows its own currency.
 
+### Add and edit (Phase U7)
+
+**＋** (on the Mac, **N** or **New transaction**) opens Add as a sheet over the screen you're on (a side panel on the Mac); the screen stays as it was underneath.
+- **The quick path:** type the amount, tap a category, **Add expense**. The account is the last one you used for that type (expense, income, or a transfer's From) and the date is today.
+- **Type:** Expense, Income and Transfer up front; **⋯** holds Refund, Buy investment and Sell investment. Transfer offers **Pay card bill**, **Lend** and **Get repaid**.
+- **Amount:** on the iPhone the keypad adds up sums (120+45 = 165); on the Mac the field accepts them too. Tap the currency (**INR**) to record a spend in USD or AED on the same account: the line under the amount shows the estimate and the rate; **Actual charge** takes what the bank actually charged (now or later, from Edit).
+- **Account and date:** the chips above the amount; tap to change.
+- **Category:** the suggestions, or **All** for the icons. A category with sub-categories shows them, plus **Other** for the category itself ("Food › Other"). On the Mac, type to search.
+- **Details:** merchant, note and labels, collapsed; its line says what's filled in.
+- **Edit** (tap a transaction): the same form, with **⋯** for **Record refund** (expenses) and **Delete transaction**, and the bank message under **From message** when it came from the Inbox.
+- **Keys on the Mac:** Enter saves, ⌘Enter saves and starts the next one, Esc closes. Leaving with unsaved changes (Esc, ✕ or Back) asks first.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.

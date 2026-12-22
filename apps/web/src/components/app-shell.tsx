@@ -37,7 +37,8 @@ export function AppShell() {
   const { page, pageLocation, form, overPage } = useBackgroundPage();
   const pagePath = pageLocation.pathname;
   const routerLocation = useContext(LocationContext);
-  // The page under Add or Edit keeps reading its own location (its filters, its search).
+  // The page under Add or Edit keeps reading its own location (its filters, its search), and the
+  // navigation marks that page's section, not the form's URL.
   const pageContext = useMemo(
     () => ({ ...routerLocation, location: pageLocation }),
     [routerLocation, pageLocation],
@@ -57,11 +58,13 @@ export function AppShell() {
 
   return (
     <div className={cn('min-h-dvh', layout !== 'phone' && 'flex')}>
-      {layout === 'desktop' ? (
-        <Sidebar inboxCount={inboxCount} onSearch={() => setPalette(true)} />
-      ) : layout === 'tablet' ? (
-        <NavRail inboxCount={inboxCount} onSearch={() => setPalette(true)} />
-      ) : null}
+      <LocationContext.Provider value={pageContext}>
+        {layout === 'desktop' ? (
+          <Sidebar inboxCount={inboxCount} onSearch={() => setPalette(true)} />
+        ) : layout === 'tablet' ? (
+          <NavRail inboxCount={inboxCount} onSearch={() => setPalette(true)} />
+        ) : null}
+      </LocationContext.Provider>
 
       <main
         className={cn(
@@ -80,7 +83,11 @@ export function AppShell() {
       </main>
       <FormOverPageContext.Provider value={overPage}>{form}</FormOverPageContext.Provider>
 
-      {layout === 'phone' ? <TabBar inboxCount={inboxCount} /> : null}
+      {layout === 'phone' ? (
+        <LocationContext.Provider value={pageContext}>
+          <TabBar inboxCount={inboxCount} />
+        </LocationContext.Provider>
+      ) : null}
       {/* A tab or sidebar page comes back where you left it; other pages by history entry. */}
       <ScrollRestoration getKey={scrollKey} />
       <PageTransition />

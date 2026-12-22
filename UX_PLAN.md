@@ -35,7 +35,7 @@
 | U4 | App shell and navigation | M | U3 | 🔍 | |
 | U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
 | U6 | Home: this month's spending | M | U5 | 🔍 | |
-| U7 | Add and edit a transaction | L | U4 | 🟨 | |
+| U7 | Add and edit a transaction | L | U4 | 🔍 | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
 | U9 | Transactions list | M | U7 | ⬜ | |
 | U10 | Accounts | M | U4 | ⬜ | |
@@ -1145,7 +1145,7 @@ RECENT                                  See all ›
 
 ## Phase U7: Add and edit a transaction
 
-**Status:** 🟨 · **Size:** L · **Depends on:** U4 · **Feedback:** FB6 · **Research:** [02 §1–2, §5](docs/ux/research/02-add-inbox-dataset.md), [01](docs/ux/research/01-shell-native-feel.md) (sheets, keyboard) · **Decisions:** D3, D4, D5, D8, D13
+**Status:** 🔍 · **Size:** L · **Depends on:** U4 · **Feedback:** FB6 · **Research:** [02 §1–2, §5](docs/ux/research/02-add-inbox-dataset.md), [01](docs/ux/research/01-shell-native-feel.md) (sheets, keyboard) · **Decisions:** D3, D4, D5, D8, D13
 
 ### In plain words
 Adding an expense becomes: type the amount, tap a category, done; the account you used last and today's date are already filled in.
@@ -1239,8 +1239,8 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 - [x] U7.4 Presentation: `/add` and `/transactions/:id` open as a sheet over the page they were opened from (React Router's background-location pattern); opened directly, they show over Home. Desktop: side panel (≥ 1024 px) or dialog (640–1023 px). Shortcuts: `N` anywhere opens Add; Enter saves; ⌘Enter saves and starts another; Esc closes.
 - [x] U7.5 Defaults: the last account per type (`data/local-prefs.ts`; owner, 2026-12-22, SPEC v0.36: the currency chip never changes the account), the suggested category, today.
 - [x] U7.6 Keep the accessible names the E2E suite uses where the meaning is the same (`Amount`, the type names, category buttons by name, `Account`, `From`, `To`, `Merchant`, `Date`, `Add expense`); update `fillTxn` and `selectAccount` for the chips and sheets, and every spec that breaks.
-- [ ] U7.7 E2E: a USD spend through the currency chip (estimate, then Actual charge); Food → Other saves Food; an expression on a phone viewport; Details collapsed with a merchant prefilled from the Inbox; the desktop panel with Enter and ⌘Enter; Record refund; an investment from an instrument's page still works.
-- [ ] U7.8 Screenshots (phone and desktop, light and dark) reviewed; DESIGN.md §7 (Add/Edit form) rewritten; completion record; 🙋 deploy with approval.
+- [x] U7.7 E2E: a USD spend through the currency chip (estimate, then Actual charge); Food → Other saves Food; an expression on a phone viewport; Details collapsed with a merchant prefilled from the Inbox; the desktop panel with Enter and ⌘Enter; Record refund; an investment from an instrument's page still works.
+- [x] U7.8 Screenshots (phone and desktop, light and dark) reviewed; DESIGN.md §7 (Add/Edit form) rewritten; completion record. 🙋 Deploy with approval: waiting for the owner.
 
 ### 🧪 How you verify
 1. iPhone: ＋ → type 450 → Food → Food delivery → **Add expense** → saved with today and your last account; no more than four taps after the amount.
@@ -1255,7 +1255,7 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 ### Completion record
 - Built in three sessions as the owner chose (2026-12-22): **Session A** U7.1–U7.2 (`evaluateAmount`, the new components in the gallery; nothing changes for the user); **Session B** U7.3–U7.6 (the form, the sheet and panel over the previous page, defaults, every existing E2E spec green); **Session C** U7.7–U7.8 (new E2E, screens, docs).
 - Owner's choices (2026-12-22, SPEC v0.36): the currency chip records a spend in another currency on the same account and never switches the account; the last account is remembered per type (expense, income, a transfer's From).
-- Completed on:
+- Completed on: 2026-12-22 (Sessions A–C; not deployed yet).
 - What was built (key files):
   - Session A (2026-12-22; nothing visible changes, the old form is still in place):
     - `packages/core/src/amount-expr.ts` `evaluateAmount(text, currency, options)` (12 tests): `+ − × ÷` (and `- * /`), × ÷ first; each term's first number parsed by `parseAmount`, factors any decimals; exact BigInt fractions rounded once, half away from zero; a trailing operator ignored; without an operator, exactly `parseAmount`'s result.
@@ -1270,13 +1270,18 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
     - How it opens: `app-shell.tsx` keeps the last page that isn't Add or Edit (its outlet element and location, kept in state during render) and renders it under the form inside `UNSAFE_LocationContext.Provider`, so it stays mounted and keeps its own location; opened directly, Home is underneath. `routes/transaction-form.tsx` is the panel shell (loading, error, empty state): `ResponsivePanel desktop="side" history={false}`; closing slides it out, then `onClosed` goes back (new `onClosed` prop on Base UI's `onOpenChangeComplete`; `PanelContent` gained `initialFocus`). `useBlocker` asks before the browser's Back discards changes. `lib/form-background.ts` tells the form whether a page is underneath (go back to it) or not (go to Home). `router.tsx` skips the view transition into and out of the form; `lib/nav.ts` exports `isForm`, and `scrollKey` gives the form the page's key, so the page keeps its scroll.
     - Keys: Enter saves; ⌘Enter (Ctrl+Enter) saves and starts another (type, account, currency and date stay); Esc closes. The keys dialog lists ⌘Enter.
     - E2E: `e2e/helpers.ts` `selectAccount(page, label, name)` (chip → sheet), `accountChip`, `chooseType` (More for Refund, Buy and Sell investment), `pickCategory(page, parent, child?)`, `showAllCategories`, `setCurrency`, `openDetails`, `setDate`; `fillTxn` uses them. Updated specs: 01, 02, 03, 04, 05, 06, 07, 08, 11, 12, 17, 18, 19, 22. `e2e/screens/pages.spec.ts` no longer excuses Edit's target-size issue (the `KNOWN` list is empty).
-- New dependencies: none (Sessions A and B).
+  - Session C (2026-12-22; tests, screens and docs, plus three fixes the new tests and screens found):
+    - `e2e/25-add-edit.spec.ts` (11 tests, its own synthetic accounts): a USD 37 spend estimated (≈ ₹3,163.50), then **Actual charge** ₹3,170 without "est."; Food → Other saved as Food and reopened as "Food › Other"; **N** over `/transactions?type=expense` with the list still underneath, amount, Tab, "gro", Enter, Enter, back to the same filtered list; ⌘Enter keeping the panel with the amount cleared; Back and Esc with unsaved changes (Keep editing, Discard), Esc with nothing typed; Record refund (Refund, account, category, merchant); Transfer presets and **Received** to the AED account; an Inbox item's closed Details with the merchant and the time on the date chip; Invest from an instrument's page with shares and charges, the page underneath and marked in the sidebar; on a phone, the keypad's 120 + 45 = 165 and From message opening in the sheet.
+    - `e2e/screens`: `pages.ts` entries take an `act(page)` step; new pages `add-over-list`, `add-sum`, `add-category-level`, `add-foreign`, `add-transfer`, `edit-message`. `seed.setup.ts` posts one made-up Axis card message to `/api/inbox` and confirms it (Chai Point), so Edit shows **From message**.
+    - Fixes: the Account and Date chips moved above the amount (`transaction-form.tsx`), so Tab goes from the amount to the category search on the Mac (🧪 6) and the chips stay in view under the Mac's open grid. `components/ui/disclosure.tsx`: the `<summary>` has `data-base-ui-swipe-ignore`; in a phone sheet that fits its content, a press on From message (any `Disclosure`) started Base UI's swipe and captured the pointer, so the click never opened it. `app-shell.tsx`: the sidebar, rail and tab bar read the page underneath's location, so they mark its section (Home under a directly opened Edit), not the form's URL.
+    - Docs: SPEC v0.37 (§6.2 as built: a category with sub-categories picked at once, the save button always enabled, the chips and the message's time, `?merchant=`); DESIGN.md §1, §7 (the Add/Edit form rewritten, the routes, the per-type account keys, the account sheet, no page transition into the form, the form's keys), §8 (nine U7 decisions), §9; README "Add and edit (Phase U7)".
+- New dependencies: none (Sessions A–C).
 - Deviations from this plan (and SPEC updates):
   - Session A: tapping a top-level category that has sub-categories picks it at once (shown "Food › Other") and opens its sub-categories, rather than picking nothing until a sub-category or Other is tapped: one tap fewer for the common case, and the current E2E specs that click a parent still work. Other then reads as chosen.
   - Session A: on touch the amount is a real text field with `inputmode="none"` (the iPhone's keyboard stays closed, the keypad types into it) instead of a button styled as a field: Playwright's `fill`, VoiceOver and a hardware keyboard all work. The field shows the sum as typed ("1,250+45") with "= 1,295" under it, rather than the result large and the sum small as in the wireframe.
   - Session A: the chips' and the account rows' accessible names come from their visible text (axe `label-content-name-mismatch`): "Account: HDFC Savings ··4321", "Date: Today"; an account row's name starts with the account's name, followed by its details and balance.
   - Session B: **Add expense** stays enabled until the amount and category are set; pressing it says what's missing ("Enter an amount", "Choose a category"), as before (02 tests it), rather than a disabled button that doesn't say why.
-  - Session B: the Account (From, To) and Date chips sit under the amount, above the categories, so they stay in view when the Mac's category grid is open. On the Mac, Add opens with the grid and the search showing: Tab from the amount lands in the search (🧪 6). On touch the categories start collapsed and the keypad shows.
+  - Session B, corrected in Session C: the Account (From, To) and Date chips sit **above the amount**, so they stay in view whatever the categories show, and Tab goes from the amount straight to the category search (🧪 6; under the amount, as Session B had them, Tab went to the Account chip, which 25-add-edit found). On the Mac, Add opens with the grid and the search showing. On touch the categories start collapsed and the keypad shows.
   - Session B: the keypad gives way when another text field takes focus or the category grid opens; tapping a chip leaves it (hiding it on focus moved the "fit" sheet under the finger, so the tap missed).
   - Session B: Chrome names the chips "Account : HDFC ··4321" and "Date : Today" (a space before the visually hidden colon); the helpers accept both.
   - Session B: the message's time shows on the date chip ("Today, 07:45") and in Details' summary, not on a line of its own; the date sheet repeats it (`event-time`).
@@ -1290,8 +1295,11 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
   - On the iPhone the sheet fits its content, so it grows and shrinks as the keypad shows and hides (opening the category grid, then tapping the amount). The owner's 🧪 on the iPhone decides whether it should keep one height.
   - Under the modal panel the page is hidden from the accessibility tree (Base UI), so tests read it by CSS (`main h1`), not by role.
 - Checks (Session B): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 451, parsers 81, sms-sweep 27, API 224, import 24, web 157); `pnpm build` (main chunk 977.12 kB, gzip 310.98; 882.29 kB was the last recorded figure, after U4, before U5 and U6); `pnpm test:e2e` 123 passed; `pnpm screens` add, edit and the gallery's add-form pages on phone and desktop, light and dark: 21 passed with axe, images reviewed.
+- Checks (Session C): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 451, parsers 81, sms-sweep 27, API 224, import 24, web 157); `pnpm build` (main chunk 977.16 kB, gzip 311.02); `pnpm test:e2e` 134 passed; `pnpm screens` every page on phone and desktop, light and dark: 229 passed with axe (the seed and 57 pages each); the new Add and Edit images reviewed.
 - Notes for the next phase:
-  - Session C: `e2e/25-add-edit.spec.ts` (U7.7), screens for the keypad, a category level, Edit with From message and the side panel; DESIGN.md §7, §8, §9 and README's Add section; SPEC's changelog for `?merchant=`, the per-type keys and Session B's deviations.
+  - U8 (Inbox): Edit on an item opens this form in Inbox mode (router state `inbox`, `draftState` in `lib/transaction-form.ts`, Confirm through `useConfirmInbox`); it opens over the Inbox like any page, and `goBack()` returns there with `replace`. The account and date sheets, `CategoryPicker` (collapsed with `suggested`) and `AccountChip` can be reused for the Inbox's own rows.
+  - U9 (Transactions): the form already opens as a side panel beside the list, which stays mounted with its filters and scroll (AppShell's kept page); master–detail can build on that rather than a second layout.
+  - Any element inside a phone sheet that isn't a button, link, input or label and must take a click needs `data-base-ui-swipe-ignore` (see the `Disclosure` fix).
   - Session B (done): wire the parts into the form. `CategoryPicker` is controlled (`expanded`); collapse it while the keypad shows and pass `search` on the desktop. `AmountField`'s `pad` follows `useLayout().coarse`. The form evaluates amounts with `evaluateAmount` wherever it used `parseAmount`.
 - Owner verified on:
 

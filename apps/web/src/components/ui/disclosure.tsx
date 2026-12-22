@@ -23,7 +23,12 @@ export function Disclosure({
 }) {
   return (
     <details open={defaultOpen} className={cn('group rounded-2xl bg-card', className)} {...props}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:min-h-9 [&::-webkit-details-marker]:hidden">
+      {/* Base UI's swipe-to-dismiss doesn't count <summary> as interactive: a press on it inside
+          a sheet would start a drag and capture the pointer, so the click never toggled it. */}
+      <summary
+        data-base-ui-swipe-ignore
+        className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:min-h-9 [&::-webkit-details-marker]:hidden"
+      >
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium">{title}</span>
           {summary ? (

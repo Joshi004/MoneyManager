@@ -101,6 +101,32 @@ test('seed made-up data', async ({ request }) => {
     expect(res.status(), JSON.stringify(data)).toBe(201);
   }
 
+  // A card spend confirmed from a (made-up) bank message: Edit shows it under From message (U7).
+  const body = `Spent Rs.640 On Axis Bank Card 9034 At CHAI POINT On ${day(3)}:09:10:00`;
+  const posted = await request.post('/api/inbox', {
+    data: { messages: [{ channel: 'paste', sender: 'AX-AXISBK', body }] },
+  });
+  expect(posted.status()).toBe(201);
+  const inbox = (await (await request.get('/api/inbox')).json()) as {
+    messages: Array<{ id: string; body: string }>;
+  };
+  const message = inbox.messages.find((m) => m.body === body);
+  expect(message, 'the pasted message').toBeTruthy();
+  const confirmed = await request.post('/api/inbox/confirm', {
+    data: {
+      messageIds: [message!.id],
+      transaction: {
+        type: 'expense',
+        accountId: card,
+        amount: 640_00,
+        categoryId: await categoryId(request, 'Coffee & snacks'),
+        date: day(3),
+        merchant: 'Chai Point',
+      },
+    },
+  });
+  expect(confirmed.status()).toBe(201);
+
   // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
   const limits: Array<Record<string, unknown>> = [
     { category: 'Food', amount: 10_000_00 },

@@ -1,21 +1,68 @@
+import { expect, type Page } from '@playwright/test';
+import { setCurrency, showAllCategories } from '../helpers';
+
 /** Today's month, YYYY-MM, in local time. */
 export function thisMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+export interface ScreenPage {
+  name: string;
+  path: string;
+  /** A key to press once it has loaded (the ⌘K palette, the list of keys); a panel opens. */
+  press?: string;
+  /** Steps once it has loaded, e.g. typing into the Add form (its panel is already open). */
+  act?: (page: Page) => Promise<void>;
+}
+
 /**
- * Every page `pnpm screens` photographs: a file name, a path, and a key to press once it has
- * loaded (the ⌘K palette, the list of keys). Add new routes here.
+ * Every page `pnpm screens` photographs: a file name, a path, and a key or steps to take once it
+ * has loaded. Add new routes here.
  */
-export function screenPages(ids: {
-  txn: string;
-}): Array<{ name: string; path: string; press?: string }> {
+export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPage[] {
   return [
     { name: 'home', path: '/' },
     { name: 'transactions', path: '/transactions' },
     { name: 'add', path: '/add' },
     { name: 'edit', path: `/transactions/${ids.txn}` },
+    // The Add form (U7): over the list, a sum, a category's level, a foreign spend, a transfer;
+    // Edit of a transaction confirmed from a message, with the message shown.
+    { name: 'add-over-list', path: '/transactions', press: 'n' },
+    {
+      name: 'add-sum',
+      path: '/add',
+      act: (page) => page.getByLabel('Amount', { exact: true }).fill('120+45'),
+    },
+    {
+      name: 'add-category-level',
+      path: '/add',
+      act: async (page) => {
+        await showAllCategories(page);
+        await page
+          .getByRole('group', { name: 'Category', exact: true })
+          .getByRole('button', { name: 'Food', exact: true })
+          .click();
+      },
+    },
+    {
+      name: 'add-foreign',
+      path: '/add',
+      act: async (page) => {
+        await setCurrency(page, 'USD');
+        await page.getByLabel('Amount', { exact: true }).fill('20');
+      },
+    },
+    { name: 'add-transfer', path: '/add?type=transfer' },
+    {
+      name: 'edit-message',
+      path: `/transactions/${ids.messageTxn}`,
+      act: async (page) => {
+        const from = page.getByTestId('from-message');
+        await from.locator('summary').click();
+        await expect(from).toHaveAttribute('open', '');
+      },
+    },
     { name: 'inbox', path: '/inbox' },
     { name: 'inbox-paste', path: '/inbox/paste' },
     { name: 'net-worth', path: '/net-worth' },

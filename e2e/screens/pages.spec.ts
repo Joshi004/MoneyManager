@@ -14,18 +14,24 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
  */
 const KNOWN: Record<string, { rules: string[]; until: string; why: string }> = {};
 
-let txn = '';
+const ids = { txn: '', messageTxn: '' };
 test.beforeAll(async ({ request }) => {
-  const res = await request.get(`/api/transactions?month=${thisMonth()}&q=Fresh%20Mart`);
-  const rows = (await res.json()) as Array<{ id: string }>;
-  txn = rows[0]?.id ?? '';
-  expect(txn, 'seed.setup.ts made a Fresh Mart expense').not.toBe('');
+  for (const [key, merchant] of [
+    ['txn', 'Fresh Mart'],
+    ['messageTxn', 'Chai Point'],
+  ] as const) {
+    const q = encodeURIComponent(merchant);
+    const res = await request.get(`/api/transactions?month=${thisMonth()}&q=${q}`);
+    const rows = (await res.json()) as Array<{ id: string }>;
+    ids[key] = rows[0]?.id ?? '';
+    expect(ids[key], `seed.setup.ts made a ${merchant} expense`).not.toBe('');
+  }
 });
 
-// The list is built from the seeded transaction's id, so it's read inside each test.
-for (const { name } of screenPages({ txn: '' })) {
+// The list is built from the seeded transactions' ids, so it's read inside each test.
+for (const { name } of screenPages(ids)) {
   test(name, async ({ page }, info) => {
-    const { path, press } = screenPages({ txn }).find((p) => p.name === name)!;
+    const { path, press, act } = screenPages(ids).find((p) => p.name === name)!;
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     // Skeletons gone: the page shows its data (the gallery shows skeletons on purpose).
@@ -34,6 +40,11 @@ for (const { name } of screenPages({ txn: '' })) {
       await page.keyboard.press(press);
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.waitForTimeout(400); // the panel's entrance
+    }
+    if (act) {
+      await expect(page.getByRole('dialog').first()).toBeVisible();
+      await act(page);
+      await page.waitForTimeout(400); // the panel's entrance, a sheet closing
     }
     // The first screen as seen, then the whole page (fixed bars sit mid-image in the full one).
     const dir = `test-results/screens/${info.project.name}`;

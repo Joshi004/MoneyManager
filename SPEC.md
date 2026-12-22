@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.36 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, planned) |
+| **Status** | Draft v0.37 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, planned) |
 | **Last updated** | 2026-12-22 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -146,8 +146,10 @@ Every money movement is a transaction of one of these kinds:
 - **Account vs currency** (v0.36): changing the currency chip never changes the account; it records a spend in another currency on the same account (§6.3). To use an account in that currency, pick the account.
 - **Amount** (D8): on touch screens, an in-app keypad with + − × ÷ (e.g. 120+45); on the Mac, a text field that also accepts such sums. The result is rounded to the currency's decimals with integer arithmetic (R13).
 - **Currency:** a chip on the amount (§6.3).
-- **Category:** the top-level categories as icons; tapping one shows only its sub-categories, plus Other (above). Suggested categories come first (from the Inbox, the payee's last category; otherwise the recent ones). On the Mac, a type-ahead search.
-- **Account and date** are chips that open a picker. **Details** (merchant, note, labels, time) is collapsed and lists what's filled in ("Swiggy · 1 label").
+- **Category:** the top-level categories as icons; tapping one shows only its sub-categories, plus Other (above). Tapping a category that has sub-categories already picks it (shown "Food › Other"), so a sub-category is one more tap (v0.37). Suggested categories come first (from the Inbox, the payee's last category; otherwise the recent ones), the chosen one first among them. On the Mac, a type-ahead search, shown when Add opens.
+- **Account and date** are chips that open a picker; they sit above the amount, so they stay in view whatever the categories show (v0.37). A message's time shows on the date chip ("Today, 07:45"). **Details** (merchant, note, labels, time) is collapsed and lists what's filled in ("Swiggy · 1 label").
+- **Saving** (v0.37): the save button (**Add expense**, **Save changes**, **Confirm**) is always enabled; pressing it with something missing says what ("Enter an amount", "Choose a category") next to the field.
+- **Prefill from a link** (v0.37): `/add` reads `?type=`, `?accountId=`, `?date=`, `?categoryId=`, `?merchant=`, `?folioId=`, `?instrumentId=` and `?returnTo=`; Record refund uses `?merchant=`.
 - **Where it opens** (D13): a sheet over the current screen on the phone (under 640 px), a centred dialog at 640–1023 px, a side panel beside the list from 1024 px. Keys on the Mac: `N` new, Enter save, ⌘Enter save and add another, Esc close.
 - A transaction made from a message shows the message, collapsed, under **From message** (§6.7).
 
@@ -951,6 +953,7 @@ Placed in `data/` (never committed):
 | 2026-12-22 | v0.34 | §6.12 Home's figures (UX_PLAN U6): the base currency only, with spending by original currency on Stats; the categories listed (a limit or spending, system ones included), their order, the first 8 and All categories; the category sheet. §6.9 notes where the per-currency view went (owner, U6 planning). |
 | 2026-12-22 | v0.35 | Correction to v0.34 (U6 session B): Stats' currency view converts every figure into the chosen currency; it is not spending by original currency. §6.9 and §6.12 now say that no screen adds up spending by original currency after Home's "By currency" left. |
 | 2026-12-22 | v0.36 | §6.2 Add and Edit (UX_PLAN U7 planning): the default account is the last one used for that type; the currency chip records a spend in another currency on the same account and never changes the account. |
+| 2026-12-22 | v0.37 | §6.2 Add and Edit as built (UX_PLAN U7): tapping a category with sub-categories picks it and opens its sub-categories; the save button stays enabled and names what's missing; the Account and Date chips sit above the amount, with a message's time on the date chip; `?merchant=` prefills a new transaction (Record refund). |
 | 2026-12-22 | v0.33 | §6.11 Budgets as built (UX_PLAN U5): a **Spent** status when spending equals the limit; a future month expects nothing yet, Due at once included; saving a limit's same amount and currency keeps its saved rate. |
 | 2026-12-21 | v0.32 | §6.2 a category's colour is set on the top-level category and shared by its sub-categories; every category has its own icon, a sub-category's defaulting to one suggested from its name, else its parent's (owner, U3 Session C planning). |
 | 2026-12-21 | v0.31 | §6.7 the server logs every Inbox decision, also from an older app without the proposal (no proposal, no parser version); §6.10 the Message dataset has one line per message group, with the latest decision and the earlier ones as its history (owner, U2 planning). |
