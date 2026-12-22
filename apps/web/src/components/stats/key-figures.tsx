@@ -12,6 +12,8 @@ import { ChangeLine } from './change-line';
  * Savings rate and Net worth's change, each against the previous period ("▲ 8 % vs previous 12
  * months") and, for periods under 12 months, the 12-month average. Whole units, never compact
  * (D2). With a filter, only the filtered spending. Each tile's text starts "Income₹90,000".
+ * The columns follow the card's own width (two, three, then five), not the window's, so crore
+ * figures don't run into each other when the Mac's pane narrows the card.
  */
 export function KeyFigures({
   title,
@@ -42,8 +44,8 @@ export function KeyFigures({
       )
     ) : c.value === null || s.elapsed.months + (s.elapsed.partial ? 1 : 0) < 2 ? null : (
       <Hint>
-        <Money minor={perMonth(c.value, s.elapsed) ?? 0} currency={currency} format="whole" /> a
-        month on average
+        avg <Money minor={perMonth(c.value, s.elapsed) ?? 0} currency={currency} format="whole" /> a
+        month
       </Hint>
     );
   const change = (c: Compared, better: 'up' | 'down') => {
@@ -52,7 +54,7 @@ export function KeyFigures({
   };
 
   return (
-    <Card className="p-4" data-testid="report-totals" aria-labelledby={titleId}>
+    <Card className="@container p-4" data-testid="report-totals" aria-labelledby={titleId}>
       <h2 id={titleId} className="text-headline font-semibold">
         {title}
       </h2>
@@ -72,7 +74,7 @@ export function KeyFigures({
           </Tile>
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-5">
+        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-4 @xl:grid-cols-3 @4xl:grid-cols-5">
           <Tile
             label="Income"
             value={
@@ -140,7 +142,7 @@ function NetWorthTile({
   return (
     <Tile
       label="Net worth"
-      className="col-span-2 lg:col-span-1"
+      className="col-span-2 @xl:col-span-1"
       value={
         c?.value == null ? '–' : <Money minor={c.value} currency={currency} format="whole" signed />
       }
@@ -149,6 +151,8 @@ function NetWorthTile({
         <Hint>
           {shortMonth(nw.from)} → {shortMonth(nw.to)}
         </Hint>
+      ) : nw?.missing ? (
+        <Hint>needs the month-end of {shortMonth(nw.missing)}</Hint>
       ) : (
         <Hint>needs month-end figures</Hint>
       )}

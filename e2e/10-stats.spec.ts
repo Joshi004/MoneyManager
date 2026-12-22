@@ -383,6 +383,38 @@ test('the pane stays open while clicking through months; one Back closes it', as
   await expect(statsSelection(page)).toBeHidden();
 });
 
+test('by keyboard: Tab passes the chart to its readout, Enter opens the month, Esc closes it', async ({
+  page,
+}) => {
+  await page.goto(PERIOD_2019);
+  const card = page.getByTestId('chart-income-spending');
+  const chart = card.getByRole('application').first();
+  const readout = card.getByTestId('chart-readout');
+  await expect(readout).toContainText('Jun 2019');
+  await card.getByRole('button', { name: 'Table', exact: true }).focus();
+  // Tab on through the card; on the chart, its arrow keys move its own focus, then Tab leaves it.
+  let passedChart = false;
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('Tab');
+    if (await chart.evaluate((el) => el === document.activeElement)) {
+      passedChart = true;
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+    }
+    if (await readout.evaluate((el) => el === document.activeElement)) break;
+  }
+  expect(passedChart).toBe(true);
+  await expect(readout).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/month=2019-0\d/);
+  await expect(statsSelection(page)).toBeVisible();
+  // The pane's Close is reachable too; Esc closes the pane from anywhere on the page.
+  await expect(statsSelection(page).getByRole('button', { name: 'Close' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(statsSelection(page)).toBeHidden();
+  await expect(page).not.toHaveURL(/month=/);
+});
+
 test('Where it went → a category → its sub-categories and merchants → a merchant → its transactions', async ({
   page,
 }) => {
@@ -431,9 +463,11 @@ test('Where it went → a category → its sub-categories and merchants → a me
     .getByRole('button', { name: /Fixture Bistro/ })
     .click();
   await expect(page).toHaveURL(/merchant=Fixture/);
+  // The path leads to the merchant, the sheet's title.
   const path = sheet.getByRole('navigation', { name: 'Drill path' });
   await expect(path).toContainText('Food');
-  await expect(path).toContainText('Fixture Bistro');
+  await expect(path).not.toContainText('Fixture Bistro');
+  await expect(sheet.getByRole('heading', { name: 'Fixture Bistro', exact: true })).toBeVisible();
   await expect(sheet.getByTestId('merchant-figures')).toContainText('₹456');
   await sheet.getByRole('link', { name: 'View transactions' }).click();
   await expect(page).toHaveURL(/\/transactions\?.*merchant=Fixture/);
@@ -478,7 +512,10 @@ test('Explain change opens the month’s waterfall; Back steps out a level at a 
   await sheet.getByTestId('nw-bridge-saved').click();
   await expect(page).toHaveURL(/part=saved/);
   await expect(sheet.getByTestId('nw-part')).toBeVisible();
-  await expect(sheet.getByRole('navigation', { name: 'Drill path' })).toContainText('Saved');
+  await expect(sheet.getByRole('navigation', { name: 'Drill path' })).toContainText(
+    'Net worth change',
+  );
+  await expect(sheet.getByRole('heading', { name: 'Saved', exact: true })).toBeVisible();
 
   await page.goBack();
   await expect(sheet.getByTestId('nw-bridge')).toBeVisible();

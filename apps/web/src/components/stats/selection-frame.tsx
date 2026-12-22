@@ -11,40 +11,33 @@ import {
 import type { Crumb } from '@/lib/stats-url';
 
 /**
- * The drill path ("Stats › Aug 2026 › Food"): the earlier steps are buttons that step back to
- * them (the first closes), the last is the page shown.
+ * The drill path above a selection's title ("Stats › Aug 2026" over "Food"): the steps that
+ * lead to the one shown, each a button that steps back to it (the first closes). The step shown
+ * is the title under it, so it isn't repeated here.
  */
 export function Breadcrumbs({
   crumbs,
   onStep,
 }: {
+  /** The whole path, the step shown last (it is left out). */
   crumbs: readonly Crumb[];
   onStep: (crumb: Crumb) => void;
 }) {
   return (
-    <nav aria-label="Drill path" className="min-w-0">
+    <nav aria-label="Drill path" className="-mb-1 min-w-0">
       <ol className="flex flex-wrap items-center gap-x-0.5 text-subhead text-muted-foreground">
-        {crumbs.map((c, i) => {
-          const last = i === crumbs.length - 1;
-          return (
-            <li key={`${c.level}-${c.depth}`} className="flex min-w-0 items-center gap-0.5">
-              {i > 0 ? <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" /> : null}
-              {last ? (
-                <span aria-current="page" className="truncate font-medium text-foreground">
-                  {c.label}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onStep(c)}
-                  className="inline-flex h-11 max-w-40 cursor-pointer items-center truncate rounded px-1 text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7"
-                >
-                  {c.label}
-                </button>
-              )}
-            </li>
-          );
-        })}
+        {crumbs.slice(0, -1).map((c, i) => (
+          <li key={`${c.level}-${c.depth}`} className="flex min-w-0 items-center gap-0.5">
+            {i > 0 ? <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+            <button
+              type="button"
+              onClick={() => onStep(c)}
+              className="inline-flex h-11 max-w-40 cursor-pointer items-center truncate rounded px-1 text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7"
+            >
+              {c.label}
+            </button>
+          </li>
+        ))}
       </ol>
     </nav>
   );
@@ -54,8 +47,8 @@ export function Breadcrumbs({
  * Where a selection opens (UX_PLAN U13.5, decision 12): a sheet on the phone, a centred dialog on
  * tablets, and on the Mac a pane in the page beside the cards, not over them, so the charts stay
  * clickable while it's open. The URL is its history entry (`history={false}`). Both carry the
- * deepest step's name as their title, and the breadcrumbs once the path is two steps deep (one
- * step's crumb would only repeat the title).
+ * deepest step's name as their title, and above it the steps that lead there once the path is
+ * two steps deep (at one step the trail would be "Stats" alone).
  */
 export function SelectionFrame({
   inline,

@@ -310,13 +310,25 @@ describe('statsSummary', () => {
       },
       from: '2026-06',
       to: '2026-09',
+      missing: null,
     });
     // Without the month-end before the period there is no change.
     const gap = series('2025-05', '2026-09', (m) =>
       m === '2026-06' ? {} : { cashAssetEq: cae[m] ?? null },
     );
     const g = summary(gap, { period: 'custom', range: { from: '2026-07', to: '2026-09' } });
-    expect(g.netWorth).toMatchObject({ change: { value: null }, from: null, to: null });
+    expect(g.netWorth).toMatchObject({
+      change: { value: null },
+      from: null,
+      to: null,
+      missing: '2026-06',
+    });
+    // No month-end in the period at all: nothing is missing in particular.
+    const none = series('2025-05', '2026-09', (m) =>
+      m <= '2026-06' ? { cashAssetEq: cae[m] ?? null } : {},
+    );
+    const n = summary(none, { period: 'custom', range: { from: '2026-07', to: '2026-09' } });
+    expect(n.netWorth).toMatchObject({ change: { value: null }, missing: null });
   });
 
   it('All: no previous span and no average; net worth from the first month-end', () => {

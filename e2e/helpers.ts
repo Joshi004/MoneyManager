@@ -337,9 +337,30 @@ export function rupees(text: string | null): number {
   return m[1] === '-' || m[1] === '−' ? -value : value;
 }
 
-/** Today's net worth on the Net worth page, in rupees (UX_PLAN U11). */
+/**
+ * Open `path` without the query cache the app keeps in IndexedDB (data/persist.ts). On a later
+ * visit in the same test the app first shows the restored cache and then refetches, so a figure
+ * read at once can be the one from before a change made since. With the cache gone, the page
+ * shows nothing but a skeleton until the server's data arrives, so whatever it shows is fresh.
+ * The cache is deleted from a same-origin document that isn't the app (nothing holds the
+ * database open there, and no pending write of the app's can land after the delete).
+ */
+export async function gotoFresh(page: Page, path: string) {
+  await page.goto('/favicon.svg');
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.deleteDatabase('money-manager');
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error ?? new Error('deleteDatabase failed'));
+      }),
+  );
+  await page.goto(path);
+}
+
+/** Today's net worth on the Net worth page, in rupees (UX_PLAN U11), as the server has it now. */
 export async function netWorthFigure(page: Page): Promise<number> {
-  await page.goto('/net-worth');
+  await gotoFresh(page, '/net-worth');
   return rupees(await page.getByTestId('net-worth-total').textContent());
 }
 

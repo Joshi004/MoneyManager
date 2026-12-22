@@ -145,6 +145,19 @@ Wealth → Net worth answers "what do I own and owe, and why did it change?":
 
 No migration in this phase.
 
+### Stats (Phase U13, was Reports)
+
+More → Stats (Planning → Stats on the Mac) answers "how am I doing over time?":
+- **Period**: **1M · 3M · 12M · YTD · FY · All**, or **Custom** months. YTD runs from January, FY from April (the Indian financial year). Filter chips **Account**, **Category**, **Label** and the currency narrow it; **Clear filters** clears them. Old `/reports` links open the same view.
+- **Key figures**: income, spending, saved, savings rate and the change in net worth, each against the previous period (a period that ends today is compared with the same share of the previous one) and, for periods under 12 months, the 12-month average. With a filter, only the filtered spending.
+- **Income and spending** (or **Savings rate**): bars by month with a dotted 12-month average. **Where it went**: categories ranked by spending, or stacked **By month**. **Net worth**: month-end net worth and Total Cash, with each month's drivers (saved, market, currency, unaccounted, other) as bars above and below zero. **Tracking**: unaccounted money by month. **Top merchants** and **Labels**. With an account filter, that account's balance.
+- **Tap to drill**: a bar, a point, the readout under a chart or a row in its **Table** opens a sheet (a pane beside the cards on the Mac) with that month's, category's or merchant's figures and links: **View transactions**, **View income**, **Open month**. From a category go on to its sub-categories and merchants; the trail above the title steps back, and so does Back.
+- **Explain change**: in a closed month's sheet, the waterfall of its net-worth change (as on Net worth); tap a part for what it's made of, or **Open in Net worth**.
+- **Imported months** (the cash sheet's history, to 2025) are shaded and read "Imported · totals only", without links to empty lists.
+- **Export**: ⋯ → **Export monthly summaries (CSV)**, now with **FX effect** and **Market gain**. Every card has a **Table** view with the exact figures.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
@@ -180,7 +193,7 @@ After the import, the **Investments** page (Wealth → Investments; was Portfoli
 - **Net worth** (Home's card until U4, now Wealth → Net worth, Phase U11): cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR. A holding without a current price counts at its last month-end price, else at cost, and the page says how many (U12).
 - **Accounts → an account → Update value** (a button on the account's page since U10): when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
 - **Investments**: "Prices as of …" beside Update prices; a price more than 3 working days old shows ⚠ and its date on its row, and the page counts them ("⚠ 2 prices stale", a tap sorts by price date). A holding without a price reads "30 Nov month-end price" or "At cost" (U12).
-- **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Reports shows Total Cash and net worth by month.
+- **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Stats shows Total Cash and net worth by month.
 
 ### Cards, names and account groups (Phase 9a)
 
@@ -206,7 +219,7 @@ Investments → **Check with Kite** logs in to Kite (Zerodha), reads the holding
 | `pnpm logs` | Live logs from the deployed Worker |
 | `pnpm wrangler <command>` | Run Wrangler for the Worker, e.g. `pnpm wrangler login`, `pnpm wrangler secret list` |
 
-Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13. Exchange rates and scheduled jobs: DESIGN.md §14. Reports, CSV and the in-app backup: DESIGN.md §17.
+Ask before anything that touches production (AGENTS.md). One-time setup guides: [Google login client](docs/setup/google-oauth.md), [Cloudflare Access](docs/setup/cloudflare-access.md), [iPhone install](docs/setup/iphone-install.md). How login, caching and deployment work: DESIGN.md §11–13. Exchange rates and scheduled jobs: DESIGN.md §14. Stats, CSV and the in-app backup: DESIGN.md §17.
 
 ### Scheduled jobs
 

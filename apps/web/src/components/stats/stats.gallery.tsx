@@ -17,6 +17,7 @@ const UP: StatsSummary = {
     change: compareFigure({ value: 18_20_000_00, previous: 12_00_000_00, average: null }),
     from: '2025-11',
     to: '2026-11',
+    missing: null,
   },
   previous: { from: '2024-12', to: '2025-11' },
   elapsed: { months: 11, partial: { day: 22, days: 31 } },
@@ -33,6 +34,7 @@ const DOWN: StatsSummary = {
     change: compareFigure({ value: -85_000_00, previous: 1_21_000_00, average: 60_000_00 }),
     from: '2026-10',
     to: '2026-11',
+    missing: null,
   },
   previous: { from: '2026-10', to: '2026-10' },
   elapsed: { months: 1, partial: null },
@@ -129,7 +131,7 @@ export default function StatsGallery() {
           </ChartReadout>
         </div>
       </Case>
-      <Case name="Breadcrumbs: three deep">
+      <Case name="Breadcrumbs: three deep, over the title">
         <Breadcrumbs
           crumbs={[
             { level: 'stats', label: 'Stats', depth: 0, selection: { explain: false } },
@@ -154,6 +156,7 @@ export default function StatsGallery() {
           ]}
           onStep={() => {}}
         />
+        <p className="text-headline font-semibold">Swiggy</p>
       </Case>
     </>
   );

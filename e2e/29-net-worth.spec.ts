@@ -96,8 +96,16 @@ test.afterAll(async ({ request }) => {
   }
 });
 
-/** Every row of a waterfall (page or sheet), in whole rupees; absent rows are null. */
+/**
+ * Every row of a waterfall (page or sheet), in whole rupees; absent rows are null. The waterfall
+ * shows once both the month's tally and the stored month-ends have loaded (before that the card
+ * is a skeleton or says the opening is missing), so wait for it before counting rows. Pair with
+ * `netWorthFigure` (which loads the page without the cached data) to read the server's figures.
+ */
 async function bridge(scope: Page | Locator) {
+  const waterfall = scope.getByTestId('nw-bridge');
+  await expect(waterfall.getByTestId('nw-bridge-opening')).toBeVisible();
+  await expect(waterfall.getByTestId('nw-bridge-closing')).toBeVisible();
   const out: Partial<Record<BridgeRow, number | null>> = {};
   for (const row of [
     'opening',

@@ -255,8 +255,17 @@ export interface StatsSummary {
   /** Over the months that have savings (closed and imported); compared month for month. */
   saved: Compared;
   savingsRate: SavingsRateCompared;
-  /** The month-end net worth's change: `from` is the opening month-end, `to` the latest one. */
-  netWorth: { change: Compared; from: string | null; to: string | null } | null;
+  /**
+   * The month-end net worth's change: `from` is the opening month-end, `to` the latest one;
+   * `missing` the opening month-end the change needs when the period has a month-end but that one
+   * isn't stored (null otherwise).
+   */
+  netWorth: {
+    change: Compared;
+    from: string | null;
+    to: string | null;
+    missing: string | null;
+  } | null;
   /** The span the previous figures cover (null for All or before the first month with data). */
   previous: MonthSpan | null;
   elapsed: Elapsed;
@@ -464,6 +473,7 @@ function netWorthChange(
     change: compareFigure({ value, previous: prev, average }),
     from: value === null ? null : from,
     to: value === null ? null : latest,
+    missing: value === null && latest !== null && from !== null ? from : null,
   };
 }
 
