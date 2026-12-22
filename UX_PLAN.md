@@ -41,7 +41,7 @@
 | U10 | Accounts | M | U4 | 🔍 | |
 | U11 | Net worth | M | U10 | 🔍 | |
 | U12 | Investments (was Portfolio) | M | U4 | 🔍 | |
-| U13 | Stats (was Reports) | L | U11 | ⬜ | |
+| U13 | Stats (was Reports) | L | U11 | 🟨 | |
 | U14 | Month close | M | U5, U10, U11 | ⬜ | |
 | U15 | Categories, Settings, Backup & export, System status | M | U4 | ⬜ | |
 | U16 | Final pass: accessibility, performance, consistency | M | U1–U15 | ⬜ | |
@@ -2002,7 +2002,7 @@ By sector ›
 
 ## Phase U13: Stats (was Reports)
 
-**Status:** ⬜ · **Size:** L · **Depends on:** U11 · **Feedback:** FB12 · **Research:** [05 §1–4](docs/ux/research/05-stats-close-setup.md) · **Decisions:** D15 · **Parallel-safe with:** U15
+**Status:** 🟨 · **Size:** L · **Depends on:** U11 · **Feedback:** FB12 · **Research:** [05 §1–4](docs/ux/research/05-stats-close-setup.md) · **Decisions:** D15 · **Parallel-safe with:** U15
 
 ### In plain words
 Stats answers "how am I doing over time?" in a few clear cards instead of eight stacked charts: the period's key figures (income, spending, saved, savings rate, change in net worth), each against the previous period and your average; where the money went; income against spending month by month; and net worth with what drove each month. Tap any bar or point and a panel shows that month or category, what's behind it, and links to its transactions, its month, or the explanation of a net-worth change. Filters become chips; the period is one control.
@@ -2076,8 +2076,8 @@ Stats
 **Out:** Sankey, calendar-heatmap and day-of-week charts (§8); saved reports; forecasts.
 
 ### 🤖 Agent checklist
-- [ ] U13.1 Core: period ranges (1M, 3M, 12M, YTD, FY, All, Custom); comparisons with the previous period and the 12-month average; each month's drivers from U11's bridge; tests.
-- [ ] U13.2 API: `ReportMonth` gains `fxEffect` and `marketGain` (stored for locked and imported months, null for open ones) unless U11 already added them; tests.
+- [x] U13.1 Core: period ranges (1M, 3M, 12M, YTD, FY, All, Custom); comparisons with the previous period and the 12-month average; each month's drivers from U11's bridge; tests.
+- [x] U13.2 API: `ReportMonth` gains `fxEffect` and `marketGain` (stored for locked and imported months, null for open ones) unless U11 already added them; tests.
 - [ ] U13.3 Period control and filter chips with sheets, over the same URL parameters (old links keep working).
 - [ ] U13.4 The cards with their Table views; selection through the chart's `onClick`, the fixed readout.
 - [ ] U13.5 The selection sheet (phone) and side panel (Mac), breadcrumbs, drill links.
@@ -2094,12 +2094,34 @@ Stats
 6. Each card's **Table** shows the same figures.
 
 ### Completion record
-- Completed on:
+- Built in four sessions (plan of 2026-12-22): **Session A** the figures (SPEC v0.44, core, API, data and URL helpers; no visible change but the CSV's two columns); **Session B** the page and month drill; **Session C** Where it went, Net worth and the category, merchant and Explain-change drill; **Session D** screens and docs.
+- Completed on: (Session A 2026-12-22; Sessions B–D to come)
 - What was built (key files):
-- New dependencies:
+  - Session A (2026-12-22; the figures):
+    - SPEC v0.44 (v0.43 was taken by a parallel fix): §6.9 *Controls* (1M, 3M, 12M, YTD, FY, All, Custom; `period=year` reads as YTD; filter and currency chips; card views), *Key figures and comparisons* (the previous period, the fair comparison of a period ending today, the 12-month average, Saved month for month, net worth's change), *Cards* with where each Reports chart went (R2), *Selection and drill* (levels, breadcrumbs, the history rule, URL), *Imported months*, *Net worth drivers*, *Export*; a decision-log row and the changelog. The old *Charts* list and *Controls* were replaced; the month-figures table, *Rules* and *Currency view* stay.
+    - `packages/core/src/tally.ts` `closeHeadline(row)`: a close's stored headline (locked, or imported), now the one rule behind `GET /api/months` (`routes/months.ts` uses it) and reports.
+    - `packages/core/src/reports.ts`: `ReportCloseRow` gains `fxEffect`, `marketGain`; `ReportMonth` gains `fxEffect` (locked live months; null for imported and open ones), `marketGain` (locked live and imported months) and `bridge` (U11's `bridgeFromHeadlines` over every close mapped through `closeHeadline`, so the opening may come from before the period and skips combined months; only for a month with a month-end figure); `ReportResponse.firstMonth`; `ReportQuerySchema.withBalance` (`'true' | 'false'`); the currency view converts `fxEffect`/`marketGain` and each bridge part at the month's rate and recomputes Other changes (no rate → no bridge). 5 new tests (the bridge equals `bridgeFromHeadlines` on the same closes and adds up; imported without Currency; a combined predecessor; an open month and a missing opening; the converted bridge adds up, none without a rate).
+    - `packages/core/src/stats.ts` (new, exported): `STATS_PERIODS`, `StatsPeriod`, `STATS_PERIOD_LABEL`, `DEFAULT_STATS_PERIOD`, `parseStatsPeriod`, `periodRange` (FY via U12's `financialYear`), `statsPeriodTitle`, `shortMonthName`, `spanLabel`, `previousSpan`, `previousLabel`, `comparisonSpan`, `elapsed`/`Elapsed`, `perMonth`, `compareFigure`/`Compared` (`{ value, previous, average, changeBp }`, U14's shape), `statsSummary` (income, spending, saved, savings rate with `changePts`, net worth's change, previous span, elapsed, partial, averageShown; filtered = spending only), `rollingAverage`, `topDrivers`, `netWorthSeries`/`NetWorthPoint`. 20 tests (every period on 15 Dec, the FY and calendar-year boundaries, custom swapped and clamped, previous and comparison spans per period, labels, prorating on day 15 of 30 and for YTD, no comparison before the first month with data, an average needs 3 months, Saved over closed months, net worth with and without the opening month-end, All, filtered, rolling averages with gaps, drivers, the series).
+    - API `apps/api/src/lib/reports.ts`: `CLOSES_SQL` reads `fx_effect` and `market_gain`; `firstMonth` passed from `FIRST_MONTH_SQL`; `withBalance=false` skips `accountBalance`. 3 tests: a locked live pair (fields, bridge = `bridgeFromHeadlines(GET /api/months)`, residual, `firstMonth`), an imported month with a combined predecessor, `withBalance=false` → `balance: null` with the same categories.
+    - Web: `data/reports.ts` `useStatsReports(query, compare)` → `{ report, compare }` (the comparison with `withBalance: 'false'`; `compare` null without a span, since its disabled query would read the period's own cached "All" report); `data/persist.ts` `CACHE_VERSION` `u13-v1`; `lib/stats-url.ts` (`readStatsParams`, `statsQuery`, `periodParams`, `selectionDepth`, `selectParams` with push/replace and `deeper` for a sub-category, `withSelection`, `crumbs`, `STATS_SELECTION_PARAMS`; 10 tests incl. the old `/reports` queries); `lib/csv.ts` `MONTH_COLUMNS` + **FX effect**, **Market gain** after CashAsset Eq (test updated; Backup's monthly summaries get them too).
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - Session A: SPEC v0.44, not v0.43 (taken by a parallel change to §6.4/§6.5 while this session ran).
+  - Session A: no `bridgeInputs` helper: reports map every close onto the months list's shape through the new shared `closeHeadline` and call U11's `bridgeFromHeadlines` itself, so there is one opening walk and one headline rule (the months route uses it too).
+  - Session A: `comparisonSpan` reaches one month further back than the plan (`from − max(n, 12) − 1`): net worth's previous change for 12M and its 12-month average need the month-end 13 months before the period.
+  - Session A: Saved and the savings rate compare month for month: the previous figure sums the previous span's months at the same positions as the period's months that have savings (the plan said "likewise, without prorating"; with the current month open, comparing two closed months with three would be unfair).
+  - Session A: `rollingAverage(months, field, firstMonth, window = 12)` (argument order) leaves out the current month, which is partial; `statsPeriodTitle` gives YTD/FY as "2026 so far" / "FY 2026–27 so far" always (they always end today); Custom is clamped to the current month and to 240 months.
+  - Session A: `useStatsReports(query, compare, options)` takes the span as a second argument (the plan had one object).
+- Decided by the agent for the owner (2026-12-22, to review): U13's only 🙋 decision, D15, was answered (a) on 2026-12-21 (YTD and FY both offered). The plan's design decisions, recorded in SPEC v0.44: Session A built the data and rules of 1 (`period` kept with `from`/`to`; `year` → YTD; `trend`, `where`, `month`, `cat`, `merchant`, `explain`, `part`), 2 (the periods), 3 (the previous period), 4 (prorating; `firstMonth`), 5 (the 12-month average for periods under 12 months), 7 (each month's drivers from the stored figures through U11's bridge), 8 (the currency view converts the parts and recomputes Other changes), 11 (push for a first or deeper pick, replace at the same level, in `selectParams`), 14 (the comparison as a second report with `withBalance=false`), 17 (the CSV's two columns) and 18 (the rolling averages). Sessions B–D build the screens of 1–20.
 - Known issues / follow-ups:
+  - In another currency, each month's bridge converts its opening at that month's rate, so a month's change in the drivers card can differ from the difference of two points of the converted net-worth line by the rate's own move (the line converts each month-end at its own month's rate).
+  - The server's `currentMonth()` is the Worker's clock (UTC) while the page's is the device's; near midnight IST the two can disagree for a moment (existing behaviour).
+  - 🙋 Owner actions left open: approve the deploy; run 🧪 1–6 (after Session D).
+- Checks (Session A): `pnpm format:check`, `typecheck` (e2e included), `lint` clean; `pnpm test` all green (core 533, parsers 88, sms-sweep 27, API 249, import 24, web 259); `pnpm build` (main chunk 1,034.59 kB, gzip 326.97; Stats 52.0 kB stays lazy; Recharts and `@mm/parsers` not in main); `pnpm test:e2e` 187 passed (full suite, unchanged specs). No screens: no page changed (Session B adds them).
 - Notes for the next phase:
+  - Session B: `readStatsParams(params, currentMonth())` → `period`, `range`, `filters`, `currency`, `trend`, `where`, `selection`; `statsQuery(p, base)` and `comparisonSpan(p.period, p.range)` → `useStatsReports(query, span)`; `statsSummary({ months: report.months, compare: compare?.data?.months ?? null, period, range: { from: report.from, to: report.to }, current, today: todayLocal(), firstMonth: report.firstMonth, filtered })` for the key figures, `previousLabel(period, summary.previous)` for "vs …", `statsPeriodTitle` for the card's title, `perMonth` for periods of 12 months or more, `STATS_PERIOD_LABEL` for the control. The dotted line: `rollingAverage([...compare months, ...report months], 'spending' | 'savingsRateBp', report.firstMonth)`. Selections through `selectParams` (its `mode` says push or replace), closing through `withSelection(params, { explain: false })`, breadcrumbs from `crumbs(sel, names)` (each crumb's `selection` and `depth`). `STATS_SELECTION_PARAMS` is what `lib/nav.ts`'s scroll key must leave out (copy the list there).
+  - Session C: `ReportMonth.bridge` feeds U11's `NetWorthBridgeView`; `netWorthSeries(report.months)` the Net worth card; `topDrivers(month.spendingByCategory → { key, amount }, previous month's)` the month sheet's Top changes.
+  - U14: `compareFigure` returns `{ value, previous, average, changeBp }`; `ReportMonth.bridge`, `fxEffect` and `marketGain` are on every report month.
 - Owner verified on:
 
 ---

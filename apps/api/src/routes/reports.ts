@@ -8,7 +8,7 @@ import { validate } from '../lib/validator';
 
 export const reportsRoute = new Hono<AppEnv>();
 
-/** GET /api/reports?from&to&accountId&categoryId&labelId&currency (SPEC §6.9). */
+/** GET /api/reports?from&to&accountId&categoryId&labelId&currency&withBalance (SPEC §6.9). */
 reportsRoute.get('/', validate('query', ReportQuerySchema), async (c) => {
   const query = c.req.valid('query');
   const db = getDb(c.env.DB);

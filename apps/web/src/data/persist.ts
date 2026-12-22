@@ -11,7 +11,7 @@ import { createStore, del, get, set } from 'idb-keyval';
 export const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
 /** Bump when cached data shapes change, so old caches are discarded instead of misread. */
-const CACHE_VERSION = 'phase8-v1';
+const CACHE_VERSION = 'u13-v1';
 
 const store = createStore('money-manager', 'query-cache');
 

@@ -91,7 +91,8 @@ GROUP BY 1, 2`;
 
 const CLOSES_SQL = `SELECT month, kind, status, combined_into AS combinedInto, total_cash AS totalCash,
   income, counted_expense AS countedExpense, net_invested AS netInvested, invested,
-  unaccounted_spend AS unaccountedSpend, asset_value AS assetValue, notes
+  unaccounted_spend AS unaccountedSpend, asset_value AS assetValue, fx_effect AS fxEffect,
+  market_gain AS marketGain, notes
 FROM month_closes WHERE deleted_at IS NULL`;
 
 const FIRST_MONTH_SQL = `SELECT MIN(m) AS first FROM (
@@ -140,7 +141,10 @@ export async function report(
   const currency = query.currency ?? baseCurrency;
   const months = monthsBetween(from, to);
   const [balance, rates] = await Promise.all([
-    query.accountId ? accountBalance(d1, db, query.accountId, from, to) : null,
+    // Stats' comparison request leaves the balance out (U13): it reads every transaction of the account.
+    query.accountId && query.withBalance !== 'false'
+      ? accountBalance(d1, db, query.accountId, from, to)
+      : null,
     currency === baseCurrency
       ? {}
       : monthRatesFor(d1, db, env, currency, baseCurrency, months, now),
@@ -161,6 +165,7 @@ export async function report(
     categories,
     filtered: filters.some((f) => f !== null),
     balance,
+    firstMonth: first,
   });
 }
 

@@ -6,7 +6,9 @@
 import { z } from 'zod';
 import { addMonths, lastDayOfMonth } from './dates';
 import { divRound, fromBase } from './fx';
+import { bridgeFromHeadlines, netWorthBridge, type NetWorthBridge } from './net-worth-bridge';
 import { CurrencySchema, IdSchema, MonthSchema, type CategoryTotal } from './schemas';
+import { closeHeadline, type MonthListItem } from './tally';
 
 /** The longest period one report covers (20 years). */
 export const REPORT_MAX_MONTHS = 240;
@@ -39,6 +41,11 @@ export const ReportQuerySchema = z
     labelId: IdSchema.optional(),
     /** Show the figures in this currency (default: the base currency). */
     currency: CurrencySchema.optional(),
+    /**
+     * `false`: leave out an account filter's balances (U13: Stats' comparison request, which
+     * doesn't show them; the balance pass reads every transaction of the account, R19).
+     */
+    withBalance: z.enum(['true', 'false']).optional(),
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, {
     message: 'The period must start on or before the month it ends',
@@ -69,6 +76,10 @@ export interface ReportCloseRow {
   /** Imported: −Deficit. Live: the tally's Unaccounted spend stored at lock. */
   unaccountedSpend: number | null;
   assetValue: number | null;
+  /** Locked live months: the FX effect stored at lock (§6.4). Imported months: 0 by convention. */
+  fxEffect: number | null;
+  /** Locked live months: stored at lock. Imported months: the sheet's Passive Income. */
+  marketGain: number | null;
   notes: string | null;
 }
 
@@ -135,6 +146,8 @@ export interface ReportInput {
   categories: readonly { id: string; name: string }[];
   filtered: boolean;
   balance?: ReportBalance | null;
+  /** The first month with data (a close or a confirmed transaction); null when there is none. */
+  firstMonth?: string | null;
 }
 
 // ---------- Output ----------
@@ -160,6 +173,18 @@ export interface ReportMonth {
   netInvested: number | null;
   totalCash: number | null;
   cashAssetEq: number | null;
+  /**
+   * The FX effect stored at lock (§6.4): locked live months; null for imported months (the sheet's
+   * Deficit holds it, U11) and open ones (U13).
+   */
+  fxEffect: number | null;
+  /** Market gain: locked live months (stored at lock) and imported ones (Passive Income); else null. */
+  marketGain: number | null;
+  /**
+   * Why net worth changed this month (SPEC §6.9, U11's bridge from the stored figures): for a
+   * month with a month-end figure that isn't combined into another; null otherwise.
+   */
+  bridge: NetWorthBridge | null;
   notes: string | null;
   /** The filtered spending by category key (see `categorySpend`). */
   spendingByCategory: { categoryId: string | null; amount: number }[];
@@ -198,6 +223,8 @@ export interface ReportResponse {
   unconvertedCount: number;
   /** Months with figures but no rate for the chosen currency (their figures are null). */
   missingRates: string[];
+  /** The first month with data (a close or a confirmed transaction); null when there is none. */
+  firstMonth: string | null;
 }
 
 // ---------- Rules ----------
@@ -259,6 +286,16 @@ export function buildReport(input: ReportInput): ReportResponse {
   const inRange = new Set(months);
   const closeBy = new Map(input.closes.map((c) => [c.month, c]));
   const combined = combinedMap(input.closes);
+  // Every close as the months list sees it, so a month's bridge is U11's (its opening may be a
+  // month before the period).
+  const headlines: MonthListItem[] = input.closes.map((c) => ({
+    month: c.month,
+    status: c.status,
+    lockedAt: null,
+    kind: c.kind,
+    combinedInto: c.combinedInto,
+    headline: closeHeadline(c),
+  }));
   const combinedFrom = new Map<string, string[]>();
   for (const [month, into] of combined) {
     combinedFrom.set(into, [...(combinedFrom.get(into) ?? []), month].sort());
@@ -313,6 +350,9 @@ export function buildReport(input: ReportInput): ReportResponse {
       netInvested: null,
       totalCash: null,
       cashAssetEq: null,
+      fxEffect: null,
+      marketGain: null,
+      bridge: null,
       notes: close?.notes ?? null,
       spendingByCategory: [],
       rate: null,
@@ -335,6 +375,7 @@ export function buildReport(input: ReportInput): ReportResponse {
         base.netInvested = close.netInvested ?? close.invested ?? 0;
         base.totalCash = close.totalCash;
         base.cashAssetEq = close.totalCash + (close.assetValue ?? 0);
+        base.marketGain = close.marketGain ?? null;
       }
     } else {
       base.income = a.income;
@@ -346,9 +387,12 @@ export function buildReport(input: ReportInput): ReportResponse {
         base.totalCash = close.totalCash;
         base.cashAssetEq =
           close.totalCash === null ? null : close.totalCash + (close.assetValue ?? 0);
+        base.fxEffect = close.fxEffect ?? null;
+        base.marketGain = close.marketGain ?? null;
       }
     }
     base.savingsRateBp = savingsRateBp(base.savings, base.income);
+    if (base.cashAssetEq !== null) base.bridge = bridgeFromHeadlines(headlines, month);
     return base;
   });
   const result = sameCurrency
@@ -432,6 +476,7 @@ export function buildReport(input: ReportInput): ReportResponse {
     balance: input.balance ?? null,
     unconvertedCount,
     missingRates,
+    firstMonth: input.firstMonth ?? null,
   };
 }
 
@@ -444,6 +489,8 @@ const MONEY_FIELDS = [
   'netInvested',
   'totalCash',
   'cashAssetEq',
+  'fxEffect',
+  'marketGain',
 ] as const;
 
 /** One month's figures at its rate. Without a rate, figures become null and the month is listed. */
@@ -459,15 +506,29 @@ function convertMonth(
   if (rate === null) {
     if (!hasFigures) return m;
     missing.push(m.month);
-    const out: ReportMonth = { ...m, spendingByCategory: [] };
+    const out: ReportMonth = { ...m, spendingByCategory: [], bridge: null };
     for (const f of MONEY_FIELDS) out[f] = null;
     return out;
   }
+  const cv = (v: number | null) => (v === null ? null : fromBase(v, rate, base, currency));
   const out: ReportMonth = { ...m, rate };
-  for (const f of MONEY_FIELDS) {
-    const v = m[f];
-    out[f] = v === null ? null : fromBase(v, rate, base, currency);
-  }
+  for (const f of MONEY_FIELDS) out[f] = cv(m[f]);
+  // Each part at the month's rate; Other changes recomputed so the bridge still adds up (U13).
+  const b = m.bridge;
+  out.bridge = b
+    ? netWorthBridge({
+        month: b.month,
+        opening: cv(b.opening),
+        closing: cv(b.closing),
+        income: cv(b.income),
+        spending: cv(b.spending),
+        unaccountedSpend: b.unaccounted === null ? null : cv(0 - b.unaccounted),
+        fxEffect: cv(b.fxEffect),
+        marketGain: cv(b.marketGain),
+        soFar: b.soFar,
+        imported: b.imported,
+      })
+    : null;
   out.spendingByCategory = m.spendingByCategory.map((c) => ({
     ...c,
     amount: fromBase(c.amount, rate, base, currency),

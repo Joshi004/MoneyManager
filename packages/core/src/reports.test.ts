@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { USD_RATE, fromBase } from './fx';
+import { bridgeFromHeadlines } from './net-worth-bridge';
+import type { MonthListItem } from './tally';
 import {
   ReportQuerySchema,
   buildReport,
@@ -11,6 +13,7 @@ import {
   savingsRateBp,
   type ReportCloseRow,
   type ReportInput,
+  type ReportMonth,
 } from './reports';
 
 // Synthetic figures only (R10).
@@ -26,6 +29,8 @@ const close = (month: string, over: Partial<ReportCloseRow> = {}): ReportCloseRo
   invested: 10_000_00,
   unaccountedSpend: 2_000_00,
   assetValue: 40_000_00,
+  fxEffect: 0,
+  marketGain: null,
   notes: null,
   ...over,
 });
@@ -338,6 +343,135 @@ describe('buildReport: currency view', () => {
     expect(r.months[0]!.income).toBe(5_00);
     // Months with nothing in them don't need a rate.
     expect(r.months[2]!.income).toBe(0);
+  });
+});
+
+describe('buildReport: net worth drivers (U13)', () => {
+  // A live locked month: Total Cash + Asset Value at both ends, the tally's figures stored at lock.
+  const live = (month: string, over: Partial<ReportCloseRow> = {}) =>
+    close(month, {
+      kind: 'full',
+      totalCash: 70_000_00,
+      income: 40_000_00,
+      countedExpense: 24_000_00,
+      netInvested: 5_000_00,
+      unaccountedSpend: 1_300_00,
+      assetValue: 30_000_00,
+      fxEffect: 300_00,
+      marketGain: 2_000_00,
+      ...over,
+    });
+
+  it('a locked live month: the stored FX effect and market gain, and a bridge that adds up', () => {
+    const closes = [
+      live('2018-12', { totalCash: 60_000_00, assetValue: 22_000_00 }),
+      live('2019-01'),
+    ];
+    const r = buildReport(input({ to: '2019-01', closes }));
+    const jan = r.months[0]!;
+    expect(jan).toMatchObject({ fxEffect: 300_00, marketGain: 2_000_00, cashAssetEq: 100_000_00 });
+    // The first month of the period opens at December's figure, a close outside the period.
+    const b = jan.bridge!;
+    expect(b).toMatchObject({
+      opening: 82_000_00,
+      closing: 100_000_00,
+      saved: 16_000_00,
+      marketGain: 2_000_00,
+      fxEffect: 300_00,
+      unaccounted: -1_300_00,
+      notAvailable: [],
+    });
+    expect(b.opening! + b.saved! + b.marketGain! + b.fxEffect! + b.unaccounted! + b.residual!).toBe(
+      b.closing,
+    );
+    // The same bridge as U11's, built from the months list's headlines.
+    const items: MonthListItem[] = closes.map((c) => ({
+      month: c.month,
+      status: c.status,
+      lockedAt: null,
+      kind: c.kind,
+      combinedInto: c.combinedInto,
+      headline: {
+        totalCash: c.totalCash!,
+        income: c.income!,
+        countedExpense: c.countedExpense!,
+        netInvested: c.netInvested!,
+        fxEffect: c.fxEffect!,
+        unaccountedSpend: c.unaccountedSpend!,
+        assetValue: c.assetValue,
+        marketGain: c.marketGain,
+        cashAssetEq: c.totalCash! + c.assetValue!,
+      },
+    }));
+    expect(b).toEqual(bridgeFromHeadlines(items, '2019-01'));
+  });
+
+  it('an imported month: no FX effect, its market gain kept, Currency not available', () => {
+    const r = buildReport(
+      input({
+        to: '2019-02',
+        closes: [close('2019-01'), close('2019-02', { marketGain: 1_500_00, fxEffect: 0 })],
+      }),
+    );
+    const feb = r.months[1]!;
+    expect(feb).toMatchObject({ fxEffect: null, marketGain: 1_500_00 });
+    expect(feb.bridge).toMatchObject({ imported: true, fxEffect: null, opening: 140_000_00 });
+    expect(feb.bridge!.notAvailable).toContain('currency');
+  });
+
+  it('a month combined into the next: the next one opens at the month before it', () => {
+    const r = buildReport(
+      input({
+        from: '2019-03',
+        to: '2019-04',
+        closes: [
+          close('2019-02', { totalCash: 90_000_00 }),
+          close('2019-03', { combinedInto: '2019-04', totalCash: null }),
+          close('2019-04'),
+        ],
+      }),
+    );
+    expect(r.months[0]!.bridge).toBeNull();
+    expect(r.months[1]!.bridge!.opening).toBe(130_000_00);
+  });
+
+  it('an open month has none; a month whose previous month has no figure opens at null', () => {
+    const r = buildReport(
+      input({
+        to: '2019-03',
+        closes: [live('2019-02'), live('2019-03', { status: 'open', totalCash: null })],
+      }),
+    );
+    const [jan, feb, mar] = r.months as [ReportMonth, ReportMonth, ReportMonth];
+    expect(jan.bridge).toBeNull();
+    expect(feb.bridge).toMatchObject({ opening: null, residual: null, closing: 100_000_00 });
+    expect(mar).toMatchObject({ bridge: null, fxEffect: null, marketGain: null });
+    expect(r.firstMonth).toBeNull();
+    expect(buildReport(input({ firstMonth: '2018-07' })).firstMonth).toBe('2018-07');
+  });
+
+  it('the currency view converts the bridge at the month’s rate and it still adds up', () => {
+    const rates = { '2019-01': 3 * USD_RATE };
+    const r = buildReport(
+      input({
+        to: '2019-01',
+        currency: 'AED',
+        rates,
+        closes: [live('2018-12', { totalCash: 60_000_01 }), live('2019-01', { fxEffect: 1_00 })],
+      }),
+    );
+    const b = r.months[0]!.bridge!;
+    expect(r.months[0]).toMatchObject({ fxEffect: 33, marketGain: 666_67 });
+    expect(b.closing).toBe(r.months[0]!.cashAssetEq);
+    expect(b.opening! + b.saved! + b.marketGain! + b.fxEffect! + b.unaccounted! + b.residual!).toBe(
+      b.closing,
+    );
+    // Without a rate: no figures, no bridge, the month listed.
+    const none = buildReport(
+      input({ to: '2019-01', currency: 'AED', closes: [live('2018-12'), live('2019-01')] }),
+    );
+    expect(none.months[0]).toMatchObject({ bridge: null, fxEffect: null, cashAssetEq: null });
+    expect(none.missingRates).toEqual(['2019-01']);
   });
 });
 

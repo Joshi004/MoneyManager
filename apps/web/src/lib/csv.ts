@@ -140,6 +140,8 @@ export const MONTH_COLUMNS = [
   'Net invested',
   'Total Cash',
   'CashAsset Eq',
+  'FX effect',
+  'Market gain',
   'Notes',
 ] as const;
 
@@ -162,6 +164,8 @@ export function monthsCsv(report: Pick<ReportResponse, 'months' | 'currency'>): 
         amount(m.netInvested, c),
         amount(m.totalCash, c),
         amount(m.cashAssetEq, c),
+        amount(m.fxEffect ?? null, c),
+        amount(m.marketGain ?? null, c),
         m.notes,
       ] satisfies Cell[],
   );

@@ -14,6 +14,7 @@ import {
   adjustmentCategoryId,
   addMonths,
   applyRate,
+  closeHeadline,
   conflict,
   currentMonth,
   gapAdjustment,
@@ -76,30 +77,14 @@ monthsRoute.get('/', async (c) => {
     .reverse()
     .map((month) => {
       const r = byMonth.get(month);
-      const locked = r?.status === 'locked';
-      // An imported month keeps the sheet's figures while unlocked; a combined one has none.
-      const imported = r?.kind === 'snapshot_only';
       return {
         month,
-        status: locked ? 'locked' : 'open',
+        status: r?.status === 'locked' ? 'locked' : 'open',
         lockedAt: r?.lockedAt ?? null,
         kind: r?.kind ?? 'full',
         combinedInto: r?.combinedInto ?? null,
-        headline:
-          (locked || imported) && r.totalCash !== null
-            ? {
-                totalCash: r.totalCash ?? 0,
-                income: r.income ?? 0,
-                countedExpense: r.countedExpense ?? 0,
-                netInvested: r.netInvested ?? 0,
-                fxEffect: r.fxEffect ?? 0,
-                unaccountedSpend: r.unaccountedSpend ?? 0,
-                assetValue: r.assetValue ?? null,
-                marketGain: r.marketGain ?? null,
-                // The month-end net worth, by the same rule as reports (SPEC v0.41).
-                cashAssetEq: r.totalCash + (r.assetValue ?? 0),
-              }
-            : null,
+        // A locked month's stored figures, or an imported one's (kept while unlocked).
+        headline: r ? closeHeadline(r) : null,
       };
     });
   return c.json(list);

@@ -116,7 +116,7 @@ describe('transactionsCsv', () => {
 });
 
 describe('monthsCsv', () => {
-  it('figures in the report currency; savings rate as a percentage', () => {
+  it('figures in the report currency; savings rate as a percentage; FX effect and market gain', () => {
     const m = {
       month: '2019-04',
       kind: 'imported',
@@ -131,11 +131,13 @@ describe('monthsCsv', () => {
       netInvested: 10_000_00,
       totalCash: 100_000_00,
       cashAssetEq: 300_000_00,
+      fxEffect: null,
+      marketGain: 2_500_00,
       notes: '=from the sheet',
     } as ReportMonth;
     const csv = monthsCsv({ months: [m], currency: 'INR' });
     expect(csv.split('\r\n')[1]).toBe(
-      "2019-04,imported,locked,,51000.00,3000.00,0.00,500.00,47500.00,93.14,10000.00,100000.00,300000.00,'=from the sheet",
+      "2019-04,imported,locked,,51000.00,3000.00,0.00,500.00,47500.00,93.14,10000.00,100000.00,300000.00,,2500.00,'=from the sheet",
     );
   });
 });

@@ -519,6 +519,41 @@ export interface MonthHeadline {
   cashAssetEq: number;
 }
 
+/** The columns of a `month_closes` row its headline reads (the months list and reports). */
+export interface HeadlineCloseRow {
+  status: string;
+  kind: string;
+  totalCash: number | null;
+  income: number | null;
+  countedExpense: number | null;
+  netInvested: number | null;
+  fxEffect: number | null;
+  unaccountedSpend: number | null;
+  assetValue: number | null;
+  marketGain: number | null;
+}
+
+/**
+ * A close's stored headline figures: a locked month's, or an imported one's (it keeps the sheet's
+ * figures while unlocked); none while a live month is open or for a combined month (no Total Cash).
+ * One rule for the months list and reports (UX_PLAN U13), so both build the same bridge.
+ */
+export function closeHeadline(r: HeadlineCloseRow): MonthHeadline | null {
+  if ((r.status !== 'locked' && r.kind !== 'snapshot_only') || r.totalCash === null) return null;
+  return {
+    totalCash: r.totalCash,
+    income: r.income ?? 0,
+    countedExpense: r.countedExpense ?? 0,
+    netInvested: r.netInvested ?? 0,
+    fxEffect: r.fxEffect ?? 0,
+    unaccountedSpend: r.unaccountedSpend ?? 0,
+    assetValue: r.assetValue ?? null,
+    marketGain: r.marketGain ?? null,
+    // The month-end net worth, by the same rule as reports (SPEC v0.41).
+    cashAssetEq: r.totalCash + (r.assetValue ?? 0),
+  };
+}
+
 export interface MonthListItem {
   month: string;
   status: MonthStatus;

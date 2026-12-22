@@ -2,6 +2,7 @@ import {
   EXPORT_TABLES,
   addMonths,
   backupSql,
+  bridgeFromHeadlines,
   currentMonth,
   type ExportPage,
   type ExportedTable,
@@ -243,6 +244,54 @@ describe('GET /api/reports: live months', () => {
   });
 });
 
+describe('GET /api/reports: net worth drivers (U13)', () => {
+  /** A locked live month as the close stores it (synthetic figures). */
+  const liveClose = (month: string, over: Record<string, unknown> = {}) =>
+    importedClose(month, {
+      kind: 'full',
+      import_batch_id: null,
+      notes: null,
+      income: 40_000_00,
+      counted_expense: 24_000_00,
+      net_invested: 5_000_00,
+      unaccounted_spend: 1_300_00,
+      fx_effect: 300_00,
+      market_gain: 2_000_00,
+      ...over,
+    });
+
+  it('the stored FX effect and market gain, the bridge (= the months list’s), firstMonth', async () => {
+    await liveClose('2020-01', { total_cash: 60_000_00, asset_value: 22_000_00 });
+    await liveClose('2020-02', { total_cash: 70_000_00, asset_value: 30_000_00 });
+    const r = await report('from=2020-02&to=2020-02');
+    expect(r.firstMonth).toBe('2020-01');
+    const feb = r.months[0]!;
+    expect(feb).toMatchObject({ fxEffect: 300_00, marketGain: 2_000_00, cashAssetEq: 100_000_00 });
+    expect(feb.bridge).toMatchObject({
+      opening: 82_000_00,
+      closing: 100_000_00,
+      saved: 16_000_00,
+      marketGain: 2_000_00,
+      fxEffect: 300_00,
+      unaccounted: -1_300_00,
+      // 1,00,000 − 82,000 − (16,000 + 2,000 + 300 − 1,300).
+      residual: 1_000_00,
+    });
+    const list = (await api<MonthListItem[]>('GET', '/months')).body;
+    expect(feb.bridge).toEqual(bridgeFromHeadlines(list, '2020-02'));
+  });
+
+  it('an imported month: no FX effect, the sheet’s market gain, Currency not available', async () => {
+    await importedScenario();
+    await importedClose('2019-02', { id: 'close-2019-02' });
+    const apr = (await report('from=2019-04&to=2019-04')).months[0]!;
+    expect(apr).toMatchObject({ fxEffect: null, marketGain: 2_500_00 });
+    // March is combined into April: April opens at February's figure.
+    expect(apr.bridge).toMatchObject({ imported: true, fxEffect: null, opening: 300_000_00 });
+    expect(apr.bridge!.notAvailable).toContain('currency');
+  });
+});
+
 describe('GET /api/reports: filters, merchants, labels, balances', () => {
   it('filters the transaction figures, by sub-category under a category filter', async () => {
     const { bank, ledger } = await importedScenario();
@@ -321,6 +370,12 @@ describe('GET /api/reports: filters, merchants, labels, balances', () => {
       ],
       today: 7_150_00,
     });
+    // Stats' comparison request leaves the balance out (U13).
+    const without = await report(
+      `from=${addMonths(CURRENT, -3)}&to=${CURRENT}&accountId=${bank.id}&withBalance=false`,
+    );
+    expect(without.balance).toBeNull();
+    expect(without.categories).toEqual(r.categories);
   });
 
   it('spending by label, and the label filter', async () => {
