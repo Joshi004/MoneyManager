@@ -75,3 +75,31 @@ export function isoUtcOffset(iso: string): number | null {
   const minutes = (sign === '-' ? -1 : 1) * (Number(hh) * 60 + Number(mm));
   return minutes >= -720 && minutes <= 840 ? minutes : null;
 }
+
+/** A range of calendar dates, both ends included, with how it reads ("FY 2026–27", "2026"). */
+export interface Period {
+  from: string;
+  to: string;
+  label: string;
+}
+
+/**
+ * The Indian financial year (April–March) that `date` falls in (SPEC v0.30 D15):
+ * financialYear('2026-12-22') → { from: '2026-04-01', to: '2027-03-31', label: 'FY 2026–27' };
+ * 31 March still belongs to the year that started the April before.
+ */
+export function financialYear(date: string): Period {
+  const year = Number(date.slice(0, 4));
+  const start = Number(date.slice(5, 7)) >= 4 ? year : year - 1;
+  return {
+    from: `${start}-04-01`,
+    to: `${start + 1}-03-31`,
+    label: `FY ${start}–${String((start + 1) % 100).padStart(2, '0')}`,
+  };
+}
+
+/** The calendar year to date (D15): yearToDate('2026-12-22') → { from: '2026-01-01', to: '2026-12-22', label: '2026' }. */
+export function yearToDate(date: string): Period {
+  const year = date.slice(0, 4);
+  return { from: `${year}-01-01`, to: date, label: year };
+}

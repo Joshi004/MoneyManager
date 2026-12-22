@@ -1,6 +1,7 @@
 /**
- * `GET /api/portfolio` (SPEC §6.6 "Portfolio screen", v0.13): every holding with its figures,
- * the totals, shares and allocation from `buildPortfolio`, at each instrument's latest price.
+ * `GET /api/portfolio` (SPEC §6.6 "Investments screen", v0.13/v0.42): every holding with its
+ * figures, the totals, shares and allocation from `buildPortfolio`, at each instrument's latest
+ * price (else its estimate), with since month-end and realized P&L for the FY and calendar year.
  */
 import { buildPortfolio, type PortfolioView } from '@mm/core';
 import { Hono } from 'hono';
@@ -18,7 +19,7 @@ portfolioRoute.get('/', async (c) => {
     loadPortfolio(db),
     dividendTotals(db, baseCurrency, baseCurrency),
   ]);
-  const portfolio = buildPortfolio(loaded.inputs, baseCurrency);
+  const portfolio = buildPortfolio(loaded.inputs, baseCurrency, loaded.options);
   const meta = new Map(loaded.instruments.map((i) => [i.id, i]));
   const view: PortfolioView = {
     ...portfolio,

@@ -316,6 +316,8 @@ const PRICE_SOURCE_LABEL = {
   latest: 'latest price: none found for the month end',
   owner: 'entered by you',
   current: 'current price',
+  month_end: 'an earlier month-end price: no current price',
+  cost: 'at cost: no price',
 } as const;
 
 /**

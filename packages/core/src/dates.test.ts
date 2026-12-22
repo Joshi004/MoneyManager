@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   addMonths,
   currentMonth,
+  financialYear,
   isValidDate,
   isoUtcOffset,
   lastDayOfMonth,
   monthLabel,
   monthOf,
   todayLocal,
+  yearToDate,
 } from './dates';
 
 describe('dates', () => {
@@ -49,5 +51,31 @@ describe('dates', () => {
     expect(isoUtcOffset('2026-12-21T07:35:12-00:00')).toBeNull();
     expect(isoUtcOffset('2026-12-21T11:35:12+23:00')).toBeNull();
     expect(isoUtcOffset('2026-12-21T11:35:12-13:00')).toBeNull();
+  });
+
+  it('finds the financial year (April–March) and the calendar year to date (D15)', () => {
+    expect(financialYear('2026-12-22')).toEqual({
+      from: '2026-04-01',
+      to: '2027-03-31',
+      label: 'FY 2026–27',
+    });
+    expect(financialYear('2027-03-31')).toEqual(financialYear('2026-04-01'));
+    expect(financialYear('2026-03-31')).toEqual({
+      from: '2025-04-01',
+      to: '2026-03-31',
+      label: 'FY 2025–26',
+    });
+    expect(financialYear('2026-01-01').label).toBe('FY 2025–26');
+    expect(financialYear('2099-06-30').label).toBe('FY 2099–00');
+    expect(yearToDate('2026-12-22')).toEqual({
+      from: '2026-01-01',
+      to: '2026-12-22',
+      label: '2026',
+    });
+    expect(yearToDate('2027-01-01')).toEqual({
+      from: '2027-01-01',
+      to: '2027-01-01',
+      label: '2027',
+    });
   });
 });

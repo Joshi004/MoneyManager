@@ -1,5 +1,5 @@
 import type { LiveMonthDetail, MonthPriceFetch } from '@mm/core';
-import { PRICE_SCALE, addMonths, currentMonth, monthEndWindow } from '@mm/core';
+import { PRICE_SCALE, addMonths, currentMonth, lastDayOfMonth, monthEndWindow } from '@mm/core';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, createAccount } from './helpers';
@@ -271,6 +271,32 @@ describe('month-end prices', () => {
     });
     expect((await fetchPrices('equity', CURRENT)).status).toBe(400);
     expect((await putPrices([{ instrumentId: ALPHA, price: P(1) }], CURRENT)).status).toBe(400);
+  });
+
+  it("values the draft's holdings without a current price at the estimate (v0.42)", async () => {
+    await accounts();
+    // Fund A: its last month-end price (PREV, ₹22); Fund B: no price at all, at cost (₹100).
+    await run(
+      `INSERT INTO month_prices (id, month, instrument_id, price, price_date, source, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, NULL, 'owner', ?5, ?5)`,
+      id(301),
+      PREV,
+      FUND,
+      P(22),
+      T,
+    );
+    const d = await detail(CURRENT);
+    const row = (i: string) => d.holdings.find((h) => h.instrumentId === i)!;
+    expect(row(FUND)).toMatchObject({
+      price: P(22),
+      priceDate: `${PREV}-${lastDayOfMonth(PREV).slice(8)}`,
+      source: 'month_end',
+      value: 2_200_00 + 500_00,
+    });
+    expect(row(FUND_B)).toMatchObject({ price: null, source: 'cost', value: 100_00 });
+    expect(d.tally.missingPrices).toEqual([]);
+    // An ended month keeps asking for its own month-end prices.
+    expect((await detail()).holdings.find((h) => h.instrumentId === FUND_B)!.source).toBeNull();
   });
 
   it('locks with the asset value stored, then refuses changes', async () => {

@@ -4,9 +4,13 @@ import {
   buildPortfolio,
   combinePositions,
   demergerAdjustments,
+  netInvestedAfter,
+  positionAt,
   positionFromTrades,
   quantityValue,
+  realizedBetween,
   shareBp,
+  sinceMonthEnd,
   sortTrades,
   valuePosition,
   type InstrumentInput,
@@ -357,9 +361,19 @@ describe('buildPortfolio', () => {
       unrealizedPnl: -500_00,
       growthBp: -1667,
       realizedPnl: 0,
+      realizedFy: null,
+      realizedYtd: null,
       charges: 0,
       complete: true,
+      estimated: 0,
+      sinceMonthEnd: null,
+      sinceMonthEndComplete: false,
     });
+    expect(p.monthEnd).toBeNull();
+    expect(p.periods).toBeNull();
+    expect(p.holdings.every((h) => h.priceBasis === 'current' && h.sinceMonthEnd === null)).toBe(
+      true,
+    );
     expect(p.totals.mf).toMatchObject({
       invested: 3_250_00,
       currentValue: 4_500_00,
@@ -422,26 +436,309 @@ describe('buildPortfolio', () => {
     expect(p.bySector.map((s) => s.key)).toEqual(['Small Cap', 'Bank', 'Hotel']);
   });
 
-  it('flags a held instrument without a price and leaves it out of value and P&L', () => {
+  it('values a held instrument without a price at its month-end price, else at cost (v0.42)', () => {
     const noPrice = buildPortfolio(
       instruments.map((i) => (i.instrumentId === 'eq-b' ? { ...i, price: null } : i)),
       'INR',
     );
     expect(noPrice.missingPrices).toEqual(['eq-b']);
+    // Beta: 20 shares, cost ₹2,000, counted at cost (P&L 0).
     expect(noPrice.totals.equity).toMatchObject({
       invested: 3_000_00,
-      currentValue: 1_500_00,
+      currentValue: 3_500_00,
       unrealizedPnl: 500_00,
       complete: false,
+      estimated: 1,
     });
+    expect(noPrice.totals.all).toMatchObject({ complete: false, estimated: 1 });
+    expect(noPrice.totals.mf).toMatchObject({ complete: true, estimated: 0 });
+    const beta = noPrice.holdings.find((h) => h.instrumentId === 'eq-b')!;
+    expect(beta).toMatchObject({ price: null, priceBasis: 'cost', fallbackDate: null });
+    expect(beta.valuation).toMatchObject({ currentValue: 2_000_00, unrealizedPnl: 0, growthBp: 0 });
+    expect(beta.folios[0]!.valuation.currentValue).toBe(2_000_00);
+    expect(beta.shares.currentOfTypeBp).toBe(5714); // 2000 / 3500
+
+    const monthEnd = buildPortfolio(
+      instruments.map((i) =>
+        i.instrumentId === 'eq-b'
+          ? {
+              ...i,
+              price: null,
+              fallback: { price: 800_000, date: '2026-11-28', month: '2026-11' },
+            }
+          : i,
+      ),
+      'INR',
+    );
+    const atMonthEnd = monthEnd.holdings.find((h) => h.instrumentId === 'eq-b')!;
+    expect(atMonthEnd).toMatchObject({ priceBasis: 'month_end', fallbackDate: '2026-11-28' });
+    expect(atMonthEnd.valuation).toMatchObject({ currentValue: 1_600_00, unrealizedPnl: -400_00 });
+    expect(monthEnd.totals.equity).toMatchObject({
+      currentValue: 3_100_00,
+      complete: false,
+      estimated: 1,
+    });
+    // A fallback is ignored while there is a current price, and for a holding sold to zero.
+    const ignored = buildPortfolio(
+      instruments.map((i) => ({
+        ...i,
+        fallback: { price: 1, date: '2026-11-30', month: '2026-11' },
+      })),
+      'INR',
+    );
+    expect(ignored.holdings.every((h) => h.priceBasis === 'current')).toBe(true);
+    expect(ignored.totals.all).toMatchObject({ currentValue: 7_000_00, estimated: 0 });
+  });
+
+  it('allocates stocks by sector and funds by fund category, as shares of their type', () => {
+    const unclassified = buildPortfolio(
+      instruments.map((i) => (i.instrumentId === 'eq-b' ? { ...i, sector: null } : i)),
+      'INR',
+    );
     expect(
-      noPrice.holdings.find((h) => h.instrumentId === 'eq-b')!.shares.currentOfTypeBp,
-    ).toBeNull();
+      unclassified.byEquitySector.map((s) => [s.key, s.currentValue, s.currentShareBp]),
+    ).toEqual([
+      ['Bank', 1_500_00, 6000],
+      ['Unclassified', 1_000_00, 4000],
+    ]);
+    expect(unclassified.byEquitySector[0]!.investedShareBp).toBe(3333);
+    // The sold fund is worth nothing and left out; Small Cap is all of the funds.
+    expect(p.byFundCategory.map((s) => [s.key, s.currentShareBp, s.investedShareBp])).toEqual([
+      ['Small Cap', 10_000, 10_000],
+    ]);
   });
 
   it('handles an empty portfolio', () => {
     const empty = buildPortfolio([], 'INR');
     expect(empty.totals.all).toMatchObject({ invested: 0, currentValue: 0, growthBp: null });
     expect(empty.byType).toEqual([]);
+  });
+});
+
+describe('realized P&L in a period, positions at a date, net invested since (v0.42)', () => {
+  // FY 2026–27 starts 1 Apr 2026. Two folios of one stock.
+  const folioA = [
+    buy('2026-01-10', 10, '100.00', 1_000_00),
+    sell('2026-03-31', 4, 600_00), // cost 400: +200 in FY 2025–26
+    sell('2026-04-01', 2, 100_00), // cost 200: −100 in FY 2026–27
+  ];
+  const folioB = [
+    buy('2026-02-01', 5, '200.00', 1_000_00),
+    sell('2026-12-01', 5, 1_500_00), // cost 1000: +500
+    sell('2026-12-02', 1, 50_00), // oversold: nothing held, proceeds count as today (clamped)
+  ];
+
+  it('counts the sells dated in the period, both ends included', () => {
+    expect(realizedBetween(folioA, '2025-04-01', '2026-03-31')).toBe(200_00);
+    expect(realizedBetween(folioA, '2026-04-01', '2027-03-31')).toBe(-100_00);
+    expect(realizedBetween(folioA, '2026-01-01', '2026-12-22')).toBe(100_00);
+    expect(realizedBetween(folioB, '2026-04-01', '2027-03-31')).toBe(550_00);
+    expect(positionFromTrades(folioB).realizedPnl).toBe(550_00);
+  });
+
+  it('gives the position at the end of a date', () => {
+    expect(positionAt(folioA, '2026-03-31')).toMatchObject({ quantity: 6_000, cost: 600_00 });
+    expect(positionAt(folioA, '2026-01-09')).toMatchObject({ quantity: 0, cost: 0 });
+    expect(positionAt(folioA, '2026-04-01')).toMatchObject({ quantity: 4_000, cost: 400_00 });
+  });
+
+  it('adds up the money put in after a date: buys, openings, corrections; sells out', () => {
+    const trades = [
+      t({ kind: 'opening', date: '2026-10-01', quantity: 10_000, amount: 1_000_00 }),
+      buy('2026-12-05', 2, '120.00', 240_00, 20_00), // charges aside: cost 240
+      sell('2026-12-06', 1, 130_00),
+      t({ kind: 'adjustment', adjustmentKind: 'split', date: '2026-12-07', quantity: 11_000 }),
+      t({
+        kind: 'adjustment',
+        adjustmentKind: 'correction',
+        date: '2026-12-08',
+        quantity: 1_000,
+        amount: 55_00,
+      }),
+      t({ kind: 'buy', date: '2026-12-09', amount: 500_00 }), // pending units
+    ];
+    expect(netInvestedAfter(trades, '2026-11-30')).toBe(240_00 - 130_00 + 0 + 55_00 + 500_00);
+    expect(netInvestedAfter(trades, '2026-09-30')).toBe(1_000_00 + 665_00);
+    expect(netInvestedAfter(trades, '2026-12-31')).toBe(0);
+  });
+
+  it('nets a demerger to zero over the two instruments', () => {
+    const parent = [buy('2026-01-05', 100, '400.00', 40_000_00)];
+    const { parent: out, child: into } = demergerAdjustments(parent, '2026-12-06', 1351, 100_000);
+    const parentAfter = [...parent, t({ ...out, id: 'dm-p' })];
+    const childAfter = [t({ ...into, id: 'dm-c' })];
+    expect(netInvestedAfter(parentAfter, '2026-11-30')).toBe(-5_404_00);
+    expect(
+      netInvestedAfter(parentAfter, '2026-11-30') + netInvestedAfter(childAfter, '2026-11-30'),
+    ).toBe(0);
+  });
+});
+
+describe('sinceMonthEnd (v0.42)', () => {
+  const base = { monthEndDate: '2026-11-30', currency: 'INR' };
+  const held = [buy('2026-10-01', 10, '100.00', 1_000_00)];
+
+  it('is the value change, a buy at the current price leaving it unchanged', () => {
+    // 10 shares: ₹120 at month-end, ₹150 now → +₹300.
+    const before = sinceMonthEnd({
+      ...base,
+      folios: [held],
+      monthEndPrice: 1_200_000,
+      currentValue: quantityValue(10_000, 1_500_000, 'INR'),
+    });
+    expect(before).toBe(300_00);
+    // Buy 5 more at ₹150 after the month-end: value +750, net invested +750.
+    const after = sinceMonthEnd({
+      ...base,
+      folios: [[...held, buy('2026-12-10', 5, '150.00', 750_00)]],
+      monthEndPrice: 1_200_000,
+      currentValue: quantityValue(15_000, 1_500_000, 'INR'),
+    });
+    expect(after).toBe(before);
+  });
+
+  it('equals the unrealized P&L of a holding bought after the month-end', () => {
+    const trades = [buy('2026-12-03', 4, '250.00', 1_000_00)];
+    const currentValue = quantityValue(4_000, 2_800_000, 'INR');
+    expect(sinceMonthEnd({ ...base, folios: [trades], monthEndPrice: null, currentValue })).toBe(
+      currentValue - 1_000_00,
+    );
+  });
+
+  it('counts a holding sold out since the month-end: proceeds − month-end value', () => {
+    const trades = [...held, sell('2026-12-04', 10, 1_350_00)];
+    expect(
+      sinceMonthEnd({ ...base, folios: [trades], monthEndPrice: 1_200_000, currentValue: 0 }),
+    ).toBe(150_00);
+  });
+
+  it('values a pending fund buy before the month-end at cost', () => {
+    const trades = [t({ kind: 'buy', date: '2026-11-20', amount: 500_00 })];
+    expect(
+      sinceMonthEnd({ ...base, folios: [trades], monthEndPrice: null, currentValue: 500_00 }),
+    ).toBe(0);
+  });
+
+  it('adds up several folios, and is unknown without a month-end price for units held', () => {
+    const other = [buy('2026-11-01', 5, '110.00', 550_00)];
+    expect(
+      sinceMonthEnd({
+        ...base,
+        folios: [held, other],
+        monthEndPrice: 1_200_000,
+        currentValue: quantityValue(15_000, 1_300_000, 'INR'),
+      }),
+    ).toBe(150_00);
+    expect(
+      sinceMonthEnd({ ...base, folios: [held], monthEndPrice: null, currentValue: 1_500_00 }),
+    ).toBeNull();
+    expect(
+      sinceMonthEnd({ ...base, folios: [held], monthEndPrice: 1_200_000, currentValue: null }),
+    ).toBeNull();
+  });
+});
+
+describe('buildPortfolio with a month-end and periods (v0.42)', () => {
+  const periods = {
+    fy: { from: '2026-04-01', to: '2027-03-31', label: 'FY 2026–27' },
+    ytd: { from: '2026-01-01', to: '2026-12-22', label: '2026' },
+  };
+  const monthEnd = { month: '2026-11', date: '2026-11-30' };
+  const stock = (id: string, over: Partial<InstrumentInput>): InstrumentInput => ({
+    instrumentId: id,
+    type: 'equity',
+    name: id,
+    sector: 'Bank',
+    currency: 'INR',
+    price: 1_500_000,
+    folios: [],
+    ...over,
+  });
+  const folio = (trades: TradeInput[]) => ({
+    folioId: `f-${trades[0]!.id}`,
+    platform: 'Broker',
+    status: 'active' as const,
+    trades,
+  });
+  const instruments: InstrumentInput[] = [
+    // +₹300 since month-end; a sell in March (FY 2025–26, this calendar year): +₹100.
+    stock('a', {
+      monthEndPrice: 1_200_000,
+      folios: [folio([buy('2026-01-05', 11, '100.00', 1_100_00), sell('2026-03-10', 1, 200_00)])],
+    }),
+    // Bought after the month-end at ₹125, now ₹150: +₹250. A sell in December 2025 (+₹50) is in
+    // neither period. A sell in April (FY): +₹40.
+    stock('b', {
+      monthEndPrice: null,
+      folios: [
+        folio([
+          buy('2025-11-01', 1, '100.00', 100_00),
+          sell('2025-12-01', 1, 150_00),
+          buy('2026-04-01', 1, '100.00', 100_00),
+          sell('2026-04-02', 1, 140_00),
+          buy('2026-12-02', 10, '125.00', 1_250_00),
+        ]),
+      ],
+    }),
+    // Held at the month-end without a month-end price: unknown, so the total is partial.
+    stock('c', { monthEndPrice: null, folios: [folio([buy('2026-06-01', 1, '100.00', 100_00)])] }),
+    // No current price: at cost, no since figure.
+    stock('d', { price: null, folios: [folio([buy('2026-06-01', 2, '100.00', 200_00)])] }),
+    {
+      instrumentId: 'f',
+      type: 'mf',
+      name: 'Fund',
+      sector: null,
+      currency: 'INR',
+      price: 200_000,
+      monthEndPrice: 180_000,
+      folios: [
+        folio([t({ kind: 'opening', date: '2025-01-01', quantity: 100_000, amount: 1_500_00 })]),
+      ],
+    },
+  ];
+  const p = buildPortfolio(instruments, 'INR', { monthEnd, periods });
+  const h = (id: string) => p.holdings.find((x) => x.instrumentId === id)!;
+
+  it('gives each holding its change since the month-end and its realized P&L per period', () => {
+    expect(p.monthEnd).toEqual(monthEnd);
+    expect(p.periods).toEqual(periods);
+    expect(h('a')).toMatchObject({ sinceMonthEnd: 300_00, realizedFy: 0, realizedYtd: 100_00 });
+    expect(h('b')).toMatchObject({ sinceMonthEnd: 250_00, realizedFy: 40_00, realizedYtd: 40_00 });
+    expect(h('b').position.realizedPnl).toBe(90_00);
+    expect(h('c').sinceMonthEnd).toBeNull();
+    expect(h('d')).toMatchObject({ priceBasis: 'cost', sinceMonthEnd: null });
+    expect(h('f').sinceMonthEnd).toBe(200_00); // 100 units: ₹18 → ₹20
+  });
+
+  it('adds them up per type, marking a partial total', () => {
+    expect(p.totals.equity).toMatchObject({
+      sinceMonthEnd: 550_00,
+      sinceMonthEndComplete: false,
+      realizedFy: 40_00,
+      realizedYtd: 140_00,
+      realizedPnl: 190_00,
+      estimated: 1,
+      complete: false,
+    });
+    expect(p.totals.mf).toMatchObject({
+      sinceMonthEnd: 200_00,
+      sinceMonthEndComplete: true,
+      realizedFy: 0,
+      estimated: 0,
+    });
+    expect(p.totals.all).toMatchObject({
+      sinceMonthEnd: 750_00,
+      sinceMonthEndComplete: false,
+      realizedFy: 40_00,
+      realizedYtd: 140_00,
+    });
+  });
+
+  it('has no total when no holding has a known figure', () => {
+    const unknown = buildPortfolio([instruments[2]!], 'INR', { monthEnd, periods });
+    expect(unknown.totals.all).toMatchObject({ sinceMonthEnd: null, sinceMonthEndComplete: false });
+    const empty = buildPortfolio([], 'INR', { monthEnd, periods });
+    expect(empty.totals.all).toMatchObject({ sinceMonthEnd: 0, sinceMonthEndComplete: true });
   });
 });

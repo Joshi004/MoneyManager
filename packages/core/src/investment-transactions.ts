@@ -63,16 +63,6 @@ export function quantityHeld(trades: readonly TradeInput[], date: string): numbe
   return positionFromTrades(trades.filter((t) => t.date <= date)).quantity;
 }
 
-/**
- * Realized P&L of the sells dated `from`..`to` (both included), by the average-cost method:
- * the realized total up to `to` minus the realized total before `from`.
- */
-export function realizedBetween(trades: readonly TradeInput[], from: string, to: string): number {
-  const upTo = positionFromTrades(trades.filter((t) => t.date <= to)).realizedPnl;
-  const before = positionFromTrades(trades.filter((t) => t.date < from)).realizedPnl;
-  return upTo - before;
-}
-
 const QUANTITY_DECIMALS = String(QUANTITY_SCALE).length - 1;
 
 /** "12.5" → 12500. Up to three decimals; anything else is an error message. */

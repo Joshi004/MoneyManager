@@ -135,8 +135,8 @@ export function InvestmentsPage() {
           {p.missingPrices.length > 0 ? (
             <p className="flex gap-2">
               <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
-              No price for {p.missingPrices.map((id) => names.get(id)).join(', ')}: left out of the
-              current value. Open it to enter a price.
+              No current price for {p.missingPrices.map((id) => names.get(id)).join(', ')}: valued
+              at its last month-end price, else at cost. Open it to enter a price.
             </p>
           ) : null}
           {freshness.stale.length > 0 ? (
@@ -264,8 +264,8 @@ function Totals({ p }: { p: PortfolioView }) {
       <Card className="p-4" data-testid="portfolio-total">
         <p className="text-sm text-muted-foreground">Current value</p>
         <p className="text-3xl font-semibold whitespace-nowrap tabular-nums">
+          {all.complete ? null : <span className="text-base text-muted-foreground">≈ </span>}
           {money(all.currentValue, p.currency, WHOLE)}
-          {all.complete ? null : <span className="text-base text-muted-foreground"> +?</span>}
         </p>
         <TotalsLine t={all} currency={p.currency} />
       </Card>

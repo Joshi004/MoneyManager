@@ -97,7 +97,7 @@ export default function NetWorthGallery() {
             since={{ month: '2025-10', value: 12_40_00_000_00 }}
             asOf="prices as of 19 Dec"
             unconverted={1}
-            missingPrices
+            estimated={2}
           />
         </div>
       </Case>

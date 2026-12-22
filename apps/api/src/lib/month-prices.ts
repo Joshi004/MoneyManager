@@ -5,23 +5,26 @@
  */
 import {
   YAHOO_BATCH_SIZE,
+  combinePositions,
   lastDayOfMonth,
   monthEndWindow,
   monthHoldingValue,
   newId,
   nowIso,
   pickMonthEnd,
+  positionFromTrades,
   yahooSymbol,
   type DatedPrice,
   type InstrumentType,
   type MonthHolding,
   type MonthPriceFetch,
   type MonthPriceSource,
+  type TradeInput,
 } from '@mm/core';
-import { and, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { folios, instruments, monthPrices, trades } from '../db/schema';
 import type { Db } from './db';
-import { latestPrices } from './portfolio';
+import { fallbackPrices, latestPrices } from './portfolio';
 import { fetchMfapiRange, fetchYahooChart, type PriceSourceEnv } from './price-sources';
 import { countedTrade } from './trades';
 
@@ -87,8 +90,51 @@ async function storedMonthPrices(db: Db, month: string): Promise<Map<string, Sto
 }
 
 /**
+ * The cost of what each instrument in `ids` held at the end of `date` (average-cost method, per
+ * folio), for the draft's at-cost estimate. Only instruments without any price come here.
+ */
+async function heldCost(
+  db: Db,
+  ids: readonly string[],
+  date: string,
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      id: trades.id,
+      instrumentId: folios.instrumentId,
+      folioId: trades.folioId,
+      date: trades.date,
+      kind: trades.kind,
+      adjustmentKind: trades.adjustmentKind,
+      quantity: trades.quantity,
+      price: trades.price,
+      amount: trades.amount,
+      charges: trades.charges,
+    })
+    .from(trades)
+    .innerJoin(folios, eq(folios.id, trades.folioId))
+    .where(and(countedTrade, inArray(folios.instrumentId, [...ids]), lte(trades.date, date)));
+  const byFolio = new Map<string, { instrumentId: string; trades: TradeInput[] }>();
+  for (const { instrumentId, folioId, ...t } of rows) {
+    const f = byFolio.get(folioId) ?? { instrumentId, trades: [] };
+    f.trades.push(t);
+    byFolio.set(folioId, f);
+  }
+  const cost = new Map<string, number>();
+  for (const id of ids) {
+    const positions = [...byFolio.values()]
+      .filter((f) => f.instrumentId === id)
+      .map((f) => positionFromTrades(f.trades));
+    cost.set(id, combinePositions(positions).cost);
+  }
+  return cost;
+}
+
+/**
  * The month's holdings with their prices: the stored month-end prices for an ended month, the
- * current prices for one that hasn't ended (a draft).
+ * current prices for one that hasn't ended (a draft). In the draft, a held instrument without a
+ * current price counts at the Investments page's estimate (SPEC v0.42): its latest stored
+ * month-end price, else its cost, so the draft agrees with today's net worth.
  */
 export async function monthHoldings(
   db: Db,
@@ -99,6 +145,7 @@ export async function monthHoldings(
   const held = await heldAtMonthEnd(db, month, base);
   if (held.length === 0) return [];
   const priceOf = new Map<string, StoredPrice>();
+  let costs = new Map<string, number>();
   if (ended) {
     for (const [id, p] of await storedMonthPrices(db, month)) priceOf.set(id, p);
   } else {
@@ -109,8 +156,33 @@ export async function monthHoldings(
     for (const [id, p] of current) {
       priceOf.set(id, { price: p.price, priceDate: p.date, source: 'current' });
     }
+    const missing = held
+      .filter((h) => h.quantity > 0 && !current.has(h.instrumentId))
+      .map((h) => h.instrumentId);
+    if (missing.length > 0) {
+      const fallbacks = await fallbackPrices(db, missing);
+      for (const [id, f] of fallbacks) {
+        priceOf.set(id, { price: f.price, priceDate: f.date, source: 'month_end' });
+      }
+      const rest = missing.filter((id) => !fallbacks.has(id));
+      if (rest.length > 0) costs = await heldCost(db, rest, lastDayOfMonth(month));
+    }
   }
   return held.map((h) => {
+    const cost = costs.get(h.instrumentId);
+    if (cost !== undefined) {
+      return {
+        instrumentId: h.instrumentId,
+        name: h.name,
+        type: h.type,
+        quantity: h.quantity,
+        pendingCost: h.pendingCost,
+        price: null,
+        priceDate: null,
+        source: 'cost' as const,
+        value: cost + h.pendingCost,
+      };
+    }
     const p = priceOf.get(h.instrumentId);
     const row = {
       instrumentId: h.instrumentId,

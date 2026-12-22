@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   MonthPricesSchema,
+  monthEndFallback,
   monthHoldingValue,
+  priceAtMonthEnd,
+  referenceMonthEnd,
   valueMonthHoldings,
   type MonthHolding,
 } from './month-prices';
@@ -56,5 +59,47 @@ describe('month-end holdings', () => {
     expect(
       MonthPricesSchema.parse({ prices: [{ instrumentId: id, price: 1 }] }).prices,
     ).toHaveLength(1);
+  });
+});
+
+describe('the reference month-end of since month-end (v0.42)', () => {
+  it('takes the last ended month with stored prices, else the one before, else none', () => {
+    const stored = (months: string[]) => (m: string) => months.includes(m);
+    expect(referenceMonthEnd('2026-12-22', stored(['2026-11', '2026-10']))).toEqual({
+      month: '2026-11',
+      date: '2026-11-30',
+    });
+    expect(referenceMonthEnd('2026-12-01', stored(['2026-10']))).toEqual({
+      month: '2026-10',
+      date: '2026-10-31',
+    });
+    expect(referenceMonthEnd('2027-01-02', stored(['2026-11']))).toEqual({
+      month: '2026-11',
+      date: '2026-11-30',
+    });
+    expect(referenceMonthEnd('2026-12-22', stored(['2026-09']))).toBeNull();
+    expect(referenceMonthEnd('2026-03-05', stored(['2026-02']))).toEqual({
+      month: '2026-02',
+      date: '2026-02-28',
+    });
+  });
+
+  it('prices an instrument at the month-end: stored, else a current price not newer', () => {
+    const current = { price: 1_500_000, date: '2026-11-28' };
+    expect(priceAtMonthEnd(1_200_000, current, '2026-11-30')).toBe(1_200_000);
+    expect(priceAtMonthEnd(null, current, '2026-11-30')).toBe(1_500_000);
+    expect(priceAtMonthEnd(undefined, current, '2026-11-27')).toBeNull();
+    expect(priceAtMonthEnd(null, null, '2026-11-30')).toBeNull();
+  });
+
+  it('dates an owner-entered fallback price at the month-end', () => {
+    expect(monthEndFallback({ month: '2026-11', price: 5, priceDate: null })).toEqual({
+      price: 5,
+      date: '2026-11-30',
+      month: '2026-11',
+    });
+    expect(monthEndFallback({ month: '2026-11', price: 5, priceDate: '2026-11-27' }).date).toBe(
+      '2026-11-27',
+    );
   });
 });

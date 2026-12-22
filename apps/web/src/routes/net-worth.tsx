@@ -213,7 +213,7 @@ export function NetWorthPage() {
         since={latestMonthEnd(items, current)}
         asOf={asOfText(freshness.asOf, oldestRateDate(accounts.data, base))}
         unconverted={composition.unconverted.length}
-        missingPrices={!p.totals.all.complete}
+        estimated={p.totals.all.estimated}
       />
       <Composition
         composition={composition}

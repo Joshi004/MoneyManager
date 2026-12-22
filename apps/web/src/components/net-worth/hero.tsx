@@ -5,7 +5,7 @@ import { changeText, monthEndLabel } from '@/lib/net-worth';
 /**
  * Today's net worth (SPEC §6.6, v0.41; UX_PLAN U11.3): the figure in whole units, its change
  * since the latest stored month-end ("▲ ₹1,85,000 (1.5 %) since 30 Nov"; left out when none is
- * stored), "prices and rates as of 20 Dec", and notes for what isn't counted.
+ * stored), "prices and rates as of 20 Dec", and notes for what isn't counted or is estimated.
  */
 export function NetWorthHero({
   total,
@@ -13,7 +13,7 @@ export function NetWorthHero({
   since,
   asOf,
   unconverted = 0,
-  missingPrices = false,
+  estimated = 0,
 }: {
   total: number;
   base: string;
@@ -23,13 +23,15 @@ export function NetWorthHero({
   asOf: string | null;
   /** Accounts without an exchange rate (left out). */
   unconverted?: number;
-  /** Held instruments without a price (left out). */
-  missingPrices?: boolean;
+  /** Held instruments without a current price, counted at an estimate (SPEC v0.42). */
+  estimated?: number;
 }) {
   const money = useMoney();
   const change = since ? changeText(total - since.value, since.value) : null;
   const notes = [
-    missingPrices ? 'Holdings without a price are left out.' : null,
+    estimated > 0
+      ? `${estimated} ${estimated === 1 ? 'holding' : 'holdings'} valued at an estimate (month-end price or cost).`
+      : null,
     unconverted > 0
       ? `${unconverted} ${unconverted === 1 ? 'account has' : 'accounts have'} no exchange rate yet.`
       : null,

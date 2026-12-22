@@ -11,6 +11,7 @@ import {
   QUANTITY_SCALE,
   positionFromTrades,
   quantityValue,
+  realizedBetween,
   type AdjustmentKind,
   type Holding,
   type InstrumentType,
@@ -19,7 +20,7 @@ import {
   type TradeInput,
   type TradeKind,
 } from './investments';
-import { formatQuantity, realizedBetween } from './investment-transactions';
+import { formatQuantity } from './investment-transactions';
 import { toDecimalString } from './money';
 import type { ManualTradeInput, TxnStatus } from './schemas';
 
@@ -326,4 +327,23 @@ export interface InstrumentDetail {
   dividends: DividendView[];
   /** Confirmed dividends, in the instrument's currency. */
   dividendsTotal: number;
+  /**
+   * Its stored month-end prices (SPEC v0.42), the last `MONTH_END_PRICES_SHOWN` months that have
+   * one, oldest first. Months imported from the sheet have none.
+   */
+  monthEndPrices: MonthEndPriceView[];
+}
+
+/** How many stored month-end prices an instrument's page shows. */
+export const MONTH_END_PRICES_SHOWN = 24;
+
+/** A stored month-end price (`month_prices`). */
+export interface MonthEndPriceView {
+  /** `YYYY-MM` */
+  month: string;
+  /** × 10⁴ */
+  price: number;
+  /** The date the price is for; null when the owner entered it. */
+  priceDate: string | null;
+  source: 'fetched' | 'latest' | 'owner';
 }

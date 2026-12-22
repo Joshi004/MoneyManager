@@ -7,10 +7,9 @@ import {
   formatQuantity,
   parseQuantity,
   quantityHeld,
-  realizedBetween,
   tradeForTransaction,
 } from './investment-transactions';
-import type { TradeInput } from './investments';
+import { realizedBetween, type TradeInput } from './investments';
 import { monthSummary } from './summary';
 import { computeTally, type TallyInput, type TallyTransaction } from './tally';
 import { acct, txn } from './test-helpers';

@@ -11,6 +11,7 @@
  * the average price of what remains doesn't change. Charges are kept apart: they are neither in
  * the cost nor in the P&L (the portfolio sheet's invested amount leaves them out too).
  */
+import type { Period } from './dates';
 import { divRound } from './fx';
 import { minorUnits } from './money';
 
@@ -218,6 +219,37 @@ export function positionFromTrades(trades: readonly TradeInput[]): Position {
   return p;
 }
 
+/**
+ * Realized P&L of the sells dated `from`..`to` (both included), by the average-cost method:
+ * the realized total up to `to` minus the realized total before `from`. One folio's trades.
+ */
+export function realizedBetween(trades: readonly TradeInput[], from: string, to: string): number {
+  const upTo = positionFromTrades(trades.filter((t) => t.date <= to)).realizedPnl;
+  const before = positionFromTrades(trades.filter((t) => t.date < from)).realizedPnl;
+  return upTo - before;
+}
+
+/** One folio's position at the end of `date` (its trades dated on or before it). */
+export function positionAt(trades: readonly TradeInput[], date: string): Position {
+  return positionFromTrades(trades.filter((t) => t.date <= date));
+}
+
+/**
+ * The money put into a holding after `date` (SPEC v0.42, *since month-end*): buys and opening
+ * positions + their cost (pending fund buys included), sells − their proceeds, adjustments + their
+ * change of cost (a Kite correction is money put in, not a market move; a split or bonus is 0; a
+ * demerger moves cost between two instruments, so it nets to zero over both). Charges are left
+ * out, as in every P&L.
+ */
+export function netInvestedAfter(trades: readonly TradeInput[], date: string): number {
+  let sum = 0;
+  for (const t of trades) {
+    if (t.date <= date) continue;
+    sum += t.kind === 'sell' ? -t.amount : t.amount;
+  }
+  return sum;
+}
+
 /** Several folios of one instrument as one position. */
 export function combinePositions(positions: readonly Position[]): Position {
   const sum: Position = { ...EMPTY_POSITION, issues: [] };
@@ -264,6 +296,32 @@ export function valuePosition(
     growthBp: unrealizedPnl === null ? null : shareBp(unrealizedPnl, invested),
     averagePrice: averagePrice(position.cost, position.quantity, currency),
   };
+}
+
+/**
+ * A holding's change since a month-end (SPEC v0.42): current value − (its value at the month-end
+ * + the net invested since), over all its folios. The month-end value is the units held then at
+ * `monthEndPrice` plus pending buys at cost (0 when nothing was held). Null when the current value
+ * is unknown, or units were held at the month-end without a month-end price.
+ */
+export function sinceMonthEnd(input: {
+  folios: readonly (readonly TradeInput[])[];
+  monthEndDate: string;
+  monthEndPrice: number | null;
+  currentValue: number | null;
+  currency: string;
+}): number | null {
+  if (input.currentValue === null) return null;
+  const at = combinePositions(input.folios.map((t) => positionAt(t, input.monthEndDate)));
+  let monthEndValue: number;
+  if (at.quantity === 0) monthEndValue = at.pendingCost;
+  else if (input.monthEndPrice === null) return null;
+  else {
+    monthEndValue =
+      quantityValue(at.quantity, input.monthEndPrice, input.currency) + at.pendingCost;
+  }
+  const invested = input.folios.reduce((n, t) => n + netInvestedAfter(t, input.monthEndDate), 0);
+  return input.currentValue - (monthEndValue + invested);
 }
 
 // ── Corporate actions ──────────────────────────────────────────────────────────────────────────
@@ -324,6 +382,48 @@ export interface InstrumentInput {
   /** The latest price (`PRICE_SCALE`), or null if there is none. */
   price: number | null;
   folios: readonly FolioInput[];
+  /**
+   * The price at the reference month-end (`PortfolioOptions.monthEnd`), already resolved by the
+   * caller: the stored month-end price, else the current price when it is dated on or before the
+   * month-end, else null (SPEC v0.42).
+   */
+  monthEndPrice?: number | null;
+  /** The latest stored month-end price, used when there is no current price (SPEC v0.42). */
+  fallback?: PriceFallback | null;
+}
+
+/** A stored month-end price standing in for a missing current price. */
+export interface PriceFallback {
+  /** × 10⁴ */
+  price: number;
+  /** The date the price is for (the month's last day when the owner entered it). */
+  date: string;
+  /** `YYYY-MM` */
+  month: string;
+}
+
+/** What a holding's current value rests on (SPEC v0.42). */
+export const PRICE_BASES = ['current', 'month_end', 'cost'] as const;
+export type PriceBasis = (typeof PRICE_BASES)[number];
+
+/** The month-end that "since month-end" is measured from. */
+export interface MonthEndRef {
+  /** `YYYY-MM` */
+  month: string;
+  /** Its last day, `YYYY-MM-DD`. */
+  date: string;
+}
+
+export interface PortfolioPeriods {
+  /** The financial year (April–March) of today. */
+  fy: Period;
+  /** The calendar year to date. */
+  ytd: Period;
+}
+
+export interface PortfolioOptions {
+  monthEnd?: MonthEndRef | null;
+  periods?: PortfolioPeriods | null;
 }
 
 export interface FolioHolding {
@@ -353,7 +453,20 @@ export interface Holding {
   /** Some folio still takes new money (the sheet's rows that aren't greyed). */
   active: boolean;
   position: Position;
+  /**
+   * At the current price; without one (units held), at the fallback month-end price, else at
+   * cost (SPEC v0.42), so `currentValue` is never null here.
+   */
   valuation: Valuation;
+  /** `current` also when nothing is held (no price needed). */
+  priceBasis: PriceBasis;
+  /** The date of the month-end price used when `priceBasis` is `month_end`, else null. */
+  fallbackDate: string | null;
+  /** Null without a reference month-end, when a part is unknown, or valued at an estimate. */
+  sinceMonthEnd: number | null;
+  /** Realized P&L of the sells in the financial year / calendar year; null without periods. */
+  realizedFy: number | null;
+  realizedYtd: number | null;
   shares: Shares;
   folios: FolioHolding[];
 }
@@ -364,10 +477,19 @@ export interface PortfolioTotals {
   currentValue: number;
   unrealizedPnl: number;
   growthBp: number | null;
+  /** All time. */
   realizedPnl: number;
+  realizedFy: number | null;
+  realizedYtd: number | null;
   charges: number;
-  /** False when a held instrument has no price: current value and P&L leave it out. */
+  /** False when a held instrument has no current price (it counts at an estimate). */
   complete: boolean;
+  /** Holdings valued at an estimate (a month-end price or cost). */
+  estimated: number;
+  /** The sum of the holdings' known figures; null without a reference month-end. */
+  sinceMonthEnd: number | null;
+  /** Every holding's figure is known. */
+  sinceMonthEndComplete: boolean;
 }
 
 export interface AllocationSlice {
@@ -382,45 +504,108 @@ export interface Portfolio {
   currency: string;
   holdings: Holding[];
   totals: Record<InstrumentType | 'all', PortfolioTotals>;
-  /** Current value by asset type, and by sector (equity) or fund category (MF). */
+  /** Current value by asset type, and by sector (equity) or fund category (MF), of everything. */
   byType: AllocationSlice[];
   bySector: AllocationSlice[];
-  /** Held instruments without a price. */
+  /** Stocks by sector, as shares of the stocks; funds by fund category, of the funds. */
+  byEquitySector: AllocationSlice[];
+  byFundCategory: AllocationSlice[];
+  /** The reference month-end of `sinceMonthEnd`, and the realized periods (echo of the options). */
+  monthEnd: MonthEndRef | null;
+  periods: PortfolioPeriods | null;
+  /** Held instruments without a current price (valued at an estimate). */
   missingPrices: string[];
   /** Instruments in another currency, left out of every figure (Phase 7 holds INR only). */
   otherCurrency: string[];
 }
 
-const emptyTotals = (): PortfolioTotals => ({
+const emptyTotals = (options: PortfolioOptions): PortfolioTotals => ({
   invested: 0,
   currentValue: 0,
   unrealizedPnl: 0,
   growthBp: null,
   realizedPnl: 0,
+  realizedFy: options.periods ? 0 : null,
+  realizedYtd: options.periods ? 0 : null,
   charges: 0,
   complete: true,
+  estimated: 0,
+  sinceMonthEnd: options.monthEnd ? 0 : null,
+  sinceMonthEndComplete: Boolean(options.monthEnd),
 });
 
 function addTo(t: PortfolioTotals, h: Holding) {
   t.invested += h.valuation.invested;
   t.realizedPnl += h.position.realizedPnl;
+  if (t.realizedFy !== null) t.realizedFy += h.realizedFy ?? 0;
+  if (t.realizedYtd !== null) t.realizedYtd += h.realizedYtd ?? 0;
   t.charges += h.position.charges;
-  if (h.valuation.currentValue === null) t.complete = false;
-  else {
-    t.currentValue += h.valuation.currentValue;
-    t.unrealizedPnl += h.valuation.unrealizedPnl ?? 0;
+  t.currentValue += h.valuation.currentValue ?? 0;
+  t.unrealizedPnl += h.valuation.unrealizedPnl ?? 0;
+  if (h.priceBasis !== 'current') {
+    t.complete = false;
+    t.estimated += 1;
+  }
+  if (t.sinceMonthEnd !== null) {
+    if (h.sinceMonthEnd === null) t.sinceMonthEndComplete = false;
+    else t.sinceMonthEnd += h.sinceMonthEnd;
   }
 }
+
+/** A valuation at cost: the estimate of last resort for units held without any price. */
+function atCost(v: Valuation): Valuation {
+  return { ...v, currentValue: v.invested, unrealizedPnl: 0, growthBp: shareBp(0, v.invested) };
+}
+
+/**
+ * Current value and invested by `keyOf`, as shares of `total` (e.g. a type's totals); slices
+ * worth nothing are left out; largest current value first.
+ */
+export function allocationBy(
+  holdings: readonly Holding[],
+  keyOf: (h: Holding) => string,
+  total: Pick<PortfolioTotals, 'invested' | 'currentValue'>,
+): AllocationSlice[] {
+  const map = new Map<string, AllocationSlice>();
+  for (const h of holdings) {
+    const key = keyOf(h);
+    const s = map.get(key) ?? {
+      key,
+      invested: 0,
+      currentValue: 0,
+      currentShareBp: null,
+      investedShareBp: null,
+    };
+    s.invested += h.valuation.invested;
+    s.currentValue += h.valuation.currentValue ?? 0;
+    map.set(key, s);
+  }
+  const list = [...map.values()].filter((s) => s.invested !== 0 || s.currentValue !== 0);
+  for (const s of list) {
+    s.currentShareBp = shareBp(s.currentValue, total.currentValue);
+    s.investedShareBp = shareBp(s.invested, total.invested);
+  }
+  return list.sort((a, b) => b.currentValue - a.currentValue || a.key.localeCompare(b.key));
+}
+
+/** A sector or fund category, "Unclassified" when the instrument has none. */
+const sectorOf = (h: Holding) => h.sector ?? 'Unclassified';
 
 /**
  * The portfolio screen's figures (SPEC §6.6): each holding per folio and combined, totals for
  * equity, MF and everything, shares of the asset type and of the whole portfolio, and allocation
  * by type and sector. Holdings sold to zero stay listed (their realized P&L counts) with zero value.
+ * Units held without a current price count at the fallback month-end price, else at cost (v0.42).
+ * With `options.monthEnd`, each holding's change since that month-end; with `options.periods`,
+ * realized P&L in the financial and calendar year.
  */
 export function buildPortfolio(
   instruments: readonly InstrumentInput[],
   currency: string,
+  options: PortfolioOptions = {},
 ): Portfolio {
+  const monthEnd = options.monthEnd ?? null;
+  const periods = options.periods ?? null;
   const otherCurrency: string[] = [];
   const missingPrices: string[] = [];
   const holdings: Holding[] = [];
@@ -429,19 +614,30 @@ export function buildPortfolio(
       otherCurrency.push(i.instrumentId);
       continue;
     }
-    const folios: FolioHolding[] = i.folios.map((f) => {
-      const position = positionFromTrades(f.trades);
-      return {
-        folioId: f.folioId,
-        platform: f.platform,
-        status: f.status,
-        position,
-        valuation: valuePosition(position, i.price, i.currency),
-      };
-    });
-    const position = combinePositions(folios.map((f) => f.position));
-    const valuation = valuePosition(position, i.price, i.currency);
-    if (valuation.currentValue === null) missingPrices.push(i.instrumentId);
+    const positions = i.folios.map((f) => positionFromTrades(f.trades));
+    const position = combinePositions(positions);
+    let priceBasis: PriceBasis = 'current';
+    let price = i.price;
+    if (position.quantity > 0 && price === null) {
+      missingPrices.push(i.instrumentId);
+      price = i.fallback?.price ?? null;
+      priceBasis = price === null ? 'cost' : 'month_end';
+    }
+    const value = (p: Position) => {
+      const v = valuePosition(p, price, i.currency);
+      return v.currentValue === null ? atCost(v) : v;
+    };
+    const folios: FolioHolding[] = i.folios.map((f, n) => ({
+      folioId: f.folioId,
+      platform: f.platform,
+      status: f.status,
+      position: positions[n]!,
+      valuation: value(positions[n]!),
+    }));
+    const valuation = value(position);
+    const trades = i.folios.map((f) => f.trades);
+    const realized = (p: Period) =>
+      trades.reduce((n, t) => n + realizedBetween(t, p.from, p.to), 0);
     holdings.push({
       instrumentId: i.instrumentId,
       type: i.type,
@@ -452,6 +648,20 @@ export function buildPortfolio(
       active: folios.some((f) => f.status === 'active'),
       position,
       valuation,
+      priceBasis,
+      fallbackDate: priceBasis === 'month_end' ? (i.fallback?.date ?? null) : null,
+      sinceMonthEnd:
+        monthEnd && priceBasis === 'current'
+          ? sinceMonthEnd({
+              folios: trades,
+              monthEndDate: monthEnd.date,
+              monthEndPrice: i.monthEndPrice ?? null,
+              currentValue: valuation.currentValue,
+              currency: i.currency,
+            })
+          : null,
+      realizedFy: periods ? realized(periods.fy) : null,
+      realizedYtd: periods ? realized(periods.ytd) : null,
       shares: {
         currentOfTypeBp: null,
         investedOfTypeBp: null,
@@ -462,12 +672,23 @@ export function buildPortfolio(
     });
   }
 
-  const totals = { equity: emptyTotals(), mf: emptyTotals(), all: emptyTotals() };
+  const totals = {
+    equity: emptyTotals(options),
+    mf: emptyTotals(options),
+    all: emptyTotals(options),
+  };
   for (const h of holdings) {
     addTo(totals[h.type], h);
     addTo(totals.all, h);
   }
-  for (const t of Object.values(totals)) t.growthBp = shareBp(t.unrealizedPnl, t.invested);
+  for (const [key, t] of Object.entries(totals)) {
+    t.growthBp = shareBp(t.unrealizedPnl, t.invested);
+    // Every holding's figure unknown: no figure rather than a partial 0.
+    const group = key === 'all' ? holdings : holdings.filter((h) => h.type === key);
+    if (!t.sinceMonthEndComplete && group.every((h) => h.sinceMonthEnd === null)) {
+      t.sinceMonthEnd = null;
+    }
+  }
 
   for (const h of holdings) {
     const value = h.valuation.currentValue;
@@ -479,35 +700,17 @@ export function buildPortfolio(
     };
   }
 
-  const slices = (keyOf: (h: Holding) => string): AllocationSlice[] => {
-    const map = new Map<string, AllocationSlice>();
-    for (const h of holdings) {
-      const key = keyOf(h);
-      const s = map.get(key) ?? {
-        key,
-        invested: 0,
-        currentValue: 0,
-        currentShareBp: null,
-        investedShareBp: null,
-      };
-      s.invested += h.valuation.invested;
-      s.currentValue += h.valuation.currentValue ?? 0;
-      map.set(key, s);
-    }
-    const list = [...map.values()].filter((s) => s.invested !== 0 || s.currentValue !== 0);
-    for (const s of list) {
-      s.currentShareBp = shareBp(s.currentValue, totals.all.currentValue);
-      s.investedShareBp = shareBp(s.invested, totals.all.invested);
-    }
-    return list.sort((a, b) => b.currentValue - a.currentValue || a.key.localeCompare(b.key));
-  };
-
+  const ofType = (type: InstrumentType) => holdings.filter((h) => h.type === type);
   return {
     currency,
     holdings,
     totals,
-    byType: slices((h) => h.type),
-    bySector: slices((h) => h.sector ?? 'Unclassified'),
+    byType: allocationBy(holdings, (h) => h.type, totals.all),
+    bySector: allocationBy(holdings, sectorOf, totals.all),
+    byEquitySector: allocationBy(ofType('equity'), sectorOf, totals.equity),
+    byFundCategory: allocationBy(ofType('mf'), sectorOf, totals.mf),
+    monthEnd,
+    periods,
     missingPrices,
     otherCurrency,
   };

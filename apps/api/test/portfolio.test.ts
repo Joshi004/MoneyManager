@@ -1,4 +1,12 @@
-import type { InstrumentDetail, PortfolioView, Transaction } from '@mm/core';
+import {
+  addMonths,
+  indiaToday,
+  lastDayOfMonth,
+  monthOf,
+  type InstrumentDetail,
+  type PortfolioView,
+  type Transaction,
+} from '@mm/core';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { api, categoryId, createAccount, createTxn } from './helpers';
@@ -85,6 +93,7 @@ let bank: { id: string };
 beforeEach(async () => {
   for (const table of [
     'trades',
+    'month_prices',
     'prices',
     'transaction_labels',
     'transactions',
@@ -424,5 +433,175 @@ describe('PUT /api/transactions/:id/units', () => {
     await lockMonth('2026-03', 'snapshot_only');
     const res = await api('PUT', `/transactions/${buy.body.id}/units`, { quantity: 80_000 });
     expect(res.status).toBe(200);
+  });
+});
+
+// SPEC v0.42 (UX_PLAN U12): since month-end, realized P&L per period, the estimate for a missing
+// current price, an instrument's month-end prices. Months are relative to today in India.
+describe('since month-end, periods and estimates (v0.42)', () => {
+  const TODAY = indiaToday(new Date());
+  const M1 = addMonths(monthOf(TODAY), -1);
+  const M2 = addMonths(monthOf(TODAY), -2);
+  let n = 0;
+  const monthPrice = (instrumentId: string, month: string, price: number, date: string | null) =>
+    run(
+      `INSERT INTO month_prices (id, month, instrument_id, price, price_date, source, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)`,
+      `01900000-0000-7000-8000-${String(900_000 + ++n).padStart(12, '0')}`,
+      month,
+      instrumentId,
+      price,
+      date,
+      date ? 'fetched' : 'owner',
+      T,
+    );
+  const fund = async () => (await portfolio()).holdings.find((h) => h.instrumentId === I_FUND)!;
+
+  it('has no since-month-end figure before any month-end price is stored', async () => {
+    const p = await portfolio();
+    expect(p.monthEnd).toBeNull();
+    expect(p.totals.all).toMatchObject({ sinceMonthEnd: null, sinceMonthEndComplete: false });
+    expect((await alpha()).sinceMonthEnd).toBeNull();
+    expect(p.periods?.fy.label).toMatch(/^FY \d{4}–\d{2}$/);
+    expect(p.periods?.ytd).toEqual({
+      from: `${TODAY.slice(0, 4)}-01-01`,
+      to: TODAY,
+      label: TODAY.slice(0, 4),
+    });
+  });
+
+  it("measures from last month's end, a current price not newer standing in for a stored one", async () => {
+    await monthPrice(I_ALPHA, M1, 1_200_000, `${M1}-27`);
+    const p = await portfolio();
+    expect(p.monthEnd).toEqual({ month: M1, date: lastDayOfMonth(M1) });
+    // Alpha: 10 × (₹150 − ₹120). Fund One: its current price (31 Jan) is older than the month-end.
+    expect((await alpha()).sinceMonthEnd).toBe(300_00);
+    expect((await fund()).sinceMonthEnd).toBe(0);
+    expect(p.totals.all).toMatchObject({ sinceMonthEnd: 300_00, sinceMonthEndComplete: true });
+    expect(p.totals.equity.sinceMonthEnd).toBe(300_00);
+  });
+
+  it('falls back to the month before when last month has no stored price', async () => {
+    await monthPrice(I_ALPHA, M2, 1_000_000, null);
+    const p = await portfolio();
+    expect(p.monthEnd).toEqual({ month: M2, date: lastDayOfMonth(M2) });
+    expect((await alpha()).sinceMonthEnd).toBe(500_00);
+  });
+
+  it('marks the total partial when a current price is newer than the month-end', async () => {
+    await monthPrice(I_ALPHA, M1, 1_200_000, `${M1}-27`);
+    await run(`UPDATE prices SET date = ?1 WHERE instrument_id = ?2`, TODAY, I_FUND);
+    const p = await portfolio();
+    expect((await fund()).sinceMonthEnd).toBeNull();
+    expect(p.totals.mf).toMatchObject({ sinceMonthEnd: null, sinceMonthEndComplete: false });
+    expect(p.totals.all).toMatchObject({ sinceMonthEnd: 300_00, sinceMonthEndComplete: false });
+  });
+
+  it('leaves since month-end unchanged after a buy at the current price', async () => {
+    await monthPrice(I_ALPHA, M1, 1_200_000, `${M1}-27`);
+    const before = await alpha();
+    const buy = await createTxn({
+      type: 'investment',
+      accountId: bank.id,
+      folioId: F_ALPHA,
+      amount: 750_00, // 5 × ₹150, no charges
+      quantity: 5_000,
+      date: TODAY,
+    });
+    expect(buy.status).toBe(201);
+    const after = await alpha();
+    expect(after.valuation.invested).toBe(before.valuation.invested + 750_00);
+    expect(after.sinceMonthEnd).toBe(before.sinceMonthEnd);
+  });
+
+  it('counts realized P&L in the financial year, the calendar year and all time', async () => {
+    const { periods } = await portfolio();
+    const fy = periods!.fy.from;
+    const ytd = periods!.ytd.from;
+    const dayBefore = (d: string) =>
+      new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    // 100 more shares at ₹100 long ago, then four sells of 1 share at ₹200 (+₹100 each).
+    const dates = [dayBefore(fy), fy, dayBefore(ytd), ytd];
+    await run(
+      `INSERT INTO trades (id, folio_id, date, kind, quantity, amount, created_at, updated_at)
+       VALUES ('01900000-0000-7000-8000-000000000f00', ?1, '2020-01-01', 'opening', 100000, 1000000, ?2, ?2)`,
+      F_ALPHA,
+      T,
+    );
+    let k = 0;
+    for (const date of dates) {
+      await run(
+        `INSERT INTO trades (id, folio_id, date, kind, quantity, amount, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'sell', 1000, 20000, ?4, ?4)`,
+        `01900000-0000-7000-8000-000000000f0${++k}`,
+        F_ALPHA,
+        date,
+        T,
+      );
+    }
+    const inPeriod = (p: { from: string; to: string }) =>
+      dates.filter((d) => d >= p.from && d <= p.to).length * 100_00;
+    const p = await portfolio();
+    const a = await alpha();
+    expect(a.position.realizedPnl).toBe(400_00);
+    expect(a.realizedFy).toBe(inPeriod(periods!.fy));
+    expect(a.realizedYtd).toBe(inPeriod(periods!.ytd));
+    expect(p.totals.all).toMatchObject({
+      realizedPnl: 400_00,
+      realizedFy: inPeriod(periods!.fy),
+      realizedYtd: inPeriod(periods!.ytd),
+    });
+    expect((await detail(I_ALPHA)).holding.realizedFy).toBe(inPeriod(periods!.fy));
+  });
+
+  it('values a holding without a current price at its last month-end price, else at cost', async () => {
+    await run(`DELETE FROM prices WHERE instrument_id = ?1`, I_ALPHA);
+    const old = addMonths(monthOf(TODAY), -6);
+    await monthPrice(I_ALPHA, addMonths(old, -1), 900_000, null);
+    await monthPrice(I_ALPHA, old, 1_300_000, null);
+    let p = await portfolio();
+    expect(p.missingPrices).toEqual([I_ALPHA]);
+    expect(await alpha()).toMatchObject({
+      price: null,
+      priceBasis: 'month_end',
+      fallbackDate: lastDayOfMonth(old),
+      sinceMonthEnd: null,
+    });
+    expect((await alpha()).valuation.currentValue).toBe(1_300_00);
+    expect(p.totals.equity).toMatchObject({
+      currentValue: 1_300_00,
+      complete: false,
+      estimated: 1,
+    });
+    expect(p.totals.all).toMatchObject({ currentValue: 2_500_00, estimated: 1 });
+
+    await run(`DELETE FROM month_prices`);
+    p = await portfolio();
+    expect(await alpha()).toMatchObject({ priceBasis: 'cost', fallbackDate: null });
+    expect(p.totals.equity).toMatchObject({
+      currentValue: 1_000_00,
+      unrealizedPnl: 0,
+      estimated: 1,
+    });
+  });
+
+  it("lists an instrument's month-end prices, the latest 24, oldest first", async () => {
+    expect((await detail(I_ALPHA)).monthEndPrices).toEqual([]);
+    for (let i = 1; i <= 26; i += 1) {
+      await monthPrice(I_ALPHA, addMonths(monthOf(TODAY), -i), 1_000_000 + i, null);
+    }
+    await monthPrice(I_FUND, M1, 110_000, `${M1}-28`);
+    const list = (await detail(I_ALPHA)).monthEndPrices;
+    expect(list).toHaveLength(24);
+    expect(list[0]).toEqual({
+      month: addMonths(monthOf(TODAY), -24),
+      price: 1_000_024,
+      priceDate: null,
+      source: 'owner',
+    });
+    expect(list.at(-1)!.month).toBe(M1);
+    expect((await detail(I_FUND)).monthEndPrices).toEqual([
+      { month: M1, price: 110_000, priceDate: `${M1}-28`, source: 'fetched' },
+    ]);
   });
 });

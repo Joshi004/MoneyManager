@@ -6,6 +6,7 @@
 import {
   InstrumentCreateSchema,
   InstrumentUpdateSchema,
+  MONTH_END_PRICES_SHOWN,
   PriceSetSchema,
   buildPortfolio,
   conflict,
@@ -23,7 +24,15 @@ import {
 } from '@mm/core';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { accounts, folios, instruments, prices, trades, transactions } from '../db/schema';
+import {
+  accounts,
+  folios,
+  instruments,
+  monthPrices,
+  prices,
+  trades,
+  transactions,
+} from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { loadPortfolio } from '../lib/portfolio';
@@ -137,9 +146,9 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
   const row = loaded.instruments[0];
   const input = loaded.inputs[0];
   if (!row || !input) throw notFound('Instrument not found');
-  const [holding] = buildPortfolio([input], row.currency).holdings;
+  const [holding] = buildPortfolio([input], row.currency, loaded.options).holdings;
 
-  const [tradeRows, dividendRows] = await Promise.all([
+  const [tradeRows, dividendRows, monthPriceRows] = await Promise.all([
     db
       .select({
         id: trades.id,
@@ -181,6 +190,18 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
         ),
       )
       .orderBy(desc(transactions.date)),
+    // Its stored month-end prices (SPEC v0.42): the latest ones, shown oldest first.
+    db
+      .select({
+        month: monthPrices.month,
+        price: monthPrices.price,
+        priceDate: monthPrices.priceDate,
+        source: monthPrices.source,
+      })
+      .from(monthPrices)
+      .where(and(eq(monthPrices.instrumentId, id), isNull(monthPrices.deletedAt)))
+      .orderBy(desc(monthPrices.month))
+      .limit(MONTH_END_PRICES_SHOWN),
   ]);
 
   const source = (t: {
@@ -218,6 +239,7 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
     dividendsTotal: dividends
       .filter((d) => d.status === 'confirmed' && d.currency === row.currency)
       .reduce((sum, d) => sum + d.amount, 0),
+    monthEndPrices: monthPriceRows.reverse(),
   };
 }
 

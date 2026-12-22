@@ -606,7 +606,8 @@ export function buildPortfolioBatch(
     const app = {
       quantity: h.position.quantity,
       invested: h.valuation.invested,
-      current: h.valuation.currentValue,
+      // Only at a real price: an estimate (v0.42) never passes as the sheet's value.
+      current: h.priceBasis === 'current' ? h.valuation.currentValue : null,
     };
     const tolerance = ROW_TOLERANCE * s.rows.length;
     const wantInvested = expectedInvested.get(h.instrumentId) ?? s.invested;
