@@ -1,18 +1,21 @@
 import {
   budgetMonth,
+  rollUpSpending,
   todayLocal,
   type BudgetMonth,
   type Category,
   type CategoryLimitHistoryResponse,
   type CategoryLimitPut,
   type CategoryLimitsResponse,
+  type CategoryTotal,
+  type SpendingResponse,
 } from '@mm/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { request } from './api';
 import { useCategories } from './categories';
 import { keys } from './keys';
-import { useSummary } from './summary';
+import { useSpending } from './spending';
 
 /** The limits in effect in a month (SPEC §6.11, UX_PLAN U5). */
 export function useCategoryLimits(month: string) {
@@ -52,38 +55,51 @@ export function useSetCategoryLimit() {
 export interface BudgetData {
   budget: BudgetMonth<Category> | undefined;
   baseCurrency: string | undefined;
-  /** Transactions in the month left out because they have no base amount yet. */
+  /** The month's spending as the API returns it: by category at its own level, and by day. */
+  spending: SpendingResponse | undefined;
+  /** The month's spending by top-level category (sub-categories rolled up). */
+  spendingByCategory: CategoryTotal[] | undefined;
+  /** Expenses and refunds in the month left out because they have no base amount yet. */
   unconvertedCount: number;
   isLoading: boolean;
   error: Error | null;
 }
 
 /**
- * A month's budget: categories, the limits in effect and the month's spending (from the summary
- * until U6 adds a lighter spending endpoint), joined by core `budgetMonth` with today's local date.
+ * A month's budget: categories, the limits in effect and the month's spending (`/api/spending`,
+ * UX_PLAN U6), joined by core `budgetMonth` with today's local date.
  */
 export function useBudget(month: string): BudgetData {
   const categories = useCategories();
   const limits = useCategoryLimits(month);
-  const summary = useSummary(month);
+  const spending = useSpending(month);
   const today = todayLocal();
+  const spendingByCategory = useMemo(
+    () =>
+      categories.data && spending.data
+        ? rollUpSpending(spending.data.byCategory, categories.data)
+        : undefined,
+    [categories.data, spending.data],
+  );
   const budget = useMemo(() => {
-    if (!categories.data || !limits.data || !summary.data) return undefined;
+    if (!categories.data || !limits.data || !spending.data || !spendingByCategory) return undefined;
     return budgetMonth({
       categories: categories.data,
       limits: limits.data.limits,
-      spendingByCategory: summary.data.base.spendingByCategory,
-      totalSpent: summary.data.base.spending,
+      spendingByCategory,
+      totalSpent: spending.data.total,
       month,
       today,
-      currency: summary.data.baseCurrency,
+      currency: spending.data.baseCurrency,
     });
-  }, [categories.data, limits.data, summary.data, month, today]);
+  }, [categories.data, limits.data, spending.data, spendingByCategory, month, today]);
   return {
     budget,
-    baseCurrency: summary.data?.baseCurrency ?? limits.data?.baseCurrency,
-    unconvertedCount: summary.data?.unconvertedCount ?? 0,
-    isLoading: categories.isLoading || limits.isLoading || summary.isLoading,
-    error: categories.error ?? limits.error ?? summary.error ?? null,
+    baseCurrency: spending.data?.baseCurrency ?? limits.data?.baseCurrency,
+    spending: spending.data,
+    spendingByCategory,
+    unconvertedCount: spending.data?.unconvertedCount ?? 0,
+    isLoading: categories.isLoading || limits.isLoading || spending.isLoading,
+    error: categories.error ?? limits.error ?? spending.error ?? null,
   };
 }

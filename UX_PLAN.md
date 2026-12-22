@@ -34,7 +34,7 @@
 | U3 | Design foundation: tokens, components, category icons, bank logos | L | U1 | 🟨 | |
 | U4 | App shell and navigation | M | U3 | 🔍 | |
 | U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
-| U6 | Home: this month's spending | M | U5 | ⬜ | |
+| U6 | Home: this month's spending | M | U5 | 🟨 | |
 | U7 | Add and edit a transaction | L | U4 | ⬜ | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
 | U9 | Transactions list | M | U7 | ⬜ | |
@@ -1014,7 +1014,7 @@ Budgets                                ‹ Dec 2026 ›
 
 ## Phase U6: Home: this month's spending
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U5 · **Feedback:** FB2, FB3, FB4 · **Research:** [03 §2, §4](docs/ux/research/03-budgets-home-numbers.md#4-an-expense-first-home) · **Decisions:** D6, D14
+**Status:** 🟨 · **Size:** M · **Depends on:** U5 · **Feedback:** FB2, FB3, FB4 · **Research:** [03 §2, §4](docs/ux/research/03-budgets-home-numbers.md#4-an-expense-first-home) · **Decisions:** D6, D14
 
 ### In plain words
 Home answers one question: how is this month's spending going? At the top, what you've spent against your total limit, a mark where an even pace would put you, and what you can still spend per day. Then every category with its bar, the ones over their limit or moving too fast first. Tap a category to see its sub-categories and transactions, change its limit or add an expense to it. A card appears when the Inbox has messages. Your latest transactions sit at the bottom. On the Mac the categories fill the left column; the right shows a chart of this month's spending against last month and your limits.
@@ -1085,8 +1085,8 @@ RECENT                                  See all ›
 **Out:** income and savings on Home (they're on Stats, R2); account balances, net worth and investments (Wealth, U4); sections the owner can rearrange.
 
 ### 🤖 Agent checklist
-- [ ] U6.1 Core and API: `GET /api/spending`, with tests that its totals equal the summary's for the same month (expenses, refunds, foreign amounts, Value change left out, Unaccounted counted).
-- [ ] U6.2 `useSpending(month)`; Home stops calling `/api/summary` (it stays for now; U16 removes it if nothing uses it).
+- [x] U6.1 Core and API: `GET /api/spending`, with tests that its totals equal the summary's for the same month (expenses, refunds, foreign amounts, Value change left out, Unaccounted counted).
+- [x] U6.2 `useSpending(month)`; Home stops calling `/api/summary` (it stays for now; U16 removes it if nothing uses it).
 - [ ] U6.3 Phone: the summary card with `BudgetBar`, the Inbox and close-month cards, category rows (over budget, then over pace, then by amount; 8, then All categories), the 5 latest transactions.
 - [ ] U6.4 Category sheet with Edit limit and Add expense.
 - [ ] U6.5 Desktop: the editable table and the cumulative chart (lazy).
@@ -1102,12 +1102,24 @@ RECENT                                  See all ›
 6. Mac: the table on the left, the chart on the right; change a limit in the table.
 
 ### Completion record
+- Built in two sessions as the owner chose (2026-12-22): **Session A** U6.1–U6.2 (SPEC, core, `/api/spending`, hooks); **Session B** U6.3–U6.7 (Home on both layouts, the category sheet, the chart, E2E, screens, docs).
+- Owner's choices (2026-12-22, SPEC v0.34): Home drops "By currency" (the per-currency view is Stats' currency filter); Home lists the categories with a limit or spending, Uncategorized and Unaccounted included, ordered over budget → over pace → by amount, 8 then **All categories (N)** expanding in place.
 - Completed on:
 - What was built (key files):
-- New dependencies:
+  - Session A:
+    - SPEC v0.34: §6.12 Home's figures and category sheet, §6.9 where the per-currency view went; changelog and decision log.
+    - `packages/core/src/schemas.ts`: `SpendingQuerySchema`, `SpendingResponse` (`SpendingByCategory`, `SpendingByDay`).
+    - `packages/core/src/spending.ts` (tested, 15 tests): `topLevelResolver`, `rollUpSpending` (equals the summary's `spendingByCategory`), `childSpending` (sub-categories, the category's own rows as "Other"), `homeLines` (Home's lines and order, system categories as no-limit lines), `cumulativeDaily`, `limitPaceSeries` (equals `budgetTotals`' expected on today).
+    - `apps/api/src/routes/spending.ts` at `/api/spending`: one `GROUP BY category_id, date` aggregate, no balances. Tests: `apps/api/test/spending.test.ts` (3: equal to `/api/summary`'s base spending and categories with a sub-category, a refund above expenses, AED with and without a base amount, a legacy INR row, Unaccounted, Value change, income, a transfer, pending, deleted, another month; zeros; 400).
+    - `apps/web/src/data/spending.ts` (`useSpending(month, { enabled })`, key `spending`), invalidated wherever `summary` is (transactions, months, categories, accounts). `useBudget` now reads `/api/spending` and also returns `spending` and `spendingByCategory`; the Budgets page is unchanged.
+    - DESIGN.md §2 (files), §4 (Home's spending), §6 (the endpoint), §7 (invalidation, `/budgets`' data).
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - `/api/spending`'s `unconvertedCount` counts expenses and refunds only; the summary's also counts income rows. The Budgets page's note now uses it.
+- Checks (Session A): `pnpm format:check`, `pnpm typecheck`, `pnpm lint` clean; `pnpm test`: core 439, parsers 81, API 224, web 114, sms-sweep 27, import 24. `e2e/23-budgets` 8 passed (Budgets now reads `/api/spending`); the full E2E suite runs in Session B.
 - Known issues / follow-ups:
 - Notes for the next phase:
+  - Session B: Home reads `useBudget(month)` (`budget`, `spending`, `spendingByCategory`) and `homeLines`; `childSpending` for the category sheet; `cumulativeDaily` and `limitPaceSeries` for the chart (last month: `useSpending(prev, { enabled })`).
 - Owner verified on:
 
 ---

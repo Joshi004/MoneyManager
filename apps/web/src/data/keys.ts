@@ -10,6 +10,7 @@ export const keys = {
   portfolio: ['portfolio'] as const,
   settings: ['settings'] as const,
   summary: (month: string) => ['summary', month] as const,
+  spending: (month: string) => ['spending', month] as const,
   categoryLimitsAll: ['category-limits'] as const,
   categoryLimits: (month: string) => ['category-limits', 'month', month] as const,
   categoryLimitHistory: (categoryId: string) => ['category-limits', 'history', categoryId] as const,

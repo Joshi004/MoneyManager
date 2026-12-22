@@ -15,6 +15,7 @@ export * from './portfolio';
 export * from './query-client';
 export * from './reports';
 export * from './settings';
+export * from './spending';
 export * from './summary';
 export * from './transactions';
 export * from './persist';

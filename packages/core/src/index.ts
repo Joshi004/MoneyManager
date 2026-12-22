@@ -21,6 +21,7 @@ export * from './kite';
 export * from './message-events';
 export * from './reports';
 export * from './schemas';
+export * from './spending';
 export * from './summary';
 export * from './tally';
 export * from './validate';

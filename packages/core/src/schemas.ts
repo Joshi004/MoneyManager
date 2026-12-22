@@ -379,6 +379,9 @@ export type TransactionQuery = z.infer<typeof TransactionQuerySchema>;
 
 export const SummaryQuerySchema = z.object({ month: MonthSchema });
 
+/** GET /api/spending?month= (UX_PLAN U6): the same query as the summary. */
+export const SpendingQuerySchema = SummaryQuerySchema;
+
 export const FxRateQuerySchema = z.object({
   from: CurrencySchema,
   to: CurrencySchema,
@@ -493,6 +496,37 @@ export interface MonthSummaryResponse {
   /** The same month per original account currency (the breakdown). */
   totals: CurrencyTotals[];
   balances: AccountBalance[];
+}
+
+// ---------- Spending response (UX_PLAN U6) ----------
+
+/** One category's spending at its own level (a sub-category is not rolled up). */
+export interface SpendingByCategory {
+  /** null for an expense or refund without a category. */
+  categoryId: string | null;
+  /** Expenses − refunds, in the base currency's minor units; may be negative. */
+  amount: number;
+}
+
+export interface SpendingByDay {
+  /** `YYYY-MM-DD`, only days with spending or refunds. */
+  date: string;
+  amount: number;
+}
+
+/**
+ * GET /api/spending?month=: the month's spending (expenses − refunds) in the base currency, by
+ * category and by day, without account balances. The same figures as the summary's `base`
+ * spending (SPEC §6.3, §6.11): confirmed, not deleted, "Value change" left out.
+ */
+export interface SpendingResponse {
+  month: string;
+  baseCurrency: string;
+  total: number;
+  byCategory: SpendingByCategory[];
+  daily: SpendingByDay[];
+  /** Counted rows left out because they have no base amount (foreign ones saved before Phase 3). */
+  unconvertedCount: number;
 }
 
 // ---------- Exchange rates and jobs ----------
