@@ -216,13 +216,16 @@ test('🧪 7: Record refund prefills the category, account and merchant', async 
   await expect(page.getByRole('radio', { name: 'Refund', exact: true })).toBeChecked();
   await expect(accountChip(page, 'Account')).toContainText(CARD);
   await expect(picker(page).getByTestId('category-chosen')).toHaveText(/^Shopping\b/);
-  await expect(page.getByTestId('details').locator('summary')).toContainText('E2E REFUNDME');
+  // (On the desktop the expense's form stays in the page under Add: look in Add's panel.)
+  await expect(panel(page).getByTestId('details').locator('summary')).toContainText('E2E REFUNDME');
 
-  await amount(page).fill('2499');
-  await page.getByRole('button', { name: 'Add refund' }).click();
+  await panel(page).getByLabel('Amount', { exact: true }).fill('2499');
+  await panel(page).getByRole('button', { name: 'Add refund' }).click();
   await expectToast(page, 'Added');
-  // Back on the list it was opened from.
-  await expect(page).toHaveURL(/\/transactions\?q=E2E%20REFUNDME$/);
+  // Back on the list it was opened from, with the expense still open beside it (U9.5).
+  // (The row's link writes the query back with `+` for the space.)
+  await expect(page).toHaveURL(/\/transactions\?q=E2E(%20|\+)REFUNDME&txn=[^&]+$/);
+  await expect(page.getByRole('region', { name: 'Edit expense' })).toBeVisible();
   await expect(row(page, 'E2E REFUNDME').filter({ hasText: '+₹2,499' })).toBeVisible();
 });
 

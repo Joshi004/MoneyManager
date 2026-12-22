@@ -69,6 +69,7 @@ export function TransactionRowView({
   onClick,
   className,
   testId,
+  txnId,
 }: {
   txn: RowTxn;
   accounts: readonly RowAccount[];
@@ -79,6 +80,8 @@ export function TransactionRowView({
   onClick?: () => void;
   className?: string;
   testId?: string;
+  /** A saved transaction's id (`data-txn-id`), for the list's keys (U9.5). */
+  txnId?: string;
 }) {
   const money = useMoney();
   // Investments, redemptions and dividends name their instrument (SPEC §6.6); a draft knows only
@@ -178,7 +181,7 @@ export function TransactionRowView({
   );
   if (href) {
     return (
-      <Link to={href} className={rowClass} data-testid={testId}>
+      <Link to={href} className={rowClass} data-testid={testId} data-txn-id={txnId}>
         {body}
       </Link>
     );
@@ -218,6 +221,8 @@ export function TransactionRow({
       locked={locked}
       showDate={showDate}
       href={`/transactions/${txn.id}`}
+      testId="txn-row"
+      txnId={txn.id}
     />
   );
 }

@@ -46,6 +46,8 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
       },
     },
     { name: 'transactions-sorted', path: '/transactions?sort=amount' },
+    // The Mac's pane beside the table (U9.5); on a phone or tablet the same URL opens a sheet.
+    { name: 'transactions-pane', path: `/transactions?txn=${ids.txn}` },
     {
       name: 'transactions-range',
       path: `/transactions?from=${thisMonth()}-01&to=${new Date().toLocaleDateString('en-CA')}&kind=spending`,

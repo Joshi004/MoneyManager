@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { formatQuantity, type InstrumentWithFolios } from '@mm/core';
 import { FieldError } from '@/components/states';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
@@ -32,6 +33,7 @@ export function TradeFields({
   pendingAllowed: boolean;
   held: number | null;
 }) {
+  const uid = useId();
   // No new money into an inactive folio or an archived instrument; the current choice stays.
   const groups = instruments
     .map((i) => ({
@@ -45,9 +47,9 @@ export function TradeFields({
   return (
     <div className="flex flex-col gap-3">
       <div className="space-y-1.5">
-        <Label htmlFor="folio">Holding</Label>
+        <Label htmlFor={`${uid}-folio`}>Holding</Label>
         <NativeSelect
-          id="folio"
+          id={`${uid}-folio`}
           value={form.folioId}
           aria-invalid={Boolean(errors.folioId)}
           onChange={(e) => set('folioId', e.target.value)}
@@ -74,14 +76,14 @@ export function TradeFields({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <Label htmlFor="quantity">
+          <Label htmlFor={`${uid}-quantity`}>
             {unitWord === 'shares' ? 'Shares' : 'Units'}
             {pendingAllowed ? (
               <span className="font-normal text-muted-foreground"> (if allotted)</span>
             ) : null}
           </Label>
           <Input
-            id="quantity"
+            id={`${uid}-quantity`}
             inputMode="decimal"
             autoComplete="off"
             placeholder={pendingAllowed ? 'Pending' : '0'}
@@ -93,11 +95,11 @@ export function TradeFields({
           <FieldError>{errors.quantity}</FieldError>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="charges">
+          <Label htmlFor={`${uid}-charges`}>
             Charges <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <Input
-            id="charges"
+            id={`${uid}-charges`}
             inputMode="decimal"
             autoComplete="off"
             placeholder="0"

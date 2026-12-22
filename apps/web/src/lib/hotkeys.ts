@@ -1,8 +1,12 @@
 /**
  * The desktop's keys (UX_PLAN U4.6): N for a new transaction, ⌘K (Ctrl+K) for the palette, ?
- * for the list of keys. Pure, so they're tested without a browser.
+ * for the list of keys, / to search (U9: the list's search on Transactions, else the palette).
+ * Pure, so they're tested without a browser.
  */
-export type Hotkey = 'add' | 'palette' | 'keys';
+export type Hotkey = 'add' | 'palette' | 'keys' | 'search';
+
+/** `/` on Transactions: the list's header focuses its search field (UX_PLAN U9.5). */
+export const FOCUS_SEARCH_EVENT = 'mm:focus-search';
 
 /** Something that takes typing: a field, a select, or editable text. */
 export function isTypingTarget(el: EventTarget | null): boolean {
@@ -34,7 +38,32 @@ export function hotkeyFor(e: KeyLike, typing: boolean, panelOpen: boolean): Hotk
   if (e.metaKey || e.ctrlKey || e.altKey || typing || panelOpen) return null;
   if (e.key === 'n' || e.key === 'N') return 'add';
   if (e.key === '?') return 'keys';
+  if (e.key === '/') return 'search';
   return null;
+}
+
+/** The Transactions list's keys on a tablet or the Mac (UX_PLAN U9.5). */
+export type LedgerKey = 'next' | 'previous' | 'close';
+
+/**
+ * The list key's action, or null: `j`/↓ and `k`/↑ move between rows (and switch the open pane),
+ * Esc closes the pane. Esc works in a field too (the pane's); the others not while typing.
+ * None of them with ⌘, Ctrl or Alt, or with a sheet or dialog open. Enter is the row link's own.
+ */
+export function ledgerKeyFor(e: KeyLike, typing: boolean, panelOpen: boolean): LedgerKey | null {
+  if (panelOpen || e.metaKey || e.ctrlKey || e.altKey) return null;
+  if (e.key === 'Escape') return 'close';
+  if (typing) return null;
+  switch (e.key) {
+    case 'j':
+    case 'ArrowDown':
+      return 'next';
+    case 'k':
+    case 'ArrowUp':
+      return 'previous';
+    default:
+      return null;
+  }
 }
 
 /** The Inbox's keys on the Mac (UX_PLAN U8.7). */

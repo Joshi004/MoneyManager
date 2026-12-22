@@ -77,7 +77,9 @@ test('a share buy: the holding grows, the bank pays, spending stays the same', a
   await expect(page.getByTestId('held')).toHaveText('Held now: 22 shares');
   await page.goto('/transactions');
   const row = page.getByRole('link').filter({ hasText: 'Alpha Mills' }).first();
-  await expect(row).toContainText('Buy · Broker · Broker Bank');
+  // The table's Category and Account columns (one subtitle line on a phone).
+  await expect(row).toContainText('Buy · Broker');
+  await expect(row.getByTestId('row-account')).toContainText('Broker Bank');
   await expect(row).toContainText('10 shares');
 });
 

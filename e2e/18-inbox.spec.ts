@@ -92,7 +92,8 @@ test('a card spend: pick the category, Confirm, and it is in Transactions with i
   await page.goto('/transactions');
   const row = page.getByRole('link').filter({ hasText: 'E2E QWERTY' });
   await expect(row).toContainText('E2E Inbox Card');
-  await expect(row.getByTestId('txn-time')).toHaveText('11:35 ·');
+  // The table's time column on the desktop; "11:35 · …" in a phone's row.
+  await expect(row.getByTestId('txn-time')).toHaveText(/^11:35( ·)?$/);
 });
 
 test('a debit and a credit between own accounts confirm as one transfer', async ({ page }) => {

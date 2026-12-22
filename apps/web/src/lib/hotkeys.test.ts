@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hotkeyFor, inboxKeyFor, isTypingTarget } from './hotkeys';
+import { hotkeyFor, inboxKeyFor, isTypingTarget, ledgerKeyFor } from './hotkeys';
 
 const key = (
   k: string,
@@ -39,6 +39,7 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key('n'), false, false)).toBe('add');
     expect(hotkeyFor(key('N'), false, false)).toBe('add');
     expect(hotkeyFor(key('?'), false, false)).toBe('keys');
+    expect(hotkeyFor(key('/'), false, false)).toBe('search');
     expect(hotkeyFor(key('k', { metaKey: true }), false, false)).toBe('palette');
     expect(hotkeyFor(key('K', { ctrlKey: true }), false, false)).toBe('palette');
   });
@@ -47,6 +48,8 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key('n'), true, false)).toBeNull();
     expect(hotkeyFor(key('n'), false, true)).toBeNull();
     expect(hotkeyFor(key('?'), true, false)).toBeNull();
+    expect(hotkeyFor(key('/'), true, false)).toBeNull();
+    expect(hotkeyFor(key('/'), false, true)).toBeNull();
   });
   it('ignores N with a modifier (⌘N is the browser’s) and other keys', () => {
     expect(hotkeyFor(key('n', { metaKey: true }), false, false)).toBeNull();
@@ -80,5 +83,30 @@ describe('inboxKeyFor', () => {
     expect(inboxKeyFor(key('Enter'), false, true)).toBeNull();
     expect(inboxKeyFor(key('z', { metaKey: true }), true, false)).toBeNull();
     expect(inboxKeyFor(key('i', { altKey: true }), false, false)).toBeNull();
+  });
+});
+
+describe('ledgerKeyFor', () => {
+  it('moves with j/k and the arrows, closes with Esc', () => {
+    expect(ledgerKeyFor(key('j'), false, false)).toBe('next');
+    expect(ledgerKeyFor(key('ArrowDown'), false, false)).toBe('next');
+    expect(ledgerKeyFor(key('k'), false, false)).toBe('previous');
+    expect(ledgerKeyFor(key('ArrowUp'), false, false)).toBe('previous');
+    expect(ledgerKeyFor(key('Escape'), false, false)).toBe('close');
+    expect(ledgerKeyFor(key('x'), false, false)).toBeNull();
+  });
+
+  it('closes from a field, but only moves outside one', () => {
+    expect(ledgerKeyFor(key('Escape'), true, false)).toBe('close');
+    expect(ledgerKeyFor(key('j'), true, false)).toBeNull();
+    expect(ledgerKeyFor(key('ArrowDown'), true, false)).toBeNull();
+  });
+
+  it('does nothing with a sheet or dialog open, or with a modifier', () => {
+    expect(ledgerKeyFor(key('j'), false, true)).toBeNull();
+    expect(ledgerKeyFor(key('Escape'), false, true)).toBeNull();
+    expect(ledgerKeyFor(key('j', { metaKey: true }), false, false)).toBeNull();
+    expect(ledgerKeyFor(key('k', { ctrlKey: true }), false, false)).toBeNull();
+    expect(ledgerKeyFor(key('j', { altKey: true }), false, false)).toBeNull();
   });
 });

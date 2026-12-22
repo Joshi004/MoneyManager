@@ -73,10 +73,11 @@ export function AppShell() {
           'mx-auto w-full min-w-0 px-4 pt-safe',
           layout === 'phone' ? 'pb-[calc(env(safe-area-inset-bottom)+6rem)]' : 'px-8 pb-10',
           // The holdings table has the sheet's eleven columns; Home's two columns (U6) hold the
-          // budget table and the chart; the Inbox's (U8.7) the list and the form; Budgets' table
-          // edits limits in place.
+          // budget table and the chart; the Inbox's (U8.7) the list and the form; Transactions'
+          // (U9.5) the table and its pane; Budgets' table edits limits in place.
           pagePath === '/investments' ||
-            ((pagePath === '/' || pagePath === '/inbox') && layout === 'desktop')
+            ((pagePath === '/' || pagePath === '/inbox' || pagePath === '/transactions') &&
+              layout === 'desktop')
             ? 'max-w-6xl'
             : pagePath === '/budgets'
               ? 'max-w-5xl'

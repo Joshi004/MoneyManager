@@ -1,5 +1,6 @@
 import { evaluateAmount, formatMoney } from '@mm/core';
 import { ChevronDownIcon } from 'lucide-react';
+import { useId } from 'react';
 import type * as React from 'react';
 import { useGrouping } from '@/lib/format';
 import { groupTyped, sumResult, ungroupTyped } from '@/lib/amount-keys';
@@ -18,7 +19,7 @@ import { cn } from '@/lib/utils';
  * `evaluateAmount` (R13). It's a real text field labelled "Amount" either way.
  */
 export function AmountField({
-  id = 'amount',
+  id: idProp,
   label = 'Amount',
   value,
   onValueChange,
@@ -50,6 +51,9 @@ export function AmountField({
   inputRef?: React.Ref<HTMLInputElement>;
   className?: string;
 }) {
+  // Unique per form: the Mac's Transactions pane can sit under the Add panel (UX_PLAN U9.5).
+  const autoId = useId();
+  const id = idProp ?? autoId;
   const grouping = useGrouping();
   const result = sumResult(value, currency, grouping);
 

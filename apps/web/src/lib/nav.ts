@@ -176,9 +176,24 @@ let backgroundKey: string | null = null;
  */
 export function scrollKey(location: { pathname: string; search: string; key: string }): string {
   if (isOverlay(location.pathname)) return backgroundKey ?? location.key;
-  const key = NAV_PATHS.has(location.pathname) ? location.pathname + location.search : location.key;
+  const key = NAV_PATHS.has(location.pathname)
+    ? location.pathname + withoutPane(location.search)
+    : location.key;
   backgroundKey = key;
   return key;
+}
+
+/**
+ * The search without `txn`, the transaction open in the Transactions list's pane (UX_PLAN U9.5):
+ * opening, switching or closing the pane keeps the list's scroll key, so the list doesn't move,
+ * and a tab never reopens on the pane.
+ */
+export function withoutPane(search: string): string {
+  if (!search.includes('txn=')) return search;
+  const params = new URLSearchParams(search);
+  params.delete('txn');
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
 }
 
 /**
@@ -222,7 +237,7 @@ export function overlayBackground(pathname: string): '/' | '/inbox' {
 export function rememberPath(pathname: string, search: string): void {
   const tab = tabFor(pathname);
   if (!tab || isOverlay(pathname) || pathname.endsWith('/close')) return;
-  lastPath.set(tab, pathname + search);
+  lastPath.set(tab, pathname + withoutPane(search));
 }
 
 /** Where a tab's link points: the last page seen in it, else its first root. */

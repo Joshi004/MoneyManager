@@ -62,6 +62,16 @@ describe('scrollKey', () => {
     expect(scrollKey({ pathname: '/investments/abc', search: '', key: 'k3' })).toBe('k3');
   });
 
+  it('leaves out the pane (?txn=), so opening and closing it keeps the list in place', () => {
+    const list = scrollKey({ pathname: '/transactions', search: '?month=2026-11', key: 'k1' });
+    expect(
+      scrollKey({ pathname: '/transactions', search: '?month=2026-11&txn=t1', key: 'k2' }),
+    ).toBe(list);
+    expect(scrollKey({ pathname: '/transactions', search: '?txn=t1', key: 'k3' })).toBe(
+      '/transactions',
+    );
+  });
+
   it('gives Add and Edit the key of the page they open over', () => {
     forgetPaths();
     expect(scrollKey({ pathname: '/add', search: '', key: 'a0' })).toBe('a0');
@@ -135,6 +145,8 @@ describe('tabHref', () => {
     rememberPath('/add', '?type=income');
     rememberPath('/transactions/abc', '');
     expect(tabHref(tabById('transactions'))).toBe('/transactions');
+    rememberPath('/transactions', '?month=2026-11&txn=abc');
+    expect(tabHref(tabById('transactions'))).toBe('/transactions?month=2026-11');
     rememberPath('/months/2026-11/close', '');
     expect(tabHref(tabById('more'))).toBe('/more');
   });

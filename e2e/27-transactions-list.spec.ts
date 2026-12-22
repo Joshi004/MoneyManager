@@ -1,11 +1,12 @@
 /**
  * The Transactions list (UX_PLAN U9, SPEC §6.2 v0.39): day groups with each day's net spending,
- * the summary of the filtered list, filter chips and their sheets, search, sort by amount, and a
- * Stats drill-down's range as a chip. Sets up its own account and a month nothing else uses
+ * the summary of the filtered list, filter chips and their sheets, search, sort by amount, a
+ * Stats drill-down's range as a chip, and on the Mac the table with the Edit form beside it
+ * (`?txn=`) and its keys. Sets up its own account and a month nothing else uses
  * (July 2017) through the API, so it also runs on its own. Synthetic data only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { clearFilter, filterBy, filterChip } from './helpers';
+import { clearFilter, expectToast, filterBy, filterChip, openDetails } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -125,6 +126,158 @@ test('a Stats drill-down shows its range as a chip; Back to months keeps the cat
   await expect(page.getByRole('button', { name: 'Previous month' })).toBeVisible();
   await expect(filterChip(page, 'Category')).toHaveText('Category: Food');
   await expect(page).not.toHaveURL(/from=|kind=/);
+});
+
+test.describe('on the Mac', () => {
+  const pane = (page: Page, name: string | RegExp = /^Edit /) => page.getByRole('region', { name });
+  const rows = (page: Page) => page.getByTestId('txn-row');
+  const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
+
+  test('🧪 3: a row opens the form beside the table; Save updates it in place', async ({
+    page,
+  }) => {
+    await page.goto(LIST);
+    const shop = row(page, 'Corner Shop 8');
+    await shop.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 120));
+    const before = await scrollY(page);
+    expect(before).toBeGreaterThan(0);
+
+    await shop.click();
+    await expect(page).toHaveURL(/txn=/);
+    const form = pane(page, 'Edit expense');
+    await expect(form).toBeVisible();
+    await expect(form).toHaveAttribute('data-testid', 'transaction-pane');
+    await expect(shop).toHaveAttribute('aria-current', 'true');
+    // The table stays usable beside it (not hidden behind a modal panel).
+    await expect(page.getByTestId('ledger-table')).toBeVisible();
+    await row(page, 'Corner Shop 9').focus();
+    await expect(row(page, 'Corner Shop 9')).toBeFocused();
+    expect(await scrollY(page)).toBe(before);
+
+    await openDetails(form);
+    await form.getByLabel('Note').fill('E2E pane note');
+    await form.getByRole('button', { name: 'Save changes' }).click();
+    await expectToast(page, 'Saved');
+    await expect(form).toBeHidden();
+    await expect(page).not.toHaveURL(/txn=/);
+    await expect(shop).toContainText('E2E pane note');
+    await expect(shop).toBeFocused();
+    expect(await scrollY(page)).toBe(before);
+  });
+
+  test('j and k move between rows; Enter opens; j switches the form; Back closes it', async ({
+    page,
+  }) => {
+    await page.goto(LIST);
+    await expect(rows(page).first()).toBeVisible();
+    await page.keyboard.press('j');
+    await expect(rows(page).nth(0)).toBeFocused();
+    await page.keyboard.press('j');
+    await expect(rows(page).nth(1)).toBeFocused();
+    await page.keyboard.press('k');
+    await expect(rows(page).nth(0)).toBeFocused();
+
+    const first = await rows(page).nth(0).getAttribute('data-txn-id');
+    const second = await rows(page).nth(1).getAttribute('data-txn-id');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`txn=${first}`));
+    await expect(pane(page)).toBeVisible();
+
+    await page.keyboard.press('j');
+    await expect(page).toHaveURL(new RegExp(`txn=${second}`));
+    await expect(rows(page).nth(1)).toBeFocused();
+    await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'true');
+
+    // Switching replaced the entry: Back closes the form instead of going to the first row.
+    await page.goBack();
+    await expect(pane(page)).toBeHidden();
+    await expect(page).not.toHaveURL(/txn=/);
+    await expect(page).toHaveURL(new RegExp(`month=${MONTH}`));
+  });
+
+  test('unsaved changes ask before switching; Esc closes; / searches', async ({ page }) => {
+    await page.goto(LIST);
+    await rows(page).nth(0).click();
+    const form = pane(page);
+    await expect(form).toBeVisible();
+    const first = await rows(page).nth(0).getAttribute('data-txn-id');
+    const second = await rows(page).nth(1).getAttribute('data-txn-id');
+    await openDetails(form);
+    await form.getByLabel('Note').fill('Not saved');
+
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('j');
+    const discard = page.getByRole('alertdialog', { name: 'Discard changes?' });
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(new RegExp(`txn=${first}`));
+    await expect(form.getByLabel('Note')).toHaveValue('Not saved');
+    // Back asks too.
+    await page.goBack();
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(new RegExp(`txn=${first}`));
+    await expect(form.getByLabel('Note')).toHaveValue('Not saved');
+
+    await rows(page).nth(0).focus();
+    await page.keyboard.press('j');
+    await discard.getByRole('button', { name: 'Discard' }).click();
+    await expect(page).toHaveURL(new RegExp(`txn=${second}`));
+    await expect(rows(page).nth(1)).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(pane(page)).toBeHidden();
+    await expect(page).not.toHaveURL(/txn=/);
+
+    await page.keyboard.press('/');
+    await expect(page.getByLabel('Search merchant or note')).toBeFocused();
+
+    // Elsewhere, / opens ⌘K (which searches transactions too).
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
+  });
+
+  test('the Amount column sorts by amount: one list, with each row’s date', async ({ page }) => {
+    await page.goto(LIST);
+    const amount = page.getByRole('button', { name: 'Amount', exact: true });
+    const date = page.getByRole('button', { name: 'Date', exact: true });
+    await expect(date).toHaveAttribute('aria-pressed', 'true');
+    await amount.click();
+    await expect(page).toHaveURL(/sort=amount/);
+    await expect(amount).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('day-header')).toHaveCount(0);
+    const titles = page.getByTestId('row-title');
+    await expect(titles.nth(0)).toHaveText('Acme Payroll');
+    await expect(titles.nth(1)).toHaveText('Tasty Bowl');
+    await expect(row(page, 'Acme Payroll').getByTestId('txn-date')).toHaveText(/11 Jul 2017/);
+
+    await date.click();
+    await expect(page).not.toHaveURL(/sort=/);
+    await expect(page.getByTestId('day-header').first()).toBeVisible();
+  });
+
+  test('a link with ?txn= opens the form; on a phone the same link opens a sheet', async ({
+    page,
+  }) => {
+    const res = await page.request.get(`/api/transactions?month=${MONTH}&q=City%20Cab`);
+    const id = ((await res.json()) as { id: string }[])[0]!.id;
+    await page.goto(`${LIST}&txn=${id}`);
+    await expect(pane(page, 'Edit expense')).toBeVisible();
+    await expect(row(page, 'City Cab')).toHaveAttribute('aria-current', 'true');
+    // Opened directly, Close removes it from the URL and stays on the list.
+    await pane(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(pane(page)).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`^[^?]*/transactions\\?month=${MONTH}$`));
+
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.goto(`${LIST}&txn=${id}`);
+    const sheet = page.getByRole('dialog', { name: 'Edit expense' });
+    await expect(sheet).toBeVisible();
+    await expect(page.getByTestId('transaction-pane')).toHaveCount(0);
+  });
 });
 
 test.describe('on a phone', () => {

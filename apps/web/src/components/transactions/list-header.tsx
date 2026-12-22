@@ -6,11 +6,12 @@ import {
   EllipsisIcon,
   SearchIcon,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MonthPicker } from '@/components/month-picker';
 import { LargeTitleHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FOCUS_SEARCH_EVENT } from '@/lib/hotkeys';
 import type { Layout } from '@/lib/layout';
 import type { ListSort } from '@/lib/transactions-list';
 import { cn } from '@/lib/utils';
@@ -53,9 +54,9 @@ function SearchField({
 
 /**
  * The list's header (UX_PLAN U9.4): the title with Search and ⋯ List options (sort, Export CSV)
- * on the phone and tablet, or the search field and Export CSV on the Mac; under it the month
- * switcher (or the label's line; a range shows as a chip in the filters), and the summary of the
- * filtered list.
+ * on the phone and tablet, or the search field and Export CSV on the Mac (where the table's
+ * column headers sort); under it the month switcher (or the label's line; a range shows as a chip
+ * in the filters), and the summary of the filtered list. `/` focuses the search (U9.5).
  */
 export function ListHeader({
   layout,
@@ -94,6 +95,17 @@ export function ListHeader({
   const showSearch = !desktop && (searchOpen || search !== '');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // `/` (use-global-keys.ts): into the search field, showing it first on a narrow window.
+  const focusSearch = useEffectEvent(() => {
+    if (desktop || showSearch) inputRef.current?.focus();
+    else setSearchOpen(true);
+  });
+  useEffect(() => {
+    const onFocus = () => focusSearch();
+    window.addEventListener(FOCUS_SEARCH_EVENT, onFocus);
+    return () => window.removeEventListener(FOCUS_SEARCH_EVENT, onFocus);
+  }, []);
+
   const menu = (
     <Menu.Root>
       <Menu.Trigger
@@ -114,15 +126,9 @@ export function ListHeader({
                 <ArrowDownWideNarrowIcon aria-hidden /> Sort by amount
               </Menu.Item>
             )}
-            {desktop ? null : (
-              <Menu.Item
-                className={MENU_ITEM}
-                disabled={exporting || !canExport}
-                onClick={onExport}
-              >
-                <DownloadIcon aria-hidden /> Export CSV
-              </Menu.Item>
-            )}
+            <Menu.Item className={MENU_ITEM} disabled={exporting || !canExport} onClick={onExport}>
+              <DownloadIcon aria-hidden /> Export CSV
+            </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -132,7 +138,6 @@ export function ListHeader({
   const actions = desktop ? (
     <>
       <SearchField value={search} onChange={onSearch} className="w-64" inputRef={inputRef} />
-      {menu}
       <Button variant="outline" size="sm" disabled={exporting || !canExport} onClick={onExport}>
         <DownloadIcon /> Export CSV
       </Button>

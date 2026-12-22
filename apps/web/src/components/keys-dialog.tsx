@@ -3,7 +3,10 @@ import { modKey } from '@/lib/hotkeys';
 
 type Rows = [string[], string][];
 
-/** `?` (UX_PLAN U4.6): the keys that exist now, everywhere and in the Inbox (U8.7). */
+/**
+ * `?` (UX_PLAN U4.6): the keys that exist now, everywhere, in the Transactions list (U9.5) and in
+ * the Inbox (U8.7).
+ */
 export function KeysDialog({
   open,
   onOpenChange,
@@ -19,8 +22,17 @@ export function KeysDialog({
         [['N'], 'New transaction'],
         [[mod, 'Enter'], 'In the new transaction: save it and add another'],
         [[mod, 'K'], 'Go to a page, run an action or search transactions'],
+        [['/'], 'Search transactions (on Transactions, its search field)'],
         [['?'], 'This list'],
-        [['Esc'], 'Close a sheet or dialog'],
+        [['Esc'], 'Close a sheet, a dialog or the form beside a list'],
+      ],
+    ],
+    [
+      'Transactions',
+      [
+        [['J', '↓'], 'Next row (with the form open, show it there)'],
+        [['K', '↑'], 'Previous row'],
+        [['Enter'], 'Open the row'],
       ],
     ],
     [

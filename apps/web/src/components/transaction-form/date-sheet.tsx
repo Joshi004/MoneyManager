@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { monthOf, todayLocal } from '@mm/core';
 import { CalendarIcon, CheckIcon, ChevronDownIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -81,6 +82,7 @@ export function DateSheet({
   time?: string | null;
   isLocked: (date: string) => boolean;
 }) {
+  const uid = useId();
   const today = todayLocal();
   const quick = [today, yesterday(today)];
 
@@ -110,9 +112,9 @@ export function DateSheet({
           ))}
         </GroupedList>
         <div className="grid gap-1.5">
-          <Label htmlFor="date">Date</Label>
+          <Label htmlFor={`${uid}-date`}>Date</Label>
           <Input
-            id="date"
+            id={`${uid}-date`}
             type="date"
             value={value}
             max="9999-12-31"

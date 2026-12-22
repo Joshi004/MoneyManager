@@ -8,8 +8,9 @@ import {
   Trash2Icon,
   UndoIcon,
   UndoDotIcon,
+  XIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 import { CurrencySheet } from '@/components/currency-sheet';
 import { InboxFormActions } from '@/components/inbox/form-actions';
@@ -68,8 +69,9 @@ const FORM_BODY =
   'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-4 group-data-[panel=inline]/panel:px-6 group-data-[panel=side]/panel:px-6';
 const FORM_FOOTER =
   'flex flex-col gap-2 border-t bg-popover px-5 pt-3 pb-5 group-data-[panel=inline]/panel:bg-card group-data-[panel=inline]/panel:px-6 group-data-[panel=side]/panel:px-6 group-data-[panel=side]/panel:pb-6 group-data-[panel=sheet]/panel:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px)+3rem+var(--drawer-keyboard-inset,0px))]';
-// In the page (the Inbox's pane on the Mac, U8.7): a plain heading, no close button beside it.
-const INLINE_HEADER = 'flex items-center gap-2 px-6 pt-5 pb-3';
+// In the page (the Inbox's and the Transactions list's panes on the Mac, U8.7, U9.5): a plain
+// heading, and Close when the page passes `onClose`.
+export const INLINE_HEADER = 'flex items-center gap-2 px-6 pt-5 pb-3';
 
 const MENU_POPUP =
   'min-w-48 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0';
@@ -86,7 +88,8 @@ type Sheet = 'account' | 'counter' | 'date' | 'currency' | null;
  * Transfer, the rest in More), the amount with its currency chip and, on touch screens, the
  * keypad; the category picker; account and date chips; Details collapsed. Rendered inside the
  * route's panel (routes/transaction-form.tsx), or in the page beside the Inbox's list on the
- * Mac (`chrome="inline"`, UX_PLAN U8.7); `onDone` closes it, or moves to the next item.
+ * Mac (`chrome="inline"`, UX_PLAN U8.7) and beside the Transactions table (U9.5); `onDone` closes
+ * it, or moves to the next item.
  */
 export function TransactionForm({
   data,
@@ -97,6 +100,7 @@ export function TransactionForm({
   onDirtyChange,
   chrome = 'panel',
   titleId,
+  onClose,
 }: {
   data: TransactionFormData;
   sourceMessages: React.ComponentProps<typeof FromMessage>['messages'];
@@ -113,8 +117,12 @@ export function TransactionForm({
   chrome?: 'panel' | 'inline';
   /** The heading's id, so the inline pane can be named by it. */
   titleId?: string;
+  /** Inline only: a Close button in the header (the Transactions pane). */
+  onClose?: () => void;
 }) {
   const { existing, inbox, categories, instruments } = data;
+  // Ids unique per form: the Mac's Transactions pane can sit under the Add panel (U9.5).
+  const uid = useId();
   const f = useTransactionForm(data, { onDone });
   useEffect(() => onDirtyChange(f.dirty), [f.dirty, onDirtyChange]);
   const { form, errors, locked } = f;
@@ -177,7 +185,9 @@ export function TransactionForm({
     actions.push({
       label: 'Record refund',
       icon: <UndoDotIcon />,
-      run: () => void navigate(refundHref(existing), { replace: true }),
+      // In a panel, Add takes Edit's place in history. In the page (the Transactions pane), Add
+      // opens over the list as a new entry, so closing it comes back to the list and the pane.
+      run: () => void navigate(refundHref(existing), { replace: chrome !== 'inline' }),
     });
   }
   if (existing && !locked) {
@@ -209,7 +219,7 @@ export function TransactionForm({
           account={f.from}
           onClick={() => setSheet('account')}
           invalid={Boolean(errors.accountId)}
-          describedBy="account-error"
+          describedBy={`${uid}-account-error`}
         />
         {f.isTransfer ? (
           <AccountChip
@@ -217,7 +227,7 @@ export function TransactionForm({
             account={f.to}
             onClick={() => setSheet('counter')}
             invalid={Boolean(errors.counterAccountId)}
-            describedBy="counter-error"
+            describedBy={`${uid}-counter-error`}
           />
         ) : null}
         <DateChip
@@ -225,12 +235,12 @@ export function TransactionForm({
           time={time}
           onClick={() => setSheet('date')}
           invalid={Boolean(errors.date)}
-          describedBy="date-error"
+          describedBy={`${uid}-date-error`}
         />
       </div>
-      <FieldError id="account-error">{errors.accountId}</FieldError>
-      <FieldError id="counter-error">{errors.counterAccountId}</FieldError>
-      <FieldError id="date-error">{errors.date}</FieldError>
+      <FieldError id={`${uid}-account-error`}>{errors.accountId}</FieldError>
+      <FieldError id={`${uid}-counter-error`}>{errors.counterAccountId}</FieldError>
+      <FieldError id={`${uid}-date-error`}>{errors.date}</FieldError>
       {f.isTransfer ? (
         <p className="text-footnote text-muted-foreground">
           Transfers move money between your own accounts and never count as spending.
@@ -280,6 +290,7 @@ export function TransactionForm({
             {title}
           </h2>
           {menu}
+          {onClose ? <InlineClose onClose={onClose} /> : null}
         </header>
       ) : (
         <PanelHeader
@@ -399,13 +410,13 @@ export function TransactionForm({
                 pad={pad}
                 active={amountActive}
                 invalid={Boolean(amountError)}
-                describedBy="amount-error"
+                describedBy={`${uid}-amount-error`}
                 onFocus={() => {
                   // On touch the keypad needs the room; the Mac keeps the categories open.
                   if (pad) setCategoriesOpen(false);
                 }}
               />
-              <FieldError id="amount-error">{amountError}</FieldError>
+              <FieldError id={`${uid}-amount-error`}>{amountError}</FieldError>
               {f.foreign ? <ForeignLine f={f} money={money} /> : null}
             </div>
 
@@ -423,18 +434,18 @@ export function TransactionForm({
                 }}
                 search={!coarse}
                 error={errors.categoryId}
-                errorId="category-error"
+                errorId={`${uid}-category-error`}
               />
             )}
 
             {/* A dividend: the instrument that paid it (optional). */}
             {f.isDividend ? (
               <div className="space-y-1.5">
-                <Label htmlFor="instrument">
+                <Label htmlFor={`${uid}-instrument`}>
                   Paid by <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <NativeSelect
-                  id="instrument"
+                  id={`${uid}-instrument`}
                   value={form.instrumentId}
                   aria-invalid={Boolean(errors.instrumentId)}
                   onChange={(e) => f.set('instrumentId', e.target.value)}
@@ -470,9 +481,9 @@ export function TransactionForm({
             {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
             {f.crossCurrency && f.to ? (
               <div className="space-y-1.5">
-                <Label htmlFor="counter-amount">Received</Label>
+                <Label htmlFor={`${uid}-counter-amount`}>Received</Label>
                 <MoneyInput
-                  id="counter-amount"
+                  id={`${uid}-counter-amount`}
                   currency={f.to.currency}
                   placeholder="0"
                   value={form.counterAmount}
@@ -607,6 +618,20 @@ export function TransactionForm({
   );
 }
 
+/** The pane's Close (the panel's own close button needs a dialog around it). */
+export function InlineClose({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Close"
+      onClick={onClose}
+      className="-mr-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:size-9"
+    >
+      <XIcon aria-hidden className="size-5" />
+    </button>
+  );
+}
+
 type Model = ReturnType<typeof useTransactionForm>;
 
 /**
@@ -614,6 +639,7 @@ type Model = ReturnType<typeof useTransactionForm>;
  * until the actual charge is entered.
  */
 function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney> }) {
+  const uid = useId();
   const { form, errors } = f;
   const rate = f.fxRate.data;
   return (
@@ -643,7 +669,7 @@ function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney
       ) : (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="actual-charge">Actual charge</Label>
+            <Label htmlFor={`${uid}-actual-charge`}>Actual charge</Label>
             {f.estimate ? (
               <button
                 type="button"
@@ -655,15 +681,15 @@ function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney
             ) : null}
           </div>
           <MoneyInput
-            id="actual-charge"
+            id={`${uid}-actual-charge`}
             currency={f.currency}
             placeholder={f.estimate ?? '0'}
             value={form.amount}
             onValueChange={f.changeCharge}
             aria-invalid={Boolean(errors.amount)}
-            aria-describedby="actual-charge-hint"
+            aria-describedby={`${uid}-actual-charge-hint`}
           />
-          <p id="actual-charge-hint" className="text-footnote text-muted-foreground">
+          <p id={`${uid}-actual-charge-hint`} className="text-footnote text-muted-foreground">
             What {f.from?.name ?? 'the account'} was charged, in {f.currency}.
           </p>
         </div>
@@ -675,12 +701,13 @@ function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney
 
 /** The rate that values the foreign side in the base currency (SPEC §6.3), and Change rate. */
 function BaseRate({ f }: { f: Model }) {
+  const uid = useId();
   const { form, errors, rateCurrency, base, current, shownRate } = f;
   if (rateCurrency === null) return null;
   if (f.rateOpen) {
     return (
       <div className="space-y-1.5">
-        <Label htmlFor="base-rate">
+        <Label htmlFor={`${uid}-base-rate`}>
           1 {rateCurrency} in {base}
         </Label>
         <div className="relative">
@@ -688,19 +715,19 @@ function BaseRate({ f }: { f: Model }) {
             {base}
           </span>
           <Input
-            id="base-rate"
+            id={`${uid}-base-rate`}
             inputMode="decimal"
             autoComplete="off"
             placeholder={current.data ? scaledToDecimal(current.data.rateScaled, 4) : '0'}
             className="pl-14 tabular-nums"
             value={form.baseRateFor === rateCurrency ? form.baseRate : ''}
             aria-invalid={Boolean(errors.baseRate)}
-            aria-describedby="base-rate-hint"
+            aria-describedby={`${uid}-base-rate-hint`}
             onChange={(e) => f.changeRate(e.target.value)}
           />
         </div>
         <FieldError>{errors.baseRate}</FieldError>
-        <p id="base-rate-hint" className="text-footnote text-muted-foreground">
+        <p id={`${uid}-base-rate-hint`} className="text-footnote text-muted-foreground">
           {current.data && !current.data.fresh
             ? `The last rate, ${scaledToDecimal(current.data.rateScaled, 4)} on ${current.data.rateDate}, is over 7 days old.`
             : shownRate !== null

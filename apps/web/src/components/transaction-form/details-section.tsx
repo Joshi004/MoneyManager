@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { FieldError } from '@/components/states';
 import { LabelPicker } from '@/components/label-picker';
 import { Disclosure } from '@/components/ui/disclosure';
@@ -41,6 +42,7 @@ export function DetailsSection({
   /** Opens it, e.g. when one of its fields has an error. */
   defaultOpen?: boolean;
 }) {
+  const uid = useId();
   const summary = detailsSummary({
     merchant: merchantLabel ? merchant : null,
     note,
@@ -61,9 +63,9 @@ export function DetailsSection({
         <fieldset disabled={locked} className="contents">
           {merchantLabel ? (
             <div className="grid gap-1.5">
-              <Label htmlFor="merchant">{merchantLabel}</Label>
+              <Label htmlFor={`${uid}-merchant`}>{merchantLabel}</Label>
               <Input
-                id="merchant"
+                id={`${uid}-merchant`}
                 autoComplete="off"
                 value={merchant}
                 onChange={(e) => onMerchantChange(e.target.value)}
@@ -74,9 +76,9 @@ export function DetailsSection({
             </div>
           ) : null}
           <div className="grid gap-1.5">
-            <Label htmlFor="note">Note</Label>
+            <Label htmlFor={`${uid}-note`}>Note</Label>
             <Input
-              id="note"
+              id={`${uid}-note`}
               autoComplete="off"
               value={note}
               onChange={(e) => onNoteChange(e.target.value)}
