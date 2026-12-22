@@ -211,3 +211,75 @@ export const RANGE_LABEL: Record<HistoryRange, string> = {
 export function parseRange(value: string | null | undefined): HistoryRange {
   return HISTORY_RANGES.find((r) => r === value && r !== 'all') ?? 'all';
 }
+
+// ── The page's sheets and links ─────────────────────────────────────────────────────────────
+
+/** `?part=saved|market|currency|unaccounted|other`; anything else is no part (sheet closed). */
+export function parsePart(value: string | null | undefined): BridgePart | null {
+  return BRIDGE_PARTS.find((p) => p === value) ?? null;
+}
+
+/**
+ * Whole-percent shares from basis-point shares (largest remainder), so the rows add up to
+ * 100 % as the bar does. Ties go to the earlier entry.
+ */
+export function wholePercents(bps: readonly number[]): number[] {
+  const total = bps.reduce((s, v) => s + v, 0);
+  const out = bps.map((v) => Math.floor(v / 100));
+  let left = Math.round(total / 100) - out.reduce((s, v) => s + v, 0);
+  const order = bps
+    .map((v, i) => ({ i, rest: v % 100 }))
+    .sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    out[i]! += 1;
+    left -= 1;
+  }
+  return out;
+}
+
+/** A row's share: "34 %", "<1 %" for a sliver that rounds to nothing. */
+export function shareText(percent: number, bp: number): string {
+  return percent === 0 && bp > 0 ? '<1 %' : `${percent} %`;
+}
+
+/** "+₹62,000" / "−₹8,000" / "₹0": the waterfall's values, signed so colour is never alone. */
+export function signedAmount(minor: number, format: (positive: number) => string): string {
+  if (minor === 0) return format(0);
+  return `${minor > 0 ? '+' : '−'}${format(Math.abs(minor))}`;
+}
+
+/**
+ * A month's transactions: `/transactions?month=` for a month of its own, the date range for an
+ * imported month that holds the months combined into it.
+ */
+export function monthTransactionsLink(
+  items: readonly { month: string; combinedInto: string | null }[],
+  month: string,
+): string {
+  const range = monthRange(items, month);
+  return range.from === `${month}-01`
+    ? `/transactions?month=${month}`
+    : `/transactions?from=${range.from}&to=${range.to}`;
+}
+
+/** A month's dates, from the first month combined into it (an imported month) to its last day. */
+export function monthRange(
+  items: readonly { month: string; combinedInto: string | null }[],
+  month: string,
+): { from: string; to: string } {
+  const first = [
+    month,
+    ...items.filter((i) => i.combinedInto === month).map((i) => i.month),
+  ].sort()[0]!;
+  return { from: `${first}-01`, to: lastDayOfMonth(month) };
+}
+
+/** The accounts opened during a month with an opening balance (Other changes' drill). */
+export function openedInMonth<
+  A extends { openingDate: string; openingBalance: number; hideBalance: boolean },
+>(accounts: readonly A[], month: string): A[] {
+  return accounts.filter(
+    (a) => a.openingDate.slice(0, 7) === month && a.openingBalance !== 0 && !a.hideBalance,
+  );
+}

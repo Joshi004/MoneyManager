@@ -312,8 +312,11 @@ test.describe('on the Mac', () => {
     await expect(page.getByTestId('list-summary')).toHaveText('1 transaction · Spent ₹320');
     await expect(row(page, 'City Cab')).toBeVisible();
 
-    // Net worth: an account → its page (U10) → See all → its transactions (its latest month).
+    // Net worth: Cash → the Accounts list (U11) → an account's page (U10) → See all → its
+    // transactions (its latest month).
     await page.goto('/net-worth');
+    await page.getByTestId('nw-class-cash').getByRole('link').click();
+    await expect(page).toHaveURL(/\/accounts\?group=bank$/);
     await page.getByRole('link', { name: /E2E List Bank/ }).click();
     await expect(page).toHaveURL(/\/accounts\/[^/?]+$/);
     await page.getByRole('link', { name: 'See all' }).click();

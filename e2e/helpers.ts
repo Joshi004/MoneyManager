@@ -210,12 +210,6 @@ export function homeSpending(page: Page): Locator {
   return page.getByTestId('budget-summary').getByTestId('budget-spent');
 }
 
-function rupees(text: string | null): number {
-  const m = /(-?)₹([\d,]+)/.exec(text ?? '');
-  if (!m) throw new Error(`No rupee amount in: ${text}`);
-  return Number(`${m[1]}${m[2]!.replace(/,/g, '')}`);
-}
-
 /** This month's spending on Home in whole rupees: the spent amount plus what's unbudgeted. */
 export async function homeSpent(page: Page): Promise<number> {
   await expect(homeSpending(page)).toBeVisible();
@@ -308,4 +302,36 @@ export async function clearFilter(page: Page, filter: ListFilter) {
     .getByRole('group', { name: 'Filters' })
     .getByRole('button', { name: `Clear ${filter}`, exact: true })
     .click();
+}
+
+/** "₹1,234.50" → 1234.5 (the first amount in the text; "−" or "-" before it makes it negative). */
+export function rupees(text: string | null): number {
+  const m = /([-−+]?)₹([\d,]+(?:\.\d+)?)/.exec(text ?? '');
+  if (!m) throw new Error(`No amount in ${text}`);
+  const value = Number(m[2]!.replace(/,/g, ''));
+  return m[1] === '-' || m[1] === '−' ? -value : value;
+}
+
+/** Today's net worth on the Net worth page, in rupees (UX_PLAN U11). */
+export async function netWorthFigure(page: Page): Promise<number> {
+  await page.goto('/net-worth');
+  return rupees(await page.getByTestId('net-worth-total').textContent());
+}
+
+export type BridgeRow =
+  'opening' | 'saved' | 'market' | 'currency' | 'unaccounted' | 'other' | 'closing';
+
+/** A waterfall row's figure in whole rupees, signed; null for "not available" (UX_PLAN U11.4). */
+export async function bridgeValue(page: Page, row: BridgeRow): Promise<number | null> {
+  const text = await page.getByTestId('nw-bridge').getByTestId(`nw-bridge-${row}`).textContent();
+  if (text?.includes('not available')) return null;
+  return rupees(text);
+}
+
+/** A composition class's value on Net worth, in rupees (card debt as what is owed, negative). */
+export async function classValue(
+  page: Page,
+  cls: 'cash' | 'stocks' | 'funds' | 'lent' | 'other' | 'debt',
+): Promise<number> {
+  return rupees(await page.getByTestId(`nw-class-${cls}`).textContent());
 }

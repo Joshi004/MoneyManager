@@ -73,9 +73,12 @@ test('a bank account with two debit cards and its names; a credit card in its ow
     order.indexOf('account-group-wallet'),
   );
 
-  // Net worth (was Home) groups its balances too.
+  // Net worth (UX_PLAN U11.3) shows the cards as Card debt, opening Accounts at that group.
   await page.goto('/net-worth');
-  await expect(page.getByTestId('home-group-credit_card')).toBeVisible();
+  await expect(page.getByTestId('nw-class-debt')).toContainText('Card debt');
+  await page.getByTestId('nw-class-debt').getByRole('link').click();
+  await expect(page).toHaveURL(/\/accounts\?group=credit_card$/);
+  await expect(page.getByTestId('account-group-credit_card')).toBeInViewport();
 });
 
 test('digits already on another account of the same institution are refused', async ({ page }) => {

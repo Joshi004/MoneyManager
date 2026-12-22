@@ -182,6 +182,8 @@ export function screenPages(ids: {
       },
     },
     { name: 'net-worth', path: '/net-worth' },
+    // A part of Why it changed (U11.4): its drill in a sheet, or a side panel on the Mac.
+    { name: 'net-worth-part', path: '/net-worth?part=saved', act: panelOpen },
     { name: 'accounts', path: '/accounts' },
     // An account's page (U10.3): a bank account with its trend and a debit card, a credit card,
     // a foreign account; its Edit form and Update value.
@@ -216,6 +218,8 @@ export function screenPages(ids: {
     { name: 'gallery-institution-logo', path: '/dev/gallery?only=institution-logo' },
     // The account card (U10): rows, tiles, heroes and the month-end trend.
     { name: 'gallery-account-card', path: '/dev/gallery?only=account-card' },
+    // Net worth's parts (U11): the hero, the composition and the waterfall's states.
+    { name: 'gallery-net-worth', path: '/dev/gallery?only=net-worth' },
     // The Inbox's cards (U8): one per chip state; the swipe row's full swipe.
     { name: 'gallery-inbox-cards', path: '/dev/gallery?only=inbox-cards' },
     { name: 'gallery-swipe-row', path: '/dev/gallery?only=swipe-row' },

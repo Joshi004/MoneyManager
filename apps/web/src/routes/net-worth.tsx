@@ -1,62 +1,115 @@
-import { netWorth } from '@mm/core';
-import { ChevronRightIcon, PlusIcon, WalletIcon } from 'lucide-react';
-import { Link } from 'react-router';
-import { AccountCard } from '@/components/account-card';
-import { GroupSubtotal } from '@/components/accounts/group-subtotal';
-import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
-import { EmptyState, ErrorState, LoadingList } from '@/components/states';
+import {
+  addMonths,
+  bridgeFromTally,
+  currentMonth,
+  firstStoredMonth,
+  indiaToday,
+  latestMonthEnd,
+  netWorthComposition,
+  priceFreshness,
+  type BridgePart,
+} from '@mm/core';
+import { PlusIcon, WalletIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { NetWorthBridgeView } from '@/components/net-worth/bridge-card';
+import { Composition } from '@/components/net-worth/composition';
+import { NetWorthHero } from '@/components/net-worth/hero';
+import { BridgePartDetail } from '@/components/net-worth/part-detail';
+import { LargeTitleHeader } from '@/components/page-header';
+import { CardSkeleton, EmptyState, ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { GroupedList, GroupHeading } from '@/components/ui/grouped-list';
 import { Card } from '@/components/ui/misc';
+import {
+  PanelContent,
+  PanelDescription,
+  PanelHeader,
+  PanelTitle,
+  ResponsivePanel,
+} from '@/components/ui/responsive-panel';
 import { WealthSegments } from '@/components/wealth-segments';
-import { useAccounts, usePortfolio, useSettings } from '@/data';
-import { groupAccounts } from '@/lib/accounts';
-import { useMoney } from '@/lib/format';
-import { ACCOUNT_GROUP_LABEL } from '@/lib/labels';
-import { pnlClass, signedPercent } from '@/lib/portfolio';
-import { useMediaQuery } from '@/lib/use-media-query';
-import { cn } from '@/lib/utils';
+import { useAccounts, useMonth, useNetWorthMonths, usePortfolio, useSettings } from '@/data';
+import { monthLabel } from '@/lib/dates';
+import { useLayout } from '@/lib/layout';
+import { PART_LABEL, asOfText, oldestRateDate, parsePart } from '@/lib/net-worth';
+import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 
-/** Totals, net worth and the portfolio show whole units (D2); balances stay exact. */
-const WHOLE = { whole: true } as const;
+/** The history state of an entry a part's sheet was opened on (Back closes it). */
+const PART_PUSHED = 'nwPartPushed';
 
 /**
- * Net worth (UX_PLAN U4.7): what used to sit on Home below the month (net worth, the balances
- * by account type and the investments card), moved as it was. U11 redesigns the page. The
- * balances are account cards (U10): rows on phones, a grid of tiles from 640 px, each opening the
- * account's page.
+ * Net worth (SPEC §6.6 and §6.9, v0.41; UX_PLAN U11): today's figure and its change since the
+ * latest stored month-end, what it's made of, and why it changed this month (a sentence and a
+ * waterfall from last month-end to today, each part opening its drill at `?part=`). Phones and
+ * tablets: one column. The Mac: the figure and its composition on the left, the bridge (and,
+ * from Session C, the history) on the right. Balances by account live on Accounts.
  */
 export function NetWorthPage() {
   const accounts = useAccounts();
-  const { data: settings } = useSettings();
-  const base = settings?.baseCurrency ?? 'INR';
-  const wide = useMediaQuery('(min-width: 640px)');
-  const activeAccounts = (accounts.data ?? []).filter(
-    (a) => a.status === 'active' && !a.hideBalance,
-  );
+  const portfolio = usePortfolio();
+  const months = useNetWorthMonths();
+  const base = useSettings().data?.baseCurrency ?? 'INR';
+  const { layout } = useLayout();
+  const current = currentMonth();
+  const live = useMonth(current);
+  const [params, update] = useUrlParams();
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  return (
-    <div>
+  // `?part=`: a row of the waterfall pushes an entry, so Back closes the sheet; opened from a
+  // link, closing it takes the parameter off instead.
+  const part = parsePart(params.get('part'));
+  const [shownPart, setShownPart] = useState<BridgePart | null>(part);
+  if (part !== null && part !== shownPart) setShownPart(part);
+  const openPart = (next: BridgePart) => {
+    const search = new URLSearchParams(params);
+    search.set('part', next);
+    void navigate(
+      { search: `?${search.toString()}` },
+      { state: { [PART_PUSHED]: true }, preventScrollReset: true, viewTransition: false },
+    );
+  };
+  const closePart = () => {
+    const pushed = (location.state as Record<string, unknown> | null)?.[PART_PUSHED] === true;
+    if (pushed) void navigate(-1);
+    else update((p) => setOrDelete(p, 'part', null));
+  };
+
+  const header = (
+    <>
       <LargeTitleHeader title="Net worth" />
       <WealthSegments />
+    </>
+  );
 
-      <NetWorthCard base={base} />
-      <PortfolioCard />
+  if (accounts.isPending || portfolio.isPending) {
+    return (
+      <div>
+        {header}
+        <div className="flex flex-col gap-4">
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
+      </div>
+    );
+  }
+  if (accounts.isLoadingError || portfolio.isLoadingError) {
+    const failed = accounts.isLoadingError ? accounts : portfolio;
+    return (
+      <div>
+        {header}
+        <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+      </div>
+    );
+  }
 
-      <SectionTitle
-        action={
-          <Link to="/accounts" className="text-sm text-primary">
-            Manage
-          </Link>
-        }
-      >
-        Accounts
-      </SectionTitle>
-      {accounts.isPending ? (
-        <LoadingList rows={3} />
-      ) : accounts.isLoadingError ? (
-        <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
-      ) : activeAccounts.length === 0 ? (
+  const p = portfolio.data;
+  const shown = accounts.data.filter((a) => a.status === 'active' && !a.hideBalance);
+  const holdings = p.holdings.filter((h) => !h.archived);
+  if (shown.length === 0 && holdings.length === 0) {
+    return (
+      <div>
+        {header}
         <EmptyState
           icon={<WalletIcon className="size-6" />}
           title="No accounts yet"
@@ -70,120 +123,144 @@ export function NetWorthPage() {
         >
           Add your bank accounts, cards and wallets with their current balances.
         </EmptyState>
+      </div>
+    );
+  }
+
+  const composition = netWorthComposition(accounts.data, base, {
+    stocks: p.totals.equity.currentValue,
+    funds: p.totals.mf.currentValue,
+  });
+  const total = composition.total;
+  const items = months.data ?? [];
+  const freshness = priceFreshness(
+    holdings.map((h) => ({
+      instrumentId: h.instrumentId,
+      held: h.position.quantity > 0,
+      priceDate: h.priceDate,
+    })),
+    indiaToday(new Date()),
+  );
+
+  // The current month's bridge: from last month's stored figure (only once it is locked: the
+  // tally's market figure needs its Asset Value) to today's net worth.
+  const last = addMonths(current, -1);
+  const lastItem = items.find((i) => i.month === last);
+  const opening = lastItem?.status === 'locked' ? (lastItem.headline?.cashAssetEq ?? null) : null;
+  const bridge = live.data?.tally
+    ? bridgeFromTally(live.data.tally, { opening, closing: total, soFar: true })
+    : null;
+  const closeMonth = opening === null ? (firstStoredMonth(items) !== null ? last : null) : null;
+  const monthName = monthLabel(current).split(' ')[0];
+
+  const left = (
+    <div data-testid="net-worth" className="flex min-w-0 flex-col gap-4">
+      <NetWorthHero
+        total={total}
+        base={base}
+        since={latestMonthEnd(items, current)}
+        asOf={asOfText(freshness.asOf, oldestRateDate(accounts.data, base))}
+        unconverted={composition.unconverted.length}
+        missingPrices={!p.totals.all.complete}
+      />
+      <Composition
+        composition={composition}
+        base={base}
+        portfolio={{ stocks: p.totals.equity, funds: p.totals.mf }}
+      />
+    </div>
+  );
+
+  const why = (
+    <SectionCard id="nw-why" title="Why it changed" subtitle={`${monthName} so far`}>
+      {bridge ? (
+        <NetWorthBridgeView
+          bridge={bridge}
+          base={base}
+          openingMonth={last}
+          closingLabel="Today"
+          closeMonth={closeMonth}
+          onPart={openPart}
+        />
+      ) : live.isLoadingError || months.isLoadingError ? (
+        <ErrorState
+          error={live.error ?? months.error}
+          onRetry={() => {
+            void live.refetch();
+            void months.refetch();
+          }}
+        />
       ) : (
-        <div className="flex flex-col gap-5">
-          {groupAccounts(activeAccounts).map((g) => (
-            <section
-              key={g.type}
-              aria-labelledby={`net-worth-group-${g.type}`}
-              className="flex flex-col gap-1.5"
-            >
-              <div data-testid={`home-group-${g.type}`}>
-                <GroupHeading
-                  id={`net-worth-group-${g.type}`}
-                  title={ACCOUNT_GROUP_LABEL[g.type]}
-                  action={<GroupSubtotal group={g} base={base} />}
-                />
-              </div>
-              {wide ? (
-                <div className="grid grid-cols-2 gap-3">
-                  {g.accounts.map((a) => (
-                    <AccountCard
-                      key={a.id}
-                      account={a}
-                      density="tile"
-                      base={base}
-                      to={`/accounts/${a.id}`}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <GroupedList>
-                  {g.accounts.map((a) => (
-                    <AccountCard key={a.id} account={a} base={base} to={`/accounts/${a.id}`} />
-                  ))}
-                </GroupedList>
-              )}
-            </section>
-          ))}
+        <CardSkeleton className="border-0 p-0" />
+      )}
+    </SectionCard>
+  );
+
+  return (
+    <div>
+      {header}
+      {layout === 'desktop' ? (
+        <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-6">
+          {left}
+          <div className="flex min-w-0 flex-col gap-4">{why}</div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {left}
+          {why}
         </div>
       )}
-    </div>
-  );
-}
 
-/** Net worth (SPEC §6.6, v0.21): cash + the portfolio + other assets, at current rates and prices. */
-function NetWorthCard({ base }: { base: string }) {
-  const accounts = useAccounts();
-  const portfolio = usePortfolio();
-  const money = useMoney();
-  if (!accounts.data || !portfolio.data) return null;
-  const p = portfolio.data;
-  const w = netWorth(accounts.data, base, p.totals.all.currentValue);
-  const line = (label: string, value: number) => (
-    <div className="flex justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="whitespace-nowrap tabular-nums">{money(value, base, WHOLE)}</span>
-    </div>
-  );
-  return (
-    <Card className="space-y-2 p-4" data-testid="net-worth">
-      <p className="text-sm text-muted-foreground">Net worth</p>
-      <div
-        className="text-2xl font-semibold whitespace-nowrap tabular-nums"
-        data-testid="net-worth-total"
+      <ResponsivePanel
+        open={part !== null && bridge !== null}
+        onOpenChange={(open) => !open && closePart()}
+        history={false}
+        desktop="side"
+        detents="medium-large"
       >
-        {money(w.total, base, WHOLE)}
-      </div>
-      <div className="space-y-1 text-sm">
-        {line('Cash', w.cash)}
-        {line('Investments', w.investments)}
-        {w.other !== 0 ? line('Other assets', w.other) : null}
-      </div>
-      {!p.totals.all.complete || w.unconverted.length > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {!p.totals.all.complete ? 'Holdings without a price are left out. ' : ''}
-          {w.unconverted.length > 0
-            ? `${w.unconverted.length} ${w.unconverted.length === 1 ? 'account has' : 'accounts have'} no exchange rate yet.`
-            : ''}
-        </p>
-      ) : null}
-    </Card>
+        <PanelContent>
+          {shownPart && bridge ? (
+            <>
+              <PanelHeader>
+                <PanelTitle>{PART_LABEL[shownPart]}</PanelTitle>
+                <PanelDescription>{monthName} so far</PanelDescription>
+              </PanelHeader>
+              <BridgePartDetail
+                part={shownPart}
+                month={current}
+                bridge={bridge}
+                base={base}
+                items={items}
+              />
+            </>
+          ) : null}
+        </PanelContent>
+      </ResponsivePanel>
+    </div>
   );
 }
 
-/** The portfolio at a glance (SPEC v0.13): shown once there are investments; opens Investments. */
-function PortfolioCard() {
-  const portfolio = usePortfolio();
-  const money = useMoney();
-  const p = portfolio.data;
-  if (!p || p.holdings.every((h) => h.archived)) return null;
-  const all = p.totals.all;
+/** A card with a title (h2) and a muted subtitle beside it. */
+function SectionCard({
+  id,
+  title,
+  subtitle,
+  children,
+}: {
+  id: string;
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
   return (
-    <>
-      <SectionTitle>Investments</SectionTitle>
-      <Link to="/investments" className="block" data-testid="home-portfolio">
-        <Card className="flex min-h-16 items-center gap-3 p-4 hover:bg-accent/60">
-          <span className="flex-1">
-            <span className="block text-sm text-muted-foreground">
-              Stocks and funds · invested {money(all.invested, p.currency, WHOLE)}
-            </span>
-            <span className="block text-xl font-semibold whitespace-nowrap tabular-nums">
-              {money(all.currentValue, p.currency, WHOLE)}
-            </span>
-          </span>
-          <span
-            className={cn(
-              'text-right text-sm whitespace-nowrap tabular-nums',
-              pnlClass(all.unrealizedPnl),
-            )}
-          >
-            {money(all.unrealizedPnl, p.currency, { signed: true, whole: true })}
-            <span className="block">{signedPercent(all.growthBp)}</span>
-          </span>
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
-        </Card>
-      </Link>
-    </>
+    <Card className="flex flex-col gap-3 p-4 pointer-fine:p-3" aria-labelledby={id}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h2 id={id} className="text-headline font-semibold">
+          {title}
+        </h2>
+        {subtitle ? <p className="text-subhead text-muted-foreground">{subtitle}</p> : null}
+      </div>
+      {children}
+    </Card>
   );
 }

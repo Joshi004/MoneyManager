@@ -1,7 +1,7 @@
 import { accountsSummary } from '@mm/core';
 import { ChevronDownIcon, PlusIcon, WalletIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { Outlet, useMatch, useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router';
 import { AccountCard } from '@/components/account-card';
 import { AccountForm } from '@/components/accounts/account-form';
 import { GroupSubtotal } from '@/components/accounts/group-subtotal';
@@ -157,6 +157,8 @@ function AccountsBody({ selectedId, onAdd }: { selectedId: string | null; onAdd:
     />
   );
 
+  useScrollToGroup(accounts.isSuccess);
+
   if (accounts.isPending) return <LoadingList />;
   if (accounts.isLoadingError)
     return <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />;
@@ -183,6 +185,7 @@ function AccountsBody({ selectedId, onAdd }: { selectedId: string | null; onAdd:
           <GroupedList
             key={g.type}
             data-testid={`account-group-${g.type}`}
+            className="scroll-mt-20"
             title={`${ACCOUNT_GROUP_LABEL[g.type]} (${g.accounts.length})`}
             action={<GroupSubtotal group={g} base={base} />}
           >
@@ -260,4 +263,21 @@ function Summary({ accounts, base }: { accounts: AccountWithBalance[]; base: str
       ) : null}
     </div>
   );
+}
+
+/**
+ * `?group=<type>` (Net worth's class rows, UX_PLAN U11.3): once the list has loaded, scroll that
+ * group into view, once per visit.
+ */
+function useScrollToGroup(ready: boolean) {
+  const [params] = useSearchParams();
+  const group = params.get('group');
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !group || done.current === group) return;
+    done.current = group;
+    document
+      .querySelector(`[data-testid="account-group-${CSS.escape(group)}"]`)
+      ?.scrollIntoView({ block: 'start' });
+  }, [ready, group]);
 }

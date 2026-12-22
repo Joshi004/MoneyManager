@@ -162,9 +162,11 @@ test('a pending fund buy’s units are entered on the fund’s page', async ({ p
 test('Net worth links to Investments; the phone layout fits; the CSV names the holding', async ({
   page,
 }) => {
+  // Net worth's Stocks row opens Investments at its type (UX_PLAN U11.3).
   await page.goto('/net-worth');
-  await page.getByTestId('home-portfolio').click();
-  await expect(page).toHaveURL(/\/investments$/);
+  await expect(page.getByTestId('nw-class-stocks')).toContainText('Invested');
+  await page.getByTestId('nw-class-stocks').getByRole('link').click();
+  await expect(page).toHaveURL(/\/investments\?type=equity$/);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/investments');

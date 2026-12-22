@@ -6,8 +6,15 @@ import {
   changeText,
   dayMonth,
   monthEndLabel,
+  monthRange,
+  monthTransactionsLink,
   oldestRateDate,
+  openedInMonth,
+  parsePart,
   parseRange,
+  shareText,
+  signedAmount,
+  wholePercents,
   scalePercent,
   waterfallRows,
 } from './net-worth';
@@ -138,5 +145,58 @@ describe('texts', () => {
   it('links each class to its place', () => {
     expect(CLASS_LINK.stocks).toBe('/investments?type=equity');
     expect(CLASS_LINK.debt).toBe('/accounts?group=credit_card');
+  });
+});
+
+describe('sheets and links', () => {
+  it('reads ?part=', () => {
+    expect(parsePart('saved')).toBe('saved');
+    expect(parsePart('other')).toBe('other');
+    expect(parsePart('everything')).toBeNull();
+    expect(parsePart(null)).toBeNull();
+  });
+
+  it('rounds shares to whole percents that add up to 100', () => {
+    expect(wholePercents([3_449, 3_149, 2_449, 153, 800])).toEqual([35, 31, 24, 2, 8]);
+    expect(wholePercents([9_960, 40])).toEqual([100, 0]);
+    expect(wholePercents([])).toEqual([]);
+    expect(shareText(0, 40)).toBe('<1 %');
+    expect(shareText(34, 3_400)).toBe('34 %');
+  });
+
+  it('signs amounts with a real minus', () => {
+    const f = (m: number) => `₹${m / 100}`;
+    expect(signedAmount(62_000_00, f)).toBe('+₹62000');
+    expect(signedAmount(-8_000_00, f)).toBe('−₹8000');
+    expect(signedAmount(0, f)).toBe('₹0');
+  });
+
+  it("links to a month's transactions, or the range of a combined month", () => {
+    const items = [
+      { month: '2019-03', combinedInto: null },
+      { month: '2019-02', combinedInto: '2019-03' },
+      { month: '2019-01', combinedInto: null },
+    ];
+    expect(monthTransactionsLink(items, '2019-01')).toBe('/transactions?month=2019-01');
+    expect(monthTransactionsLink(items, '2019-03')).toBe(
+      '/transactions?from=2019-02-01&to=2019-03-31',
+    );
+    expect(monthRange(items, '2019-01')).toEqual({ from: '2019-01-01', to: '2019-01-31' });
+  });
+
+  it('lists the accounts opened in a month with an opening balance', () => {
+    const a = (id: string, openingDate: string, openingBalance: number, hideBalance = false) => ({
+      id,
+      openingDate,
+      openingBalance,
+      hideBalance,
+    });
+    const list = [
+      a('new', '2026-12-04', 40_000_00),
+      a('zero', '2026-12-05', 0),
+      a('old', '2026-11-30', 10_000_00),
+      a('hidden', '2026-12-01', 5_00, true),
+    ];
+    expect(openedInMonth(list, '2026-12').map((x) => x.id)).toEqual(['new']);
   });
 });
