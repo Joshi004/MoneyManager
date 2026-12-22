@@ -43,12 +43,13 @@
 | U12 | Investments (was Portfolio) | M | U4 | 🔍 | |
 | U13 | Stats (was Reports) | L | U11 | 🔍 | |
 | U14 | Month close | M | U5, U10, U11 | 🔍 | |
+| U7b | Add: may already be recorded | S | U7, U14 | ⬜ | |
 | U15 | Categories, Settings, Backup & export, System status | M | U4 | ⬜ | |
 | U16 | Final pass: accessibility, performance, consistency | M | U1–U15 | ⬜ | |
 
 **Status values** as in IMPLEMENTATION_PLAN.md: ⬜ Not started · 🟨 In progress · ⏸️ Waiting on owner · 🔍 Ready for your review · ✅ Done.
 
-**Build order:** U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U11 → U12 → U13 → U14 → U15 → U16.
+**Build order:** U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U11 → U12 → U13 → U14 → U7b → U15 → U16.
 
 **Why this order**
 1. **U0 first.** A handful of choices (§7) shape every screen: the tab bar, what Add offers, how budgets behave, where logos come from. Settling them once avoids rebuilding screens.
@@ -2307,6 +2308,61 @@ Details ›                 accounts, tally, rates, prices (today's tables)
   - Session C (for D): the month page is done (review, open month, imported month, ⋯ Unlock); `unlockMonth` is the E2E helper. 31 leaves **M−3 locked** (re-locked by its unlock test). 09's list checks ("Imported"/"Locked" badges, `month-imported`) and 07's `/months` "Locked" check still run against today's list. DESIGN.md §4 should name core's `month-review.ts` and the `sideEffects` flag; §7 the `components/month-review/` files and `data/month-review.ts` (imported directly, not via `@/data`).
   - Session D: `groupMonths(useMonths().data, todayLocal())` → `recent`, `years`, `imported` (label, open count); rows carry `netWorth`, `change`, `status` (`ready` links to the checklist).
   - For U15/U16: U14 is complete (🔍). Month-close pages are lazy (`months`, `month-close` chunks). E2E finds list rows by their month name and `month-status`; the imported group by `months-imported` / "2019 · imported". U16's consistency pass: section headings in the checklist (`text-headline`), the Ready to close chip's weight, the review's two-column cards. The Worker-CPU follow-ups above (`PUT …/snapshots`, `GET /api/reports` for the review) belong with Phase 14's measurement.
+- Owner verified on:
+
+---
+
+## Phase U7b: Add: may already be recorded
+
+**Status:** ⬜ · **Size:** S · **Depends on:** U7, U14 (built after it, in its own session) · **Decisions:** SPEC v0.47 (owner, 2026-12-23)
+
+### In plain words
+When you add a transaction by hand that is already in the ledger, for example one you confirmed from the Inbox earlier, the Add form points it out above the save button: "May already be recorded: Swiggy · ₹450 · 21 Dec". Tap it to open that transaction; or save anyway, since two purchases of the same amount on the same day are common. Nothing is ever blocked.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- Deduplication has three layers (SPEC §6.7): raw text within 24 hours (server), grouping of pending messages (`packages/parsers/src/group.ts`, twins and re-sent alerts), and the Inbox's **Possible duplicate · Merge** against the ledger: `mergeCandidates` (`packages/parsers/src/items.ts`). The last one runs only in the Inbox, so a transaction already in the ledger can be typed again in Add without a word. A bank that only sends push notifications (Mashreq) makes manual entry and capture overlap more.
+- `mergeCandidates(item, transactions)`: the same reference number (6+ characters), else the same amount, the same account on either side and a date within ±2 days. The Inbox feeds it `useTransactions({ from: date−2, to: date+2, limit: 1000 })` (`routes/inbox.tsx`).
+- The Add form: `components/transaction-form/use-transaction-form.ts` (`submit`, `evaluateAmount`, `existing`, `inbox`) and `transaction-form.tsx` (the footer with the save button; the locked-month footnote is the style to follow). Leaving with unsaved input already asks "Discard changes?" (`routes/transaction-form.tsx`).
+
+### Design
+```
+            [ Food ] [ Transport ] …
+May already be recorded: Swiggy · ₹450 · 21 Dec  (and 1 more)
+[            Add expense            ]
+```
+- Add only: not on Edit (it would match itself), not when opened from the Inbox (it has Merge).
+- Checked once an amount parses and an account and date are set; updates as they change, and again after ⌘Enter (save and add another).
+- The match names the merchant, else the category (a transfer: its two accounts), the amount with its currency, and the date. With several, the closest date first, then "and N more".
+
+### Scope
+**In:** a pure `possibleDuplicates` in core shared by Add and the Inbox; the line on Add; tests; docs.
+**Out:** matching other pending Inbox items from Add (the Inbox flags those once one is confirmed); a reference field on the form; any change to the Inbox's behaviour.
+
+### 🤖 Agent checklist
+- [ ] U7b.1 Core: `packages/core/src/duplicates.ts` → `possibleDuplicates(draft: { date, amount, accountId, counterAccountId, refNo? }, transactions)`, the body of `mergeCandidates` moved unchanged; exported from `index.ts`; `mergeCandidates` calls it. Tests: reference match; amount and account within 2 days; 3 days off excluded; the counter-account side; a null amount and another account give none.
+- [ ] U7b.2 Form hook: on Add without `inbox`, `useTransactions({ from: date−2, to: date+2, limit: 1000 })` from `@/data` (R18), enabled once an account and date are set; `duplicates` derived with the parsed amount, sorted by distance in days; exposed on the hook.
+- [ ] U7b.3 Form UI: the line above the save button (`text-footnote text-muted-foreground`, `data-testid="maybe-duplicate"`), the match a link to `/transactions/:id`; whole line within the footer at 375 px.
+- [ ] U7b.4 E2E in `25-add-edit.spec.ts`: shown for the same amount and account a day apart, and Save still adds; not shown for another amount, another account, 3 days apart, or on Edit; the link opens the match after "Discard changes?". Specs 18 and 26 still pass unchanged.
+- [ ] U7b.5 `pnpm screens` (phone and Mac, Add with the line); DESIGN.md (the Add form, deduplication); completion record; status 🔍.
+
+### 🧪 How you verify
+1. Add an expense of ₹450 on an account; open Add again with ₹450 on the same account for yesterday → the line names the first one.
+2. Tap it → "Discard changes?" → the existing transaction opens.
+3. Add again and save anyway → both are in the list.
+4. Change the amount or account, or the date to 3 days away → the line goes.
+5. Edit a transaction, and confirm a message from the Inbox → no line.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Checks:
+- Known issues / follow-ups:
+- Notes for the next phase:
 - Owner verified on:
 
 ---
