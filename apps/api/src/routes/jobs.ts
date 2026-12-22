@@ -2,13 +2,15 @@ import {
   JOB_NAMES,
   JobNameSchema,
   validationError,
+  type CaptureChannel,
+  type InboxChannel,
   type JobInfo,
   type JobRun,
   type JobsResponse,
 } from '@mm/core';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, max } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { jobRuns, type JobRunRow } from '../db/schema';
+import { jobRuns, rawMessages, type JobRunRow } from '../db/schema';
 import type { AppEnv } from '../env';
 import { JOBS, runJob } from '../jobs/registry';
 import { getDb } from '../lib/db';
@@ -17,7 +19,13 @@ export const jobsRoute = new Hono<AppEnv>();
 
 const toRun = ({ createdAt: _createdAt, ...run }: JobRunRow): JobRun => run;
 
-/** Each job's last run and last success, plus the most recent runs (System status). */
+/** The channels in the order System status lists them (SPEC §7.6, v0.48). */
+const CAPTURE_CHANNELS: InboxChannel[] = ['shortcut', 'mac', 'paste'];
+
+/**
+ * Each job's last run and last success, the most recent runs, and when the newest message from
+ * each capture channel was received (System status).
+ */
 jobsRoute.get('/', async (c) => {
   const db = getDb(c.env.DB);
   const jobs: JobInfo[] = await Promise.all(
@@ -41,8 +49,19 @@ jobsRoute.get('/', async (c) => {
       };
     }),
   );
-  const recent = await db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(20);
-  const body: JobsResponse = { jobs, recent: recent.map(toRun) };
+  const [recent, latest] = await Promise.all([
+    db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(20),
+    db
+      .select({ channel: rawMessages.channel, lastReceivedAt: max(rawMessages.receivedAt) })
+      .from(rawMessages)
+      .where(isNull(rawMessages.deletedAt))
+      .groupBy(rawMessages.channel),
+  ]);
+  const capture: CaptureChannel[] = CAPTURE_CHANNELS.map((channel) => ({
+    channel,
+    lastReceivedAt: latest.find((l) => l.channel === channel)?.lastReceivedAt ?? null,
+  }));
+  const body: JobsResponse = { jobs, recent: recent.map(toRun), capture };
   return c.json(body);
 });
 

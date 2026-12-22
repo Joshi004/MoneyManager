@@ -104,7 +104,7 @@ export function MorePage() {
           to="/more/system"
           icon={<Tile icon={ActivityIcon} />}
           title="System status"
-          detail={jobs.data ? jobsSummary(jobs.data.jobs) : 'Exchange rates and price jobs'}
+          detail={jobs.data ? jobsSummary(jobs.data.jobs, now) : 'Exchange rates and price jobs'}
         />
         <Row
           onClick={() => {

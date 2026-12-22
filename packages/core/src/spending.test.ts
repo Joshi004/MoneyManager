@@ -6,6 +6,7 @@ import {
   cumulativeDaily,
   homeLines,
   limitPaceSeries,
+  categoryMonthAmounts,
   rollUpSpending,
   topLevelResolver,
 } from './spending';
@@ -108,6 +109,37 @@ describe('rollUpSpending', () => {
 
   it('returns [] for no spending', () => {
     expect(rollUpSpending([], categories)).toEqual([]);
+  });
+});
+
+describe('categoryMonthAmounts (v0.48)', () => {
+  it("gives top-level totals equal to rollUpSpending and each sub-category's own amount", () => {
+    const byCategory = [
+      { categoryId: 'delivery', amount: 400_00 },
+      { categoryId: 'groceries', amount: 1_200_00 },
+      { categoryId: 'food', amount: 100_00 },
+      { categoryId: 'travel', amount: 300_00 },
+      { categoryId: 'health', amount: 10_00 },
+      { categoryId: 'health', amount: -10_00 },
+      { categoryId: null, amount: 20_00 },
+      { categoryId: 'gone', amount: 5_00 },
+      { categoryId: UNCATEGORIZED_ID, amount: 30_00 },
+    ];
+    const amounts = categoryMonthAmounts(byCategory, categories);
+    // rollUpSpending lists rows without a category apart from Uncategorized's own; here they add up.
+    const rolled = new Map<string, number>();
+    for (const total of rollUpSpending(byCategory, categories)) {
+      const id = total.categoryId ?? UNCATEGORIZED_ID;
+      rolled.set(id, (rolled.get(id) ?? 0) + total.amount);
+    }
+    for (const [id, amount] of rolled) expect(amounts.get(id)).toBe(amount);
+    expect(Object.fromEntries(amounts)).toEqual({
+      food: 1_700_00,
+      delivery: 400_00,
+      groceries: 1_200_00,
+      travel: 300_00,
+      [UNCATEGORIZED_ID]: 55_00,
+    });
   });
 });
 

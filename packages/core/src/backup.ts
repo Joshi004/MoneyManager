@@ -99,3 +99,18 @@ export function backupSql(tables: readonly ExportedTable[], createdAt: string): 
   }
   return `${lines.join('\n')}\n`;
 }
+
+/** The in-app backup reads as Overdue after this many days (SPEC §6.10, v0.48). */
+export const BACKUP_STALE_DAYS = 30;
+
+export type BackupFreshness = 'never' | 'fresh' | 'stale';
+
+/**
+ * How recent the last backup downloaded from the app is (`settings.lastBackupAt`): none yet,
+ * within `BACKUP_STALE_DAYS`, or older (Overdue). An unreadable time counts as never.
+ */
+export function backupFreshness(lastBackupAt: string | null, now: number): BackupFreshness {
+  const at = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
+  if (Number.isNaN(at)) return 'never';
+  return now - at > BACKUP_STALE_DAYS * 86_400_000 ? 'stale' : 'fresh';
+}

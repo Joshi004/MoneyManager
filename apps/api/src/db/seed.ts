@@ -24,9 +24,12 @@ export function seedStatements(now: string): string[] {
     (c) =>
       `UPDATE categories SET icon = ${q(c.icon)}, color = ${q(c.color)}, updated_at = ${q(now)} WHERE id = ${q(c.id)} AND icon IS NULL AND color IS NULL;`,
   );
-  const settings = Object.entries(DEFAULT_SETTINGS).map(
-    ([key, value]) =>
-      `INSERT OR IGNORE INTO settings (id, key, value, created_at, updated_at, deleted_at) VALUES (${q(SETTING_IDS[key] ?? key)}, ${q(key)}, ${q(JSON.stringify(value))}, ${q(now)}, ${q(now)}, NULL);`,
-  );
+  // A null default (lastBackupAt, v0.48) has no row until it is first written.
+  const settings = Object.entries(DEFAULT_SETTINGS)
+    .filter(([, value]) => value !== null)
+    .map(
+      ([key, value]) =>
+        `INSERT OR IGNORE INTO settings (id, key, value, created_at, updated_at, deleted_at) VALUES (${q(SETTING_IDS[key] ?? key)}, ${q(key)}, ${q(JSON.stringify(value))}, ${q(now)}, ${q(now)}, NULL);`,
+    );
   return [...categories, ...styles, ...settings];
 }

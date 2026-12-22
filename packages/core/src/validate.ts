@@ -260,6 +260,7 @@ function validateTrade(draft: TxnDraft, account: RuleAccount, ctx: TxnRuleContex
 /** Rules for creating a category. Returns the kind the new category gets. */
 export function validateCategoryCreate(
   input: {
+    name?: string | undefined;
     kind?: 'expense' | 'income' | undefined;
     parentId?: string | null | undefined;
     color?: string | null | undefined;
@@ -285,7 +286,41 @@ export function validateCategoryCreate(
       'kind',
     );
   }
+  if (input.name !== undefined) assertNotReservedName(input.name, parent);
   return parent.kind;
+}
+
+/**
+ * "Other" is reserved as a sub-category name (SPEC §6.2, v0.48): the sub-level Other is the
+ * parent itself (D4). Top-level names are unaffected.
+ */
+export function assertNotReservedName(name: string, parent: Pick<Category, 'name'>): void {
+  if (name.trim().toLowerCase() === 'other') {
+    throw validationError(`“Other” already means ${parent.name} itself`, 'name');
+  }
+}
+
+/**
+ * A new order for a group of siblings (SPEC §6.2, v0.48) must hold exactly the group's active,
+ * non-system categories, once each; otherwise the list changed meanwhile.
+ */
+export function validateCategoryOrder(
+  ids: readonly string[],
+  siblings: readonly Pick<Category, 'id' | 'isSystem' | 'archivedAt' | 'deletedAt'>[],
+): void {
+  const expected = new Set(
+    siblings
+      .filter((c) => !c.isSystem && c.archivedAt === null && c.deletedAt === null)
+      .map((c) => c.id),
+  );
+  const given = new Set(ids);
+  if (
+    given.size !== ids.length ||
+    given.size !== expected.size ||
+    ids.some((id) => !expected.has(id))
+  ) {
+    throw conflict('The categories changed. Reload and try again', 'ids');
+  }
 }
 
 /**
@@ -299,11 +334,20 @@ export function validateCategoryUpdate(
     archived?: boolean | undefined;
     color?: string | null | undefined;
   },
+  /** A sub-category's parent, for the reserved-name rule. */
+  parent?: Pick<Category, 'name'>,
 ): void {
   if (category.isSystem && (update.name !== undefined || update.archived !== undefined)) {
     throw conflict(`${category.name} is a system category and can't be renamed or archived`);
   }
   if (category.parentId !== null && update.color) throw subCategoryColor();
+  if (
+    category.parentId !== null &&
+    update.name !== undefined &&
+    update.name.trim().toLowerCase() !== category.name.trim().toLowerCase()
+  ) {
+    assertNotReservedName(update.name, parent ?? { name: 'the category' });
+  }
 }
 
 /** A sub-category shares its parent's colour (SPEC §6.2, v0.32); its icon can be its own. */

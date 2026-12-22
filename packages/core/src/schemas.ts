@@ -227,12 +227,15 @@ export type Transaction = z.infer<typeof TransactionSchema>;
 export const SettingsSchema = z.object({
   baseCurrency: z.string(),
   digitGrouping: DigitGroupingSchema,
+  /** When a backup was last downloaded from the app, on any device (SPEC §6.10, v0.48). */
+  lastBackupAt: z.string().nullable(),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
   baseCurrency: 'INR',
   digitGrouping: DEFAULT_DIGIT_GROUPING,
+  lastBackupAt: null,
 };
 
 // ---------- API inputs ----------
@@ -296,6 +299,27 @@ export const CategoryUpdateSchema = z.object({
   color: CategoryColorSchema.nullable().optional(),
 });
 export type CategoryUpdate = z.input<typeof CategoryUpdateSchema>;
+
+/** The most ids `PUT /api/categories/order` takes (D1 allows 100 bound parameters a query). */
+export const CATEGORY_ORDER_MAX = 90;
+
+/**
+ * A new order for one group of siblings (SPEC §6.2, v0.48): the top-level categories of a kind
+ * (`parentId` null, `kind` required) or one category's sub-categories. `ids` must be exactly the
+ * group's active, non-system categories.
+ */
+export const CategoryOrderSchema = z
+  .object({
+    parentId: IdSchema.nullable(),
+    kind: z.enum(['expense', 'income']).optional(),
+    ids: z.array(IdSchema).min(1).max(CATEGORY_ORDER_MAX),
+  })
+  .superRefine((value, ctx) => {
+    if (value.parentId === null && !value.kind) {
+      ctx.addIssue({ code: 'custom', path: ['kind'], message: 'Choose expense or income' });
+    }
+  });
+export type CategoryOrder = z.infer<typeof CategoryOrderSchema>;
 
 export const TransactionCreateSchema = z.object({
   id: IdSchema.optional(),
@@ -391,6 +415,8 @@ export const SettingsUpdateSchema = z
   .object({
     baseCurrency: CurrencySchema,
     digitGrouping: DigitGroupingSchema,
+    /** Written by the app once a backup file is saved (v0.48). */
+    lastBackupAt: IsoDateTimeSchema.transform((s) => new Date(s).toISOString()),
   })
   .partial();
 export type SettingsUpdate = z.input<typeof SettingsUpdateSchema>;
@@ -571,9 +597,17 @@ export interface JobInfo {
   lastSuccessAt: string | null;
 }
 
+/** When the newest stored bank message from a channel was received (System status, v0.48). */
+export interface CaptureChannel {
+  channel: InboxChannel;
+  lastReceivedAt: string | null;
+}
+
 export interface JobsResponse {
   jobs: JobInfo[];
   recent: JobRun[];
+  /** Every channel, in the order shortcut, mac, paste. */
+  capture: CaptureChannel[];
 }
 
 // ---------- Portfolio (Phase 7.7, SPEC §6.6 "Portfolio screen") ----------

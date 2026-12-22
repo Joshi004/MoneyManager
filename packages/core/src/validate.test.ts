@@ -6,6 +6,7 @@ import {
   validateAccountDigits,
   validateAccountUpdate,
   validateCategoryCreate,
+  validateCategoryOrder,
   validateCategoryUpdate,
   validateTransaction,
   type DigitAccount,
@@ -349,6 +350,60 @@ describe('category rules', () => {
       errorOf(() => validateCategoryCreate({ parentId: 'food', color: 'c3' }, category())).field,
     ).toBe('color');
     expect(validateCategoryCreate({ kind: 'expense', color: 'c3' }, undefined)).toBe('expense');
+  });
+
+  it('reserves “Other” as a sub-category name, not a top-level one (v0.48)', () => {
+    const e = errorOf(() =>
+      validateCategoryCreate({ name: ' other ', parentId: 'food' }, category()),
+    );
+    expect(e).toEqual({
+      code: 'VALIDATION_ERROR',
+      message: '“Other” already means Food itself',
+      field: 'name',
+    });
+    expect(validateCategoryCreate({ name: 'Other', kind: 'expense' }, undefined)).toBe('expense');
+    expect(validateCategoryCreate({ name: 'Others', parentId: 'food' }, category())).toBe(
+      'expense',
+    );
+
+    const sub = category({ id: 'fuel', name: 'Fuel', parentId: 'transport' });
+    expect(
+      errorOf(() => validateCategoryUpdate(sub, { name: 'OTHER' }, { name: 'Transport' })).message,
+    ).toBe('“Other” already means Transport itself');
+    expect(() => validateCategoryUpdate(category(), { name: 'Other' })).not.toThrow();
+    // A sub-category called Other before v0.48 can still change case or be restyled.
+    const old = category({ id: 'o', name: 'Other', parentId: 'transport' });
+    expect(() => validateCategoryUpdate(old, { name: 'other' })).not.toThrow();
+    expect(() => validateCategoryUpdate(old, { archived: true })).not.toThrow();
+  });
+});
+
+describe('validateCategoryOrder (v0.48)', () => {
+  const siblings = [
+    category({ id: 'a' }),
+    category({ id: 'b' }),
+    category({ id: 'c' }),
+    category({ id: 'gone', archivedAt: '2026-12-01T00:00:00.000Z' }),
+    category({ id: 'sys', isSystem: true }),
+  ];
+  it('accepts exactly the active, non-system siblings in any order', () => {
+    expect(() => validateCategoryOrder(['c', 'a', 'b'], siblings)).not.toThrow();
+  });
+  it('refuses a missing, extra, repeated, archived or system id', () => {
+    for (const ids of [
+      ['a', 'b'],
+      ['a', 'b', 'c', 'd'],
+      ['a', 'b', 'b'],
+      ['a', 'b', 'c', 'gone'],
+      ['a', 'b', 'c', 'sys'],
+      ['a', 'b', 'c', 'c'],
+    ]) {
+      expect(errorOf(() => validateCategoryOrder(ids, siblings))).toEqual({
+        code: 'CONFLICT',
+        message: 'The categories changed. Reload and try again',
+        field: 'ids',
+      });
+    }
   });
 });
 

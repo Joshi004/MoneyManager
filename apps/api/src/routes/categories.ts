@@ -1,11 +1,13 @@
 import {
   CategoryCreateSchema,
+  CategoryOrderSchema,
   CategoryUpdateSchema,
   conflict,
   newId,
   notFound,
   nowIso,
   validateCategoryCreate,
+  validateCategoryOrder,
   validateCategoryUpdate,
   validationError,
 } from '@mm/core';
@@ -51,15 +53,48 @@ async function assertUniqueName(
   if (clash.length > 0) throw conflict(`A category called "${name}" already exists`, 'name');
 }
 
-/** Every category, including archived ones (the UI hides archived ones from pickers). */
-categoriesRoute.get('/', async (c) => {
-  const db = getDb(c.env.DB);
-  const rows = await db
+/** A category's siblings: the same parent; at the top level, the same kind (or both). */
+function siblingsOf(parentId: string | null, kind: string) {
+  return and(
+    isNull(categories.deletedAt),
+    parentId ? eq(categories.parentId, parentId) : isNull(categories.parentId),
+    parentId ? undefined : sql`${categories.kind} IN (${kind}, 'both')`,
+  );
+}
+
+const listCategories = (db: Db) =>
+  db
     .select()
     .from(categories)
     .where(isNull(categories.deletedAt))
     .orderBy(categories.isSystem, categories.kind, categories.sortOrder, categories.name);
-  return c.json(rows);
+
+/** Every category, including archived ones (the UI hides archived ones from pickers). */
+categoriesRoute.get('/', async (c) => c.json(await listCategories(getDb(c.env.DB))));
+
+/**
+ * A new order for one group of siblings (SPEC §6.2, v0.48): `ids` must be exactly the group's
+ * active, non-system categories (else 409); positions are written in one batch, all or nothing.
+ * Answers with every category, as `GET /`.
+ */
+categoriesRoute.put('/order', validate('json', CategoryOrderSchema), async (c) => {
+  const input = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  if (input.parentId) {
+    const parent = await findCategory(db, input.parentId);
+    if (parent.parentId !== null) throw validationError('Not a top-level category', 'parentId');
+  }
+  const siblings = await db
+    .select()
+    .from(categories)
+    .where(siblingsOf(input.parentId, input.kind ?? 'expense'));
+  validateCategoryOrder(input.ids, siblings);
+  const now = nowIso();
+  const [first, ...rest] = input.ids.map((id, i) =>
+    db.update(categories).set({ sortOrder: i, updatedAt: now }).where(eq(categories.id, id)),
+  );
+  await db.batch([first!, ...rest]);
+  return c.json(await listCategories(db));
 });
 
 categoriesRoute.post('/', validate('json', CategoryCreateSchema), async (c) => {
@@ -110,7 +145,8 @@ categoriesRoute.patch('/:id', validate('json', CategoryUpdateSchema), async (c) 
   const input = c.req.valid('json');
   const db = getDb(c.env.DB);
   const category = await findCategory(db, c.req.param('id'));
-  validateCategoryUpdate(category, input);
+  const parent = category.parentId ? await findCategory(db, category.parentId) : undefined;
+  validateCategoryUpdate(category, input, parent);
 
   if (input.name !== undefined && input.name.toLowerCase() !== category.name.toLowerCase()) {
     await assertUniqueName(db, input.name, category.parentId, category.kind, category.id);
@@ -118,19 +154,30 @@ categoriesRoute.patch('/:id', validate('json', CategoryUpdateSchema), async (c) 
   const now = nowIso();
   let archivedAt = category.archivedAt;
   if (input.archived === true && !archivedAt) archivedAt = now;
+  let sortOrder = input.sortOrder;
   if (input.archived === false && archivedAt) {
-    if (category.parentId) {
-      const parent = await findCategory(db, category.parentId);
-      if (parent.archivedAt) throw validationError(`Unarchive ${parent.name} first`, 'archived');
-    }
+    if (parent?.archivedAt) throw validationError(`Unarchive ${parent.name} first`, 'archived');
     archivedAt = null;
+    // Restored at the end of its active siblings, so it can't share another's position (v0.48).
+    const [last] = await db
+      .select({ value: max(categories.sortOrder) })
+      .from(categories)
+      .where(
+        and(
+          siblingsOf(category.parentId, category.kind),
+          eq(categories.isSystem, false),
+          isNull(categories.archivedAt),
+          ne(categories.id, category.id),
+        ),
+      );
+    sortOrder ??= (last?.value ?? -1) + 1;
   }
 
   const [row] = await db
     .update(categories)
     .set({
       ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      ...(sortOrder !== undefined ? { sortOrder } : {}),
       ...(input.icon !== undefined ? { icon: input.icon } : {}),
       ...(input.color !== undefined ? { color: input.color } : {}),
       archivedAt,

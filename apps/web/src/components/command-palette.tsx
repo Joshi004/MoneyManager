@@ -5,8 +5,8 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { startKiteCheck, useSyncStatus } from '@/data';
-import { downloadBackup } from '@/lib/backup';
 import { buildCommands, filterCommands, type Command, type CommandAction } from '@/lib/commands';
+import { useDownloadBackup } from '@/lib/use-download-backup';
 import { useRunPriceUpdate } from '@/lib/use-price-update';
 
 const COMMANDS = buildCommands();
@@ -35,6 +35,7 @@ export default function CommandPalette({
   const navigate = useNavigate();
   const prices = useRunPriceUpdate();
   const { refresh } = useSyncStatus();
+  const backup = useDownloadBackup();
 
   const actions: Record<CommandAction, () => void> = {
     'update-prices': () => {
@@ -44,8 +45,11 @@ export default function CommandPalette({
     'kite-check': startKiteCheck,
     'download-backup': () => {
       const id = toast.loading('Preparing the backup…');
-      downloadBackup().then(
-        ({ tables, rows }) => toast.success(`Backup saved: ${tables} tables, ${rows} rows`, { id }),
+      backup().then(
+        ({ tables, rows, saved }) =>
+          saved
+            ? toast.success(`Backup saved: ${tables} tables, ${rows} rows`, { id })
+            : toast.dismiss(id),
         (e: unknown) => toast.error(e instanceof Error ? e.message : 'Export failed', { id }),
       );
     },

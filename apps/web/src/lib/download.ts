@@ -1,9 +1,10 @@
 /**
  * Save a generated file (CSV, SQL backup, JSON Lines). A Blob link with `download` works on the Mac and on
  * iOS Safari 13+; where a browser can't download (some installed iOS web apps), the share sheet
- * is offered instead, which can save to Files.
+ * is offered instead, which can save to Files. Resolves to false only when the share sheet was
+ * cancelled (nothing saved).
  */
-export async function saveFile(name: string, content: string, type: string): Promise<void> {
+export async function saveFile(name: string, content: string, type: string): Promise<boolean> {
   const file = new File([content], name, { type });
   const standalone =
     typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches;
@@ -11,10 +12,10 @@ export async function saveFile(name: string, content: string, type: string): Pro
   if (standalone && ios && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
-      return;
+      return true;
     } catch (e) {
       // Cancelling the share sheet isn't an error; anything else falls back to a download.
-      if (e instanceof DOMException && e.name === 'AbortError') return;
+      if (e instanceof DOMException && e.name === 'AbortError') return false;
     }
   }
   const url = URL.createObjectURL(file);
@@ -25,6 +26,8 @@ export async function saveFile(name: string, content: string, type: string): Pro
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  // A browser download can't be confirmed; it counts as saved.
+  return true;
 }
 
 export const CSV_TYPE = 'text/csv;charset=utf-8';

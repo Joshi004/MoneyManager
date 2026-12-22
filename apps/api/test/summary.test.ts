@@ -109,10 +109,26 @@ describe('settings', () => {
     expect((await api('GET', '/settings')).body).toEqual({
       baseCurrency: 'INR',
       digitGrouping: 'indian',
+      lastBackupAt: null,
     });
     const res = await api('PATCH', '/settings', { digitGrouping: 'international' });
-    expect(res.body).toEqual({ baseCurrency: 'INR', digitGrouping: 'international' });
+    expect(res.body).toEqual({
+      baseCurrency: 'INR',
+      digitGrouping: 'international',
+      lastBackupAt: null,
+    });
     expect((await api('PATCH', '/settings', { digitGrouping: 'roman' })).status).toBe(400);
+  });
+
+  it('records when a backup was last downloaded (v0.48)', async () => {
+    const res = await api('PATCH', '/settings', { lastBackupAt: '2026-12-23T15:30:00+05:30' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ lastBackupAt: '2026-12-23T10:00:00.000Z' });
+    expect((await api('GET', '/settings')).body).toMatchObject({
+      lastBackupAt: '2026-12-23T10:00:00.000Z',
+    });
+    expect((await api('PATCH', '/settings', { lastBackupAt: 'yesterday' })).status).toBe(400);
+    expect((await api('PATCH', '/settings', { lastBackupAt: null })).status).toBe(400);
   });
 });
 

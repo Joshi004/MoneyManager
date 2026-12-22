@@ -20,8 +20,8 @@ import {
   useInstruments,
   useSettings,
 } from '@/data';
-import { downloadBackup } from '@/lib/backup';
 import { CSV_TYPE, JSONL_TYPE, saveFile } from '@/lib/download';
+import { useDownloadBackup } from '@/lib/use-download-backup';
 import { monthsCsv, transactionsCsv } from '@/lib/csv';
 
 type Job = 'backup' | 'transactions' | 'months' | 'messages';
@@ -33,6 +33,7 @@ export function BackupPage() {
   const categories = useCategories();
   const instruments = useInstruments();
   const { data: settings } = useSettings();
+  const downloadBackup = useDownloadBackup();
 
   async function run(job: Job, work: () => Promise<void>) {
     setBusy(job);
@@ -49,10 +50,10 @@ export function BackupPage() {
 
   const backup = () =>
     run('backup', async () => {
-      const { tables, rows } = await downloadBackup((table, n) =>
+      const { tables, rows, saved } = await downloadBackup((table, n) =>
         setProgress(`${table}: ${n} rows`),
       );
-      toast.success(`Backup saved: ${tables} tables, ${rows} rows`);
+      if (saved) toast.success(`Backup saved: ${tables} tables, ${rows} rows`);
     });
 
   const allTransactions = () =>

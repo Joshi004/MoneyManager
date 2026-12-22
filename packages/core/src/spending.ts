@@ -59,6 +59,29 @@ export function rollUpSpending(
     .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
 }
 
+/**
+ * This month's figure for every category row on the Categories page (SPEC §6.2, v0.48): a
+ * top-level category's total with its sub-categories (`rollUpSpending`; rows without a known
+ * category under Uncategorized), a sub-category's own amount. Zeros are left out.
+ */
+export function categoryMonthAmounts(
+  byCategory: readonly SpendingByCategory[],
+  categories: readonly SummaryCategory[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const total of rollUpSpending(byCategory, categories)) {
+    const id = total.categoryId ?? UNCATEGORIZED_ID;
+    out.set(id, (out.get(id) ?? 0) + total.amount);
+  }
+  const subs = new Map(categories.filter((c) => c.parentId !== null).map((c) => [c.id, c]));
+  for (const s of byCategory) {
+    if (s.categoryId === null || !subs.has(s.categoryId)) continue;
+    out.set(s.categoryId, (out.get(s.categoryId) ?? 0) + s.amount);
+  }
+  for (const [id, amount] of out) if (amount === 0) out.delete(id);
+  return out;
+}
+
 export interface ChildSpending {
   /** The sub-category, or the category itself for its own rows ("Other", D4). */
   categoryId: string;
