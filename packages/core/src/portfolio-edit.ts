@@ -15,7 +15,9 @@ import {
   type AdjustmentKind,
   type Holding,
   type InstrumentType,
+  type MonthEndRef,
   type Portfolio,
+  type PortfolioPeriods,
   type PriceSource,
   type TradeInput,
   type TradeKind,
@@ -332,6 +334,10 @@ export interface InstrumentDetail {
    * one, oldest first. Months imported from the sheet have none.
    */
   monthEndPrices: MonthEndPriceView[];
+  /** The portfolio's reference month-end ("since 30 Nov"); null without one (SPEC v0.42). */
+  monthEnd: MonthEndRef | null;
+  /** The periods of `holding.realizedFy`/`realizedYtd` ("FY 2026–27", "2026"). */
+  periods: PortfolioPeriods | null;
 }
 
 /** How many stored month-end prices an instrument's page shows. */

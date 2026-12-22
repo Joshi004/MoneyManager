@@ -14,7 +14,15 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
  */
 const KNOWN: Record<string, { rules: string[]; until: string; why: string }> = {};
 
-const ids = { txn: '', messageTxn: '', savings: '', card: '', dubai: '', closed: '' };
+const ids = {
+  txn: '',
+  messageTxn: '',
+  savings: '',
+  card: '',
+  dubai: '',
+  closed: '',
+  instrument: '',
+};
 test.beforeAll(async ({ request }) => {
   const accounts = (await (await request.get('/api/accounts')).json()) as Array<{
     id: string;
@@ -39,6 +47,12 @@ test.beforeAll(async ({ request }) => {
     ids[key] = rows[0]?.id ?? '';
     expect(ids[key], `seed.setup.ts made a ${merchant} expense`).not.toBe('');
   }
+  const portfolio = (await (await request.get('/api/portfolio')).json()) as {
+    holdings: Array<{ instrumentId: string; name: string }>;
+  };
+  ids.instrument =
+    portfolio.holdings.find((h) => h.name === 'Northwind Industries')?.instrumentId ?? '';
+  expect(ids.instrument, 'seed.setup.ts made Northwind Industries').not.toBe('');
 });
 
 // The list is built from the seeded transactions' ids, so it's read inside each test.

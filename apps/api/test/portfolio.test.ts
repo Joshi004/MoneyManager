@@ -478,6 +478,10 @@ describe('since month-end, periods and estimates (v0.42)', () => {
     expect((await alpha()).sinceMonthEnd).toBe(300_00);
     expect((await fund()).sinceMonthEnd).toBe(0);
     expect(p.totals.all).toMatchObject({ sinceMonthEnd: 300_00, sinceMonthEndComplete: true });
+    // An instrument's page measures from the same month-end.
+    const d = await detail(I_ALPHA);
+    expect(d.monthEnd).toEqual(p.monthEnd);
+    expect(d.holding.sinceMonthEnd).toBe(300_00);
     expect(p.totals.equity.sinceMonthEnd).toBe(300_00);
   });
 
@@ -551,7 +555,9 @@ describe('since month-end, periods and estimates (v0.42)', () => {
       realizedFy: inPeriod(periods!.fy),
       realizedYtd: inPeriod(periods!.ytd),
     });
-    expect((await detail(I_ALPHA)).holding.realizedFy).toBe(inPeriod(periods!.fy));
+    const d = await detail(I_ALPHA);
+    expect(d.holding.realizedFy).toBe(inPeriod(periods!.fy));
+    expect(d.periods).toEqual(periods);
   });
 
   it('values a holding without a current price at its last month-end price, else at cost', async () => {

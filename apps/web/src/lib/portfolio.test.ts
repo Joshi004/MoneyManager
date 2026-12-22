@@ -10,6 +10,7 @@ import {
   signedPercent,
   sortHoldings,
   sortParams,
+  sparklinePoints,
   weightOf,
 } from './portfolio';
 
@@ -188,5 +189,16 @@ describe('a row’s parts', () => {
     };
     expect(weightOf({ shares }, 'all')).toEqual({ current: 2000, invested: 1500 });
     expect(weightOf({ shares }, 'mf')).toEqual({ current: 4000, invested: 3000 });
+  });
+});
+
+describe('the holding page', () => {
+  it('draws a sparkline from the first value at the left to the last at the right', () => {
+    expect(sparklinePoints([], 100, 40)).toBe('');
+    expect(sparklinePoints([5], 100, 40)).toBe('');
+    // Lowest at the bottom (y = height − pad), highest at the top (y = pad).
+    expect(sparklinePoints([10, 30, 20], 100, 40, 2)).toBe('2,38 50,2 98,20');
+    // A flat line sits in the middle.
+    expect(sparklinePoints([7, 7], 60, 30, 0)).toBe('0,15 60,15');
   });
 });

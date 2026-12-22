@@ -1,12 +1,14 @@
 /**
  * UX_PLAN U12 (SPEC §6.6 "The page", v0.42): the Investments page's segments, sorting on the Mac's
- * table and in the phone's sort sheet, a stale price flagged on its row and counted, and a holding
- * without a price valued at cost. Runs after 11–16 (the synthetic portfolio, the fixture prices
+ * table and in the phone's sort sheet, a stale price flagged on its row and counted, a holding
+ * without a price valued at cost; since month-end unchanged by a buy at the current price; the
+ * holding page's month-end prices and realised P&L for the financial year. Runs after 11–16 (the synthetic portfolio, the fixture prices
  * and last month's stored month-end prices); every expectation is read from `GET /api/portfolio`,
  * so the order of earlier specs' instruments doesn't matter. The instruments made here keep
  * unique names for later specs.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expectToast, selectAccount } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -16,6 +18,9 @@ interface ApiHolding {
   name: string;
   archived: boolean;
   priceBasis: 'current' | 'month_end' | 'cost';
+  price: number | null;
+  sinceMonthEnd: number | null;
+  realizedFy: number | null;
   position: { quantity: number; pendingBuys: number };
   valuation: {
     invested: number;
@@ -27,8 +32,10 @@ interface ApiHolding {
 interface ApiTotals {
   currentValue: number;
   estimated: number;
+  realizedFy: number | null;
 }
 interface ApiPortfolio {
+  monthEnd: { month: string; date: string } | null;
   holdings: ApiHolding[];
   totals: { all: ApiTotals; equity: ApiTotals; mf: ApiTotals };
 }
@@ -269,4 +276,114 @@ test('a stale price is flagged and counted; a holding without a price counts at 
   // Net worth counts it at its estimate and says so.
   await page.goto('/net-worth');
   await expect(page.getByTestId('net-worth-notes')).toContainText('valued at an estimate');
+});
+
+const holding = (p: ApiPortfolio, name: string) => p.holdings.find((h) => h.name === name)!;
+
+/** Rupees and paise as typed into the form, e.g. "1000.00". */
+const typed = (minor: number) => (minor / 100).toFixed(2);
+
+/** Exact rupees in Indian grouping, as the holding page shows them ("₹1,234.50"). */
+const exact = (minor: number) =>
+  `₹${(Math.abs(minor) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+async function openHolding(page: Page, name: string) {
+  await page.goto('/investments');
+  await page.getByTestId('holdings-table').getByRole('link', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+test('a buy at the current price leaves since month-end as it was; invested grows by it', async ({
+  page,
+}) => {
+  const before = await portfolio(page.request);
+  expect(before.monthEnd, 'last month has stored month-end prices (16-month-prices)').not.toBe(
+    null,
+  );
+  const alpha = holding(before, 'Alpha Mills');
+  expect(alpha.price).not.toBeNull();
+  expect(alpha.sinceMonthEnd).not.toBeNull();
+  // 5 shares at the current price (× 10⁴), in paise.
+  const amount = (5 * alpha.price!) / 100;
+  expect(Number.isInteger(amount)).toBe(true);
+
+  await page.goto('/investments?type=equity');
+  const row = page.getByTestId('holding-table-row').filter({ hasText: 'Alpha Mills' });
+  const since = (await row.getByTestId('holding-since').textContent())!;
+  // The Mac's figures name the reference month-end.
+  await expect(page.getByTestId('portfolio-total')).toContainText(
+    `Since ${dayMonth(before.monthEnd!.date)}`,
+  );
+
+  await openHolding(page, 'Alpha Mills');
+  await page.getByRole('link', { name: 'Invest', exact: true }).click();
+  await page.getByLabel('Amount', { exact: true }).fill(typed(amount));
+  await page.getByLabel('Shares').fill('5');
+  await selectAccount(page, 'Paid from', 'Broker Bank');
+  await page.getByRole('button', { name: 'Add investment' }).click();
+  await expectToast(page, 'Added');
+  await expect(page.getByRole('heading', { level: 1, name: 'Alpha Mills' })).toBeVisible();
+
+  const after = holding(await portfolio(page.request), 'Alpha Mills');
+  expect(after.valuation.invested - alpha.valuation.invested).toBe(amount);
+  expect(after.sinceMonthEnd).toBe(alpha.sinceMonthEnd);
+  await page.goto('/investments?type=equity');
+  await expect(
+    page
+      .getByTestId('holding-table-row')
+      .filter({ hasText: 'Alpha Mills' })
+      .getByTestId('holding-since'),
+  ).toHaveText(since);
+});
+
+test('the holding page: month-end prices, and a sale’s realised P&L for the financial year', async ({
+  page,
+}) => {
+  // Gamma Foods' price for last month was entered by hand in 16-month-prices.
+  const d = new Date();
+  const last = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  const lastLabel = last.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  await openHolding(page, 'Gamma Foods');
+  const prices = page.getByTestId('month-end-prices');
+  await expect(prices).toBeVisible();
+  const lastRow = prices.getByRole('listitem').filter({ hasText: lastLabel });
+  await expect(lastRow).toContainText('₹210.00');
+  await expect(lastRow).toContainText('entered by you');
+
+  // Redeem 2 Alpha Mills shares at the current price: realised P&L for the FY.
+  const before = await portfolio(page.request);
+  const alpha = holding(before, 'Alpha Mills');
+  await openHolding(page, 'Alpha Mills');
+  await page.getByRole('link', { name: 'Redeem', exact: true }).click();
+  await page.getByLabel('Amount', { exact: true }).fill(typed((2 * alpha.price!) / 100));
+  await page.getByLabel('Shares').fill('2');
+  await selectAccount(page, 'Received in', 'Broker Bank');
+  await page.getByRole('button', { name: 'Add redemption' }).click();
+  await expectToast(page, 'Added');
+  await expect(page.getByRole('heading', { level: 1, name: 'Alpha Mills' })).toBeVisible();
+
+  const after = await portfolio(page.request);
+  const sold = holding(after, 'Alpha Mills');
+  const realised = sold.realizedFy! - (alpha.realizedFy ?? 0);
+  expect(realised).not.toBe(0);
+  await expect(page.getByTestId('instrument-realised-fy')).toContainText(exact(sold.realizedFy!));
+  // The header's Realised this FY grew by the same amount.
+  expect(after.totals.all.realizedFy! - before.totals.all.realizedFy!).toBe(realised);
+  await page.goto('/investments');
+  await expect(page.getByTestId('realised-fy')).toContainText(
+    `₹${Math.round(Math.abs(after.totals.all.realizedFy!) / 100).toLocaleString('en-IN')}`,
+  );
+});
+
+test('the holding page fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/investments');
+  await page.getByTestId('holding-row').filter({ hasText: 'Gamma Foods' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Gamma Foods' })).toBeVisible();
+  await expect(page.getByTestId('instrument-summary')).toBeVisible();
+  await expect(page.getByTestId('month-end-prices')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
 });

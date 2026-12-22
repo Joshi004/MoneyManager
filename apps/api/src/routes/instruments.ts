@@ -240,6 +240,8 @@ async function instrumentDetail(db: Db, id: string): Promise<InstrumentDetail> {
       .filter((d) => d.status === 'confirmed' && d.currency === row.currency)
       .reduce((sum, d) => sum + d.amount, 0),
     monthEndPrices: monthPriceRows.reverse(),
+    monthEnd: loaded.options.monthEnd ?? null,
+    periods: loaded.options.periods ?? null,
   };
 }
 

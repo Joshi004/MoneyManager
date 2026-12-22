@@ -42,6 +42,8 @@ export function screenPages(ids: {
   card: string;
   dubai: string;
   closed: string;
+  /** Northwind Industries, held through the closed months (month-end prices). */
+  instrument: string;
 }): ScreenPage[] {
   return [
     { name: 'home', path: '/' },
@@ -263,6 +265,27 @@ export function screenPages(ids: {
         }
       },
     },
+    // A holding's page (U12.6), its Add trade and the New instrument dialogs, the Kite check.
+    { name: 'instrument', path: `/investments/${ids.instrument}` },
+    {
+      name: 'instrument-trade',
+      path: `/investments/${ids.instrument}`,
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Add trade' }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+      },
+    },
+    {
+      name: 'instrument-new',
+      path: '/investments',
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'New instrument' }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+      },
+    },
+    { name: 'kite-check', path: '/investments/kite' },
     { name: 'budgets', path: '/budgets' },
     { name: 'stats', path: '/stats' },
     { name: 'months', path: '/months' },

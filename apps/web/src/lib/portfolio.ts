@@ -3,7 +3,13 @@
  * sort in the URL, sorting holdings, the P&L's tone and glyph, a price's flag, a row's chip and
  * weight. The figures themselves come from the API (packages/core `buildPortfolio`).
  */
-import type { InstrumentType, PortfolioView } from '@mm/core';
+import type {
+  InstrumentType,
+  KiteCheckRow,
+  MonthEndPriceView,
+  PortfolioView,
+  PriceSource,
+} from '@mm/core';
 import { percent } from './report-view';
 
 export const TYPE_LABEL = { equity: 'Stocks', mf: 'Mutual funds' } as const;
@@ -219,3 +225,52 @@ export function holdingDetail(
 
 /** "1 holding" / "3 holdings". */
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// ── The holding page and the Kite check (UX_PLAN U12.6) ─────────────────────────────────────
+
+/** Where a current price came from, in words. */
+export const PRICE_SOURCE_LABEL: Record<PriceSource, string> = {
+  api: 'fetched',
+  manual: 'entered by you',
+  sheet: 'from the sheet',
+};
+
+/** Where a stored month-end price came from, in words (as the month close says it). */
+export const MONTH_PRICE_SOURCE_LABEL: Record<MonthEndPriceView['source'], string> = {
+  fetched: 'fetched',
+  latest: 'latest price',
+  owner: 'entered by you',
+};
+
+/**
+ * A sparkline's points ("x,y x,y …") in a `width` × `height` box with `pad` around it: the first
+ * value at the left edge, the last at the right, the lowest at the bottom. A flat line sits in
+ * the middle; fewer than two values draw nothing.
+ */
+export function sparklinePoints(
+  values: readonly number[],
+  width: number,
+  height: number,
+  pad = 2,
+): string {
+  if (values.length < 2) return '';
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  const step = (width - 2 * pad) / (values.length - 1);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return values
+    .map((v, i) => {
+      const y = span === 0 ? height / 2 : pad + ((max - v) / span) * (height - 2 * pad);
+      return `${round(pad + i * step)},${round(y)}`;
+    })
+    .join(' ');
+}
+
+/** A Kite check row's status as a word (never colour alone). */
+export const KITE_STATUS_LABEL: Record<KiteCheckRow['status'], string> = {
+  differs: 'Differs',
+  agent: 'Needs agent',
+  match: 'Matches',
+  explained: 'Explained',
+};

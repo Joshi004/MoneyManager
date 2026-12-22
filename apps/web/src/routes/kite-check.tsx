@@ -3,22 +3,24 @@
  * the source of truth for quantities and costs: a plain difference can be matched (a set-holding
  * correction on the check's date, confirmed by the owner); a corporate action or anything else
  * the app can't resolve is listed with its condition under Needs an agent session, and Copy for
- * the agent copies them for the `/kite-fix` skill. Kite's figures arrive in the URL fragment from
+ * the agent copies them for the `/kite-fix` skill. Rows are grouped Differences, Needs an agent
+ * session, Explained and Matching Kite (collapsed), each with a status chip (UX_PLAN U12.6). Kite's figures arrive in the URL fragment from
  * the API's callback; the comparison comes from the API and refreshes after every match.
  */
 import { kiteAgentReport, kiteConditionText, type KiteCheck, type KiteCheckRow } from '@mm/core';
 import { AlertTriangleIcon, CheckIcon, CopyIcon, ScaleIcon } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
+import { KiteRow, KiteRows } from '@/components/investments/kite-row';
+import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
+import { Disclosure } from '@/components/ui/disclosure';
+import { GroupHeading } from '@/components/ui/grouped-list';
 import { Card } from '@/components/ui/misc';
 import { readKiteFragment, startKiteCheck, useCreateTrade, useKiteCompare } from '@/data';
 import { shortDate } from '@/lib/dates';
-import { useMoney, useUnits } from '@/lib/format';
 
 export function KiteCheckPage() {
   const [result] = useState(() => readKiteFragment(window.location.hash));
@@ -133,94 +135,114 @@ function Comparison({ check, again }: { check: KiteCheck; again: React.ReactNode
     if (done > 0) toast.success(`${done} ${done === 1 ? 'holding' : 'holdings'} matched to Kite`);
   }
 
+  const figures: [string, number][] = [
+    ['Differences', differs.length],
+    ['Needs an agent', agent.length],
+    ['Explained', explained.length],
+    ['Matching', matching.length],
+  ];
+
   return (
-    <div className="space-y-4">
-      <Card className="space-y-1 p-4 text-sm" data-testid="kite-summary">
-        <p>
+    <div className="flex flex-col gap-5">
+      <Card className="p-4" data-testid="kite-summary">
+        <p className="text-subhead">
           Kite holdings of {shortDate(check.date)}: {check.holdings.length} stocks.{' '}
           {matching.length} match.
         </p>
-        <p className="text-muted-foreground">
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-3 sm:grid-cols-4">
+          {figures.map(([label, n]) => (
+            <div key={label}>
+              <dt className="text-footnote text-muted-foreground">{label}</dt>
+              <dd className="text-headline tabular-nums">{n}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2 text-footnote text-muted-foreground">
           {check.pricesUpdated} current {check.pricesUpdated === 1 ? 'price' : 'prices'} updated
           from Kite.
         </p>
       </Card>
 
       {differs.length > 0 ? (
-        <section>
-          <div className="flex items-center justify-between gap-2">
-            <SectionTitle>Differences</SectionTitle>
-            <Button size="sm" disabled={busy} onClick={() => setConfirmAll(true)}>
-              Match all ({differs.length})
-            </Button>
-          </div>
-          <div className="space-y-2">
+        <section className="flex flex-col gap-1.5" aria-label="Differences">
+          <GroupHeading
+            title="Differences"
+            action={
+              <Button size="sm" disabled={busy} onClick={() => setConfirmAll(true)}>
+                Match all ({differs.length})
+              </Button>
+            }
+          />
+          <KiteRows>
             {differs.map((r) => (
-              <RowCard key={r.symbol} row={r}>
-                <Button size="sm" disabled={busy} onClick={() => match(r)}>
-                  Match Kite
-                </Button>
-              </RowCard>
+              <KiteRow key={r.symbol} row={r}>
+                <div className="flex justify-end">
+                  <Button size="sm" disabled={busy} onClick={() => match(r)}>
+                    Match Kite
+                  </Button>
+                </div>
+              </KiteRow>
             ))}
-          </div>
+          </KiteRows>
         </section>
       ) : (
-        <Card className="flex items-center gap-2 p-4 text-sm" data-testid="kite-all-match">
-          <CheckIcon className="size-4 text-income-strong" />
+        <Card className="flex items-center gap-2 p-4 text-subhead" data-testid="kite-all-match">
+          <CheckIcon className="size-4 text-income-strong" aria-hidden />
           No differences to match.
         </Card>
       )}
 
       {agent.length > 0 ? (
-        <section aria-label="Needs an agent session">
-          <div className="flex items-center justify-between gap-2">
-            <SectionTitle>Needs an agent session</SectionTitle>
-            <Button size="sm" variant="outline" onClick={copyForAgent}>
-              <CopyIcon /> Copy for the agent
-            </Button>
-          </div>
-          <p className="mb-2 text-sm text-muted-foreground">
+        <section className="flex flex-col gap-1.5" aria-label="Needs an agent session">
+          <GroupHeading
+            title="Needs an agent session"
+            action={
+              <Button size="sm" variant="outline" onClick={copyForAgent}>
+                <CopyIcon /> Copy for the agent
+              </Button>
+            }
+          />
+          <p className="px-4 text-footnote text-muted-foreground pointer-fine:px-3">
             Corporate actions and other changes the app can’t resolve. Copy them, then run{' '}
             <code>/kite-fix</code> in a Claude Code session and paste.
           </p>
-          <div className="space-y-2">
+          <KiteRows>
             {agent.map((r) => (
-              <RowCard key={r.symbol} row={r}>
-                <p className="text-sm" data-testid="kite-condition">
+              <KiteRow key={r.symbol} row={r}>
+                <p className="text-subhead" data-testid="kite-condition">
                   {kiteConditionText(r)}
                 </p>
-              </RowCard>
+              </KiteRow>
             ))}
-          </div>
+          </KiteRows>
         </section>
       ) : null}
 
       {explained.length > 0 ? (
-        <section>
-          <SectionTitle>Explained</SectionTitle>
-          <div className="space-y-2">
+        <section className="flex flex-col gap-1.5" aria-label="Explained">
+          <GroupHeading title="Explained" />
+          <KiteRows>
             {explained.map((r) => (
-              <RowCard key={r.symbol} row={r}>
-                <p className="text-sm text-muted-foreground">{kiteConditionText(r)}</p>
-              </RowCard>
+              <KiteRow key={r.symbol} row={r}>
+                <p className="text-subhead text-muted-foreground">{kiteConditionText(r)}</p>
+              </KiteRow>
             ))}
-          </div>
+          </KiteRows>
         </section>
       ) : null}
 
       {matching.length > 0 ? (
-        <details className="group">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
-            Matching Kite ({matching.length})
-          </summary>
-          <div className="space-y-2">
+        <Disclosure
+          title={`Matching Kite (${matching.length})`}
+          summary="Same shares and cost in both"
+          className="pointer-fine:rounded-xl pointer-fine:border"
+        >
+          <ul role="list" className="-mx-4 -mb-4">
             {matching.map((r) => (
-              <RowCard key={r.symbol} row={r}>
-                {null}
-              </RowCard>
+              <KiteRow key={r.symbol} row={r} />
             ))}
-          </div>
-        </details>
+          </ul>
+        </Disclosure>
       ) : null}
 
       <div className="flex justify-end">{again}</div>
@@ -235,41 +257,5 @@ function Comparison({ check, again }: { check: KiteCheck; again: React.ReactNode
         onConfirm={matchAll}
       />
     </div>
-  );
-}
-
-function RowCard({ row, children }: { row: KiteCheckRow; children: React.ReactNode }) {
-  const money = useMoney();
-  const units = useUnits();
-  const side = (label: string, v: KiteCheckRow['kite']) => (
-    <div>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      {v ? (
-        <div className="tabular-nums">
-          {units.quantity(v.quantity)} · {money(v.cost, 'INR')}
-        </div>
-      ) : (
-        <div className="text-muted-foreground">—</div>
-      )}
-    </div>
-  );
-  return (
-    <Card className="space-y-2 p-4" data-testid="kite-row" data-status={row.status}>
-      <div className="flex items-baseline justify-between gap-2">
-        {row.instrumentId ? (
-          <Link to={`/investments/${row.instrumentId}`} className="font-medium hover:underline">
-            {row.name ?? row.symbol}
-          </Link>
-        ) : (
-          <span className="font-medium">{row.symbol}</span>
-        )}
-        <span className="text-xs text-muted-foreground">{row.symbol}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 text-sm">
-        {side('Kite (shares · cost)', row.kite)}
-        {side('App', row.app)}
-      </div>
-      {children}
-    </Card>
   );
 }

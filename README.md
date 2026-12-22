@@ -173,13 +173,13 @@ It reads the Summary tab's equity block (to its total row) and its mutual-fund b
 
 Each run writes `portfolio-report.md` (results, corrections to confirm, totals, every holding against its Summary row, instruments and folios, sector allocation), `portfolio-import.sql` and, if the database doesn't match after applying, `portfolio-read-back.txt`, all into `data/import/out/`. The terminal shows counts only. A holding that doesn't match its row (quantity exactly, amounts within ±₹1) or a sheet row the config doesn't describe stops the run before anything is applied. Re-running is safe, as with the history import. `--remote` imports into production after a typed confirmation and a backup; ask first (AGENTS.md).
 
-After the import, the **Portfolio** screen (sidebar, or More on the phone) shows the holdings, totals and allocation; an instrument's page records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). The portfolio sheet is retired (SPEC v0.18, 2026-12-19): the import isn't run again, and holdings are fixed in the app.
+After the import, the **Investments** page (Wealth → Investments; was Portfolio) shows the holdings, totals and allocation (UX_PLAN U12: **All · Stocks · Mutual funds**, sortable rows on the phone and a sortable table on the Mac, since month-end and realised P&L for the financial year); an instrument's page shows its value, P&L, month-end prices and realised P&L, and records buys, sells, dividends, splits, corrections, prices and pending fund units (DESIGN.md §6–7). The portfolio sheet is retired (SPEC v0.18, 2026-12-19): the import isn't run again, and holdings are fixed in the app.
 
 ### Net worth, Update value and month-end prices (Phase 8)
 
-- **Net worth** (Home's card until U4, now Wealth → Net worth, Phase U11): cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR.
+- **Net worth** (Home's card until U4, now Wealth → Net worth, Phase U11): cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR. A holding without a current price counts at its last month-end price, else at cost, and the page says how many (U12).
 - **Accounts → an account → Update value** (a button on the account's page since U10): when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
-- **Portfolio**: "Prices as of …" beside Update prices, and a warning for prices more than 3 working days old.
+- **Investments**: "Prices as of …" beside Update prices; a price more than 3 working days old shows ⚠ and its date on its row, and the page counts them ("⚠ 2 prices stale", a tap sorts by price date). A holding without a price reads "30 Nov month-end price" or "At cost" (U12).
 - **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Reports shows Total Cash and net worth by month.
 
 ### Cards, names and account groups (Phase 9a)
@@ -191,7 +191,7 @@ After the import, the **Portfolio** screen (sidebar, or More on the phone) shows
 
 ### Kite check and corporate actions (Phase 8)
 
-Portfolio → **Check with Kite** logs in to Kite (Zerodha), reads the holdings, and compares each stock with the app; Kite's figures are the truth (DESIGN.md §20). It needs `KITE_API_KEY` and `KITE_API_SECRET`: in `apps/api/.dev.vars` locally, `pnpm wrangler secret put …` in production. Kite's redirect URL is `<app>/api/kite/callback`; one Kite app holds one, so it points at production or at `http://localhost:5173`.
+Investments → **Check with Kite** logs in to Kite (Zerodha), reads the holdings, and compares each stock with the app; Kite's figures are the truth (DESIGN.md §20). It needs `KITE_API_KEY` and `KITE_API_SECRET`: in `apps/api/.dev.vars` locally, `pnpm wrangler secret put …` in production. Kite's redirect URL is `<app>/api/kite/callback`; one Kite app holds one, so it points at production or at `http://localhost:5173`.
 
 **Match Kite** fixes a plain difference. Splits, bonuses, demergers, mergers and stocks on one side only are listed under **Needs an agent session**: tap **Copy for the agent**, run `/kite-fix` in Claude Code in this repository and paste. The skill (`.claude/skills/kite-fix/SKILL.md`) looks the action up, shows the rows it will add, backs up production and writes them; then check with Kite again.
 

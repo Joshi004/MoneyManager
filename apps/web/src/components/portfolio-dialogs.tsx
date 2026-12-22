@@ -1,7 +1,9 @@
 /**
  * The portfolio's dialogs (SPEC §6.6 "Portfolio screen", v0.13): add or edit an instrument,
  * add or edit a folio, enter a price, and add or edit a trade without a transaction (opening,
- * split or bonus, correction). Amounts and prices are parsed by packages/core (R13).
+ * split or bonus, correction). Amounts and prices are parsed by packages/core (R13). On U3's
+ * parts (UX_PLAN U12.6): a sheet on the phone and a dialog from 640 px, the type as a segmented
+ * control, a trade's kind as chips, optional fields marked, a full-width primary button.
  */
 import {
   EQUITY_SECTORS,
@@ -24,6 +26,7 @@ import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { RadioChips } from '@/components/ui/chip';
 import {
   Dialog,
   DialogContent,
@@ -32,6 +35,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import {
   ApiError,
   useCreateFolio,
@@ -75,17 +79,23 @@ const FUND_CATEGORIES = [
 function Field({
   id,
   label,
+  optional = false,
   error,
   children,
 }: {
   id: string;
   label: string;
+  /** "(optional)", muted, after the label. */
+  optional?: boolean;
   error?: string | undefined;
   children: React.ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>
+        {label}
+        {optional ? <span className="font-normal text-muted-foreground"> (optional)</span> : null}
+      </Label>
       {children}
       <FieldError>{error}</FieldError>
     </div>
@@ -181,23 +191,19 @@ export function InstrumentDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           {instrument ? null : (
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Type">
-              {(['equity', 'mf'] as const).map((t) => (
-                <Button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={form.type === t}
-                  variant={form.type === t ? 'default' : 'outline'}
-                  onClick={() => {
-                    set('type', t);
-                    set('sector', '');
-                  }}
-                >
-                  {t === 'equity' ? 'Stock' : 'Mutual fund'}
-                </Button>
-              ))}
-            </div>
+            <SegmentedControl
+              aria-label="Type"
+              className="w-full"
+              value={form.type}
+              onChange={(t) => {
+                set('type', t);
+                set('sector', '');
+              }}
+              options={[
+                { value: 'equity', label: 'Stock' },
+                { value: 'mf', label: 'Mutual fund' },
+              ]}
+            />
           )}
           <Field id="ins-name" label="Name" error={errors.name}>
             <Input
@@ -280,7 +286,7 @@ export function InstrumentDialog({
               />
             </Field>
           )}
-          <Field id="ins-notes" label="Notes" error={errors.notes}>
+          <Field id="ins-notes" label="Notes" optional error={errors.notes}>
             <Textarea
               id="ins-notes"
               value={form.notes}
@@ -289,7 +295,12 @@ export function InstrumentDialog({
               onChange={(e) => set('notes', e.target.value)}
             />
           </Field>
-          <Button type="submit" className="w-full" disabled={create.isPending || update.isPending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={create.isPending || update.isPending}
+          >
             {instrument ? 'Save' : 'Add instrument'}
           </Button>
         </form>
@@ -366,7 +377,7 @@ export function FolioDialog({
               }}
             />
           </Field>
-          <Field id="folio-number" label="Folio number (optional)" error={errors.folioNumber}>
+          <Field id="folio-number" label="Folio number" optional error={errors.folioNumber}>
             <Input
               id="folio-number"
               value={form.folioNumber}
@@ -385,7 +396,12 @@ export function FolioDialog({
             />
             Active: takes new money
           </label>
-          <Button type="submit" className="w-full" disabled={create.isPending || update.isPending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={create.isPending || update.isPending}
+          >
             {folio ? 'Save' : 'Add folio'}
           </Button>
         </form>
@@ -465,7 +481,7 @@ export function PriceDialog({
               />
             </Field>
           </div>
-          <Button type="submit" className="w-full" disabled={setPrice.isPending}>
+          <Button type="submit" size="lg" className="w-full" disabled={setPrice.isPending}>
             Save price
           </Button>
         </form>
@@ -638,28 +654,17 @@ export function TradeDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           {trade ? null : (
-            <div
-              className="grid grid-cols-3 gap-1 sm:grid-cols-5"
-              role="radiogroup"
+            <RadioChips
               aria-label="Kind"
-            >
-              {(Object.keys(KIND_LABEL) as TradeKindChoice[]).map((k) => (
-                <Button
-                  key={k}
-                  type="button"
-                  size="sm"
-                  role="radio"
-                  className="h-11 px-1"
-                  aria-checked={form.kind === k}
-                  variant={form.kind === k ? 'default' : 'outline'}
-                  onClick={() => set('kind', k)}
-                >
-                  {KIND_LABEL[k]}
-                </Button>
-              ))}
-            </div>
+              value={form.kind}
+              onChange={(k) => set('kind', k)}
+              options={(Object.keys(KIND_LABEL) as TradeKindChoice[]).map((k) => ({
+                value: k,
+                label: KIND_LABEL[k],
+              }))}
+            />
           )}
-          <p className="text-sm text-muted-foreground">{KIND_HINT[form.kind]}</p>
+          <p className="text-footnote text-muted-foreground">{KIND_HINT[form.kind]}</p>
           <div className="grid grid-cols-2 gap-3">
             <Field id="trade-folio" label="Folio" error={errors.folioId}>
               <NativeSelect
@@ -785,7 +790,8 @@ export function TradeDialog({
           ) : null}
           <Field
             id="trade-notes"
-            label={form.kind === 'correction' ? 'Reason' : 'Note (optional)'}
+            label={form.kind === 'correction' ? 'Reason' : 'Note'}
+            optional={form.kind !== 'correction'}
             error={errors.notes}
           >
             <Input
@@ -796,7 +802,12 @@ export function TradeDialog({
               onChange={(e) => set('notes', e.target.value)}
             />
           </Field>
-          <Button type="submit" className="w-full" disabled={create.isPending || update.isPending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={create.isPending || update.isPending}
+          >
             {trade
               ? 'Save trade'
               : form.kind === 'set'

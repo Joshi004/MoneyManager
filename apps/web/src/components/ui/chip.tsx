@@ -87,3 +87,66 @@ export function ChipScroller({ className, ...props }: React.ComponentProps<'div'
     />
   );
 }
+
+/**
+ * One choice of a few as chips that wrap (a `role="radiogroup"`): Tab reaches the chosen chip,
+ * the arrow keys (and Home, End) move the choice, as native radios do.
+ */
+export function RadioChips<T extends string>({
+  value,
+  onChange,
+  options,
+  className,
+  'aria-label': ariaLabel,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly { value: T; label: React.ReactNode }[];
+  className?: string;
+  'aria-label': string;
+}) {
+  function move(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = options.length - 1;
+    const next =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? index === last
+          ? 0
+          : index + 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? index === 0
+            ? last
+            : index - 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? last
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    onChange(options[next]!.value);
+    const group = e.currentTarget.parentElement;
+    (group?.children[next] as HTMLElement | undefined)?.focus();
+  }
+
+  return (
+    <div role="radiogroup" aria-label={ariaLabel} className={cn('flex flex-wrap gap-2', className)}>
+      {options.map((o, i) => {
+        const checked = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            tabIndex={checked ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => move(e, i)}
+            className={cn(CHIP, checked ? CHIP_ON : CHIP_OFF)}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

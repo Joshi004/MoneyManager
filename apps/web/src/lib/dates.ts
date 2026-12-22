@@ -10,6 +10,11 @@ export function monthLabel(month: string): string {
   return parse(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 }
 
+/** "Dec 2026". */
+export function shortMonthLabel(month: string): string {
+  return parse(`${month}-01`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+}
+
 /** "Today", "Yesterday" or "Wed 17 Dec" (with the year when it isn't this year). */
 export function dayLabel(date: string, today: string = todayLocal()): string {
   if (date === today) return 'Today';
