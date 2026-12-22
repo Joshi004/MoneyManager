@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { expectToast } from './helpers';
+import { expectToast, filterBy } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -77,7 +77,7 @@ test('unlocking and locking an imported month keeps the sheet’s figures', asyn
 
 test('imported transactions carry the marker and the trip label', async ({ page }) => {
   await page.goto('/transactions');
-  await page.getByLabel('Label', { exact: true }).selectOption({ label: 'Island trip' });
+  await filterBy(page, 'Label', 'Island trip');
   await expect(page.getByText('2 transactions', { exact: true })).toBeVisible();
   const cafe = page.getByRole('link').filter({ hasText: 'Beach cafe' });
   await expect(cafe.getByTestId('txn-imported')).toBeVisible();

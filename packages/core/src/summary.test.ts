@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { baseMonthSummary, monthSummary, type SummaryCategory } from './summary';
+import { VALUE_CHANGE_ID } from './categories';
+import { baseMonthSummary, ledgerTotals, monthSummary, type SummaryCategory } from './summary';
 import { txn } from './test-helpers';
 
 const categories: SummaryCategory[] = [
@@ -165,5 +166,84 @@ describe('baseMonthSummary', () => {
     expect(unconvertedCount).toBe(0);
     expect(totals.spending).toBe(0);
     expect(totals.currency).toBe('INR');
+  });
+});
+
+describe('ledgerTotals', () => {
+  const row = (
+    t: Partial<ReturnType<typeof txn>> & Pick<ReturnType<typeof txn>, 'type' | 'amount'>,
+    baseAmount: number | null = null,
+  ) => ({ ...txn({ accountId: 'a', ...t }), baseAmount });
+
+  it('spent = expenses − refunds and income, in the base currency', () => {
+    expect(
+      ledgerTotals(
+        [
+          row({ type: 'expense', amount: 450_00, categoryId: 'food' }),
+          row({ type: 'expense', amount: 320_00, categoryId: 'food' }),
+          row({ type: 'refund', amount: 50_00, categoryId: 'food' }),
+          row({ type: 'income', amount: 90_000_00, categoryId: 'salary' }),
+        ],
+        'INR',
+      ),
+    ).toEqual({ spent: 720_00, income: 90_000_00, unconverted: 0 });
+  });
+
+  it('goes negative when refunds are larger than expenses', () => {
+    expect(
+      ledgerTotals(
+        [row({ type: 'expense', amount: 100_00 }), row({ type: 'refund', amount: 150_00 })],
+        'INR',
+      ),
+    ).toEqual({ spent: -50_00, income: 0, unconverted: 0 });
+  });
+
+  it('uses the base amount of a foreign row, and counts one without it as not converted', () => {
+    expect(
+      ledgerTotals(
+        [
+          row({ type: 'expense', amount: 10_00, currency: 'AED' }, 230_00),
+          row({ type: 'expense', amount: 20_00, currency: 'AED' }),
+          row({ type: 'income', amount: 5_00, currency: 'AED' }),
+          // A base-currency row with a stored base amount uses it.
+          row({ type: 'expense', amount: 99_00 }, 99_00),
+        ],
+        'INR',
+      ),
+    ).toEqual({ spent: 329_00, income: 0, unconverted: 2 });
+  });
+
+  it('leaves out Value change, unconfirmed rows, transfers and trades', () => {
+    expect(
+      ledgerTotals(
+        [
+          row({ type: 'expense', amount: 1_000_00, categoryId: VALUE_CHANGE_ID }),
+          row({ type: 'income', amount: 1_000_00, categoryId: VALUE_CHANGE_ID }),
+          row({ type: 'expense', amount: 200_00, status: 'pending' }),
+          row({ type: 'expense', amount: 300_00, status: 'ignored' }),
+          row({ type: 'transfer', amount: 5_000_00, counterAccountId: 'b' }),
+          row({ type: 'investment', amount: 10_000_00, currency: 'USD' }),
+          row({ type: 'redemption', amount: 2_000_00 }),
+          row({ type: 'expense', amount: 1_00 }),
+        ],
+        'INR',
+      ),
+    ).toEqual({ spent: 1_00, income: 0, unconverted: 0 });
+  });
+
+  it('agrees with baseMonthSummary on the same month', () => {
+    const rows = [
+      row({ type: 'expense', amount: 450_00, categoryId: 'food' }),
+      row({ type: 'refund', amount: 50_00, categoryId: 'food' }),
+      row({ type: 'income', amount: 5000_00, currency: 'AED', categoryId: 'salary' }, 112_000_00),
+      row({ type: 'expense', amount: 10_00, currency: 'AED' }),
+      row({ type: 'transfer', amount: 1000_00, counterAccountId: 'b' }),
+    ];
+    const { totals, unconvertedCount } = baseMonthSummary(rows, categories, '2026-12', 'INR');
+    expect(ledgerTotals(rows, 'INR')).toEqual({
+      spent: totals.spending,
+      income: totals.income,
+      unconverted: unconvertedCount,
+    });
   });
 });

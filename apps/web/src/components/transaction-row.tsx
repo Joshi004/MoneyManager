@@ -1,20 +1,20 @@
-import {
-  UNCATEGORIZED_ID,
-  formatQuantity,
-  isTradeType,
-  type Category,
-  type Transaction,
-} from '@mm/core';
+import type { Category, Transaction } from '@mm/core';
 import { ArrowLeftRightIcon, CoinsIcon, LockIcon, TrendingUpIcon } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { CategoryIcon } from '@/components/category-icon';
 import { InstitutionLogo } from '@/components/institution-logo';
 import { useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
-import { categoryPath } from '@/lib/categories';
-import { eventTime } from '@/lib/dates';
+import { dayLabel, eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
-import { transferLabel } from '@/lib/labels';
+import {
+  rowInstrument,
+  rowParts,
+  secondaryText,
+  type RowAccount,
+  type RowTxn,
+  type SubtitlePart,
+} from '@/lib/transaction-row';
 import { accountName } from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 
@@ -29,43 +29,10 @@ const TYPE_ICON = {
 } as const;
 
 /**
- * What a row shows: a saved transaction, or an Inbox draft as Confirm will save it (UX_PLAN
- * U8.1, `rowFromDraft` in lib/inbox-ui.ts). `amount` is null for a draft that only knows a
- * foreign amount: the row shows that one, marked "est.".
- */
-export type RowTxn = Pick<
-  Transaction,
-  | 'type'
-  | 'date'
-  | 'accountId'
-  | 'counterAccountId'
-  | 'currency'
-  | 'counterAmount'
-  | 'categoryId'
-  | 'merchant'
-  | 'note'
-  | 'occurredAt'
-  | 'utcOffset'
-  | 'originalAmount'
-  | 'originalCurrency'
-  | 'amountIsEstimate'
-  | 'instrumentId'
-  | 'folioId'
-  | 'quantity'
-  | 'labels'
-  | 'source'
-> & { amount: number | null };
-
-type RowAccount = Pick<
-  AccountWithBalance,
-  'id' | 'name' | 'last4' | 'type' | 'institution' | 'currency'
->;
-
-/**
  * An account in a subtitle: its small logo and "HDFC ··4321", as inline text, so a long
  * subtitle ends in an ellipsis inside the name rather than dropping it whole.
  */
-function AccountName({ account }: { account: RowAccount | undefined }) {
+export function AccountName({ account }: { account: RowAccount | undefined }) {
   if (!account) return <>?</>;
   return (
     <span data-testid="row-account">
@@ -75,17 +42,29 @@ function AccountName({ account }: { account: RowAccount | undefined }) {
   );
 }
 
+function SubtitlePiece({ part }: { part: SubtitlePart }) {
+  if (part.kind === 'text') return <>{part.text}</>;
+  if (part.kind === 'account') return <AccountName account={part.account} />;
+  return (
+    <>
+      <AccountName account={part.account} /> → <AccountName account={part.counter} />
+    </>
+  );
+}
+
 /**
- * A transaction as one row of the ledger (UX_PLAN U3.7): icon, title, time · category · account,
- * labels, and the amount. One renderer for saved transactions and Inbox drafts (U8.1), so an
- * item looks exactly like what Confirm records. A link with `href`, a button with `onClick`,
- * else a plain block.
+ * A transaction as one row of the ledger (UX_PLAN U3.7, U9.1): icon, title, time · category ·
+ * account, labels, and the amount; what it shows comes from `rowParts` (lib/transaction-row.ts).
+ * One renderer for saved transactions and Inbox drafts (U8.1), so an item looks exactly like what
+ * Confirm records. A link with `href`, a button with `onClick`, else a plain block. `showDate`
+ * starts the subtitle with the date (the list sorted by amount has no day headers).
  */
 export function TransactionRowView({
   txn,
   accounts,
   categories,
   locked = false,
+  showDate = false,
   href,
   onClick,
   className,
@@ -95,80 +74,23 @@ export function TransactionRowView({
   accounts: readonly RowAccount[];
   categories: readonly Category[];
   locked?: boolean;
+  showDate?: boolean;
   href?: string;
   onClick?: () => void;
   className?: string;
   testId?: string;
 }) {
   const money = useMoney();
-  const account = accounts.find((a) => a.id === txn.accountId);
-  const counter = accounts.find((a) => a.id === txn.counterAccountId);
-  const TypeIcon =
-    txn.type === 'transfer' || txn.type === 'investment' || txn.type === 'redemption'
-      ? TYPE_ICON[txn.type]
-      : null;
-  const category = categories.find((c) => c.id === (txn.categoryId ?? UNCATEGORIZED_ID));
-  const isTransfer = txn.type === 'transfer';
-  const isTrade = isTradeType(txn.type);
   // Investments, redemptions and dividends name their instrument (SPEC §6.6); a draft knows only
   // the folio.
   const instruments = useInstruments({
     enabled: txn.instrumentId !== null || txn.folioId !== null,
   });
-  const instrument = instruments.data?.find(
-    (i) =>
-      i.id === txn.instrumentId ||
-      (txn.folioId !== null && i.folios.some((f) => f.id === txn.folioId)),
-  );
-  const folio = instrument?.folios.find((f) => f.id === txn.folioId);
-
-  const title = isTransfer
-    ? transferLabel(account?.type, counter?.type)
-    : isTrade
-      ? (instrument?.name ?? (txn.type === 'investment' ? 'Investment' : 'Redemption'))
-      : txn.merchant || categoryPath(categories, txn.categoryId) || 'Uncategorized';
-  const accountPart = <AccountName account={account} />;
-  const subtitle: ReactNode[] = isTransfer
-    ? [
-        <Fragment key="t">
-          {accountPart} → <AccountName account={counter} />
-        </Fragment>,
-      ]
-    : isTrade
-      ? [txn.type === 'investment' ? 'Buy' : 'Sell', folio?.platform, account ? accountPart : null]
-      : [
-          txn.merchant ? categoryPath(categories, txn.categoryId) : null,
-          instrument?.name,
-          account ? accountPart : null,
-          txn.type === 'refund' ? 'Refund' : null,
-        ];
-  const parts = subtitle.filter((p) => p !== null && p !== undefined && p !== '');
-
-  // R22: income green, expenses default text, transfers muted; refunds read as money back.
-  // Investments and redemptions move money between your own holdings: muted, like transfers.
-  const muted = isTransfer || isTrade;
-  const positive = txn.type === 'income' || txn.type === 'refund';
-  // A draft with only a foreign amount shows that one until the form converts it.
-  const onlyForeign = txn.amount === null && txn.originalAmount !== null && txn.originalCurrency;
-  const amount =
-    txn.amount !== null
-      ? money(txn.amount, txn.currency)
-      : onlyForeign
-        ? money(txn.originalAmount!, txn.originalCurrency!)
-        : '?';
-  // Second line under the amount: what the merchant charged (a foreign spend), or what arrived
-  // (a cross-currency transfer).
-  const secondary = onlyForeign
-    ? 'est.'
-    : txn.originalAmount !== null && txn.originalCurrency
-      ? `${txn.originalCurrency} ${money(txn.originalAmount, txn.originalCurrency, { symbol: false, alwaysShowDecimals: true })}${txn.amountIsEstimate ? ' · est.' : ''}`
-      : isTransfer && counter && counter.currency !== txn.currency && txn.counterAmount !== null
-        ? `→ ${money(txn.counterAmount, counter.currency)}`
-        : isTrade
-          ? txn.quantity === null
-            ? 'units pending'
-            : `${formatQuantity(txn.quantity)} ${instrument?.type === 'equity' ? 'shares' : 'units'}`
-          : null;
+  const instrument = rowInstrument(txn, instruments.data);
+  const row = rowParts(txn, { accounts, categories, instrument });
+  const TypeIcon = row.typeIcon ? TYPE_ICON[row.typeIcon] : null;
+  const amount = row.amount ? money(row.amount.minor, row.amount.currency) : '?';
+  const secondary = secondaryText(row.secondary, money);
 
   const body = (
     <>
@@ -177,12 +99,12 @@ export function TransactionRowView({
           <TypeIcon className="size-5" />
         </span>
       ) : (
-        <CategoryIcon category={category} all={categories} />
+        <CategoryIcon category={row.category} all={categories} />
       )}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1 truncate font-medium">
           <span className="truncate" data-testid="row-title">
-            {title}
+            {row.title}
           </span>
           {locked ? (
             <LockIcon
@@ -193,13 +115,14 @@ export function TransactionRowView({
           ) : null}
         </span>
         <span className="block truncate text-sm text-muted-foreground" data-testid="row-subtitle">
+          {showDate ? <span data-testid="txn-date">{dayLabel(txn.date)} · </span> : null}
           {txn.occurredAt ? (
             <span data-testid="txn-time">{eventTime(txn.occurredAt, txn.utcOffset)} · </span>
           ) : null}
-          {parts.map((p, i) => (
+          {row.subtitle.map((p, i) => (
             <Fragment key={i}>
               {i > 0 ? ' · ' : null}
-              {p}
+              <SubtitlePiece part={p} />
             </Fragment>
           ))}
           {txn.note ? ` · ${txn.note}` : ''}
@@ -230,12 +153,12 @@ export function TransactionRowView({
         <span
           className={cn(
             'block font-medium',
-            positive && 'text-income-strong',
-            muted && 'text-muted-foreground',
+            row.tone === 'income' && 'text-income-strong',
+            row.tone === 'muted' && 'text-muted-foreground',
           )}
           data-testid="row-amount"
         >
-          {positive ? '+' : muted ? '' : '−'}
+          {row.sign}
           {amount}
         </span>
         {secondary ? (
@@ -279,10 +202,12 @@ export function TransactionRow({
   txn,
   accounts,
   categories,
+  showDate = false,
 }: {
   txn: Transaction;
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
+  showDate?: boolean;
 }) {
   const locked = useLockedMonths()(txn.date);
   return (
@@ -291,6 +216,7 @@ export function TransactionRow({
       accounts={accounts}
       categories={categories}
       locked={locked}
+      showDate={showDate}
       href={`/transactions/${txn.id}`}
     />
   );

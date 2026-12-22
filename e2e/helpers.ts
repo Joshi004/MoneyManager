@@ -235,3 +235,48 @@ export async function ignoreWithReason(page: Page, item: Locator, reason: string
   await item.getByRole('button', { name: 'Ignore with a reason' }).click();
   await page.getByRole('menuitem', { name: reason, exact: true }).click();
 }
+
+type ListFilter = 'Account' | 'Category' | 'Type' | 'Label';
+
+/** The Transactions list's filter chip (UX_PLAN U9.3): "Account", or "Account: HDFC" once set. */
+export function filterChip(page: Page, filter: ListFilter): Locator {
+  return page
+    .getByRole('group', { name: 'Filters' })
+    .getByRole('button', { name: new RegExp(`^${filter}(: |$)`) });
+}
+
+/**
+ * Filter the Transactions list: open the chip's sheet and pick an option by its exact name; for
+ * Category, a top-level category, then `sub` on its level (`filterBy(page, 'Category', 'Food',
+ * 'Restaurants')`). The filter applies once the sheet has closed.
+ */
+export async function filterBy(page: Page, filter: ListFilter, option: string, sub?: string) {
+  await filterChip(page, filter).click();
+  const sheet = page.getByRole('dialog', { name: filter, exact: true });
+  await expect(sheet).toBeVisible();
+  const pick = (name: string) =>
+    sheet
+      .getByRole('button')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .first()
+      .click();
+  // The Category sheet opens on the chosen category's level: start from the top.
+  const back = sheet.getByRole('button', { name: 'All categories' });
+  if (filter === 'Category' && (await back.isVisible())) await back.click();
+  await pick(option);
+  if (sub) await pick(sub);
+  // A category with sub-categories stays open on its level (with a way back to all categories).
+  if (!sub && (await sheet.getByRole('button', { name: 'All categories' }).isVisible())) {
+    await page.keyboard.press('Escape');
+  }
+  await expect(sheet).toBeHidden();
+  await expect(filterChip(page, filter)).toContainText(`${filter}: `);
+}
+
+/** Clear one filter with its chip's ✕. */
+export async function clearFilter(page: Page, filter: ListFilter) {
+  await page
+    .getByRole('group', { name: 'Filters' })
+    .getByRole('button', { name: `Clear ${filter}`, exact: true })
+    .click();
+}

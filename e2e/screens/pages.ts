@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { setCurrency, showAllCategories } from '../helpers';
+import { filterBy, filterChip, setCurrency, showAllCategories } from '../helpers';
 
 /** Today's month, YYYY-MM, in local time. */
 export function thisMonth(): string {
@@ -28,6 +28,28 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
   return [
     { name: 'home', path: '/' },
     { name: 'transactions', path: '/transactions' },
+    // The list (U9): a filter set through its sheet, the Category sheet, sorted by amount, and a
+    // Stats drill-down's range.
+    {
+      name: 'transactions-filtered',
+      path: '/transactions',
+      onPage: true,
+      act: (page) => filterBy(page, 'Category', 'Food'),
+    },
+    {
+      name: 'transactions-category-sheet',
+      path: '/transactions',
+      onPage: true,
+      act: async (page) => {
+        await filterChip(page, 'Category').click();
+        await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
+      },
+    },
+    { name: 'transactions-sorted', path: '/transactions?sort=amount' },
+    {
+      name: 'transactions-range',
+      path: `/transactions?from=${thisMonth()}-01&to=${new Date().toLocaleDateString('en-CA')}&kind=spending`,
+    },
     { name: 'add', path: '/add' },
     { name: 'edit', path: `/transactions/${ids.txn}` },
     // The Add form (U7): over the list, a sum, a category's level, a foreign spend, a transfer;

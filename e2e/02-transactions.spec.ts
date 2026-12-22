@@ -5,6 +5,7 @@ import {
   addTxn,
   expectToast,
   fillTxn,
+  filterBy,
   homeSpending,
   pickCategory,
   selectAccount,
@@ -91,13 +92,13 @@ test('search and filters narrow the list', async ({ page }) => {
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByText('Carrefour')).toBeVisible();
 
-  await page.getByLabel('Type', { exact: true }).selectOption('transfer');
+  await filterBy(page, 'Type', 'Transfer');
   await expect(page.getByRole('link', { name: /Card payment/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Lent/ })).toBeVisible();
   await expect(page.getByText('Carrefour')).toHaveCount(0);
   await page.getByRole('button', { name: 'Clear filters' }).click();
 
-  await page.getByLabel('Account', { exact: true }).selectOption({ label: 'Mashreq' });
+  await filterBy(page, 'Account', 'Mashreq');
   await expect(page.getByText('Carrefour')).toBeVisible();
   await expect(page.getByText('Swiggy')).toHaveCount(0);
 });

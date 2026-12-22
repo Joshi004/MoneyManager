@@ -90,6 +90,7 @@ export function AccountSheet({
   value,
   lastUsedId,
   onSelect,
+  onClosed,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -100,6 +101,8 @@ export function AccountSheet({
   value: string;
   lastUsedId?: string | null;
   onSelect: (id: string) => void;
+  /** Once it has closed (the Transactions list applies its filter then, U9.3). */
+  onClosed?: () => void;
 }) {
   const money = useMoney();
   const last = accounts.find((a) => a.id === lastUsedId);
@@ -142,7 +145,12 @@ export function AccountSheet({
   );
 
   return (
-    <ResponsivePanel open={open} onOpenChange={onOpenChange} detents="medium-large">
+    <ResponsivePanel
+      open={open}
+      onOpenChange={onOpenChange}
+      detents="medium-large"
+      {...(onClosed ? { onClosed } : {})}
+    >
       <PanelContent>
         <PanelHeader>
           <PanelTitle>{title}</PanelTitle>

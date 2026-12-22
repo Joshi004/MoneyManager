@@ -1,4 +1,5 @@
 import { countsTowardBalance } from './balance';
+import { VALUE_CHANGE_ID } from './categories';
 import type { Category, CategoryTotal, CurrencyTotals, Transaction, TxnType } from './schemas';
 
 export type SummaryTransaction = Pick<
@@ -144,4 +145,47 @@ export function baseMonthSummary(
     },
     unconvertedCount,
   };
+}
+
+export type LedgerTotalsTransaction = Pick<
+  Transaction,
+  'type' | 'status' | 'currency' | 'amount' | 'baseAmount' | 'categoryId'
+>;
+
+export interface LedgerTotals {
+  /** Expenses − refunds, in the base currency's minor units (negative when refunds win). */
+  spent: number;
+  /** Income, in the base currency's minor units. */
+  income: number;
+  /** Expenses, refunds and income left out because they have no base amount yet. */
+  unconverted: number;
+}
+
+/**
+ * Spending and income of a list of transactions in the base currency (UX_PLAN U9: the
+ * Transactions list's day totals and summary). The rule of Home, Budgets and `/api/spending`
+ * (and `baseMonthSummary`): confirmed only, "Value change" left out, spending = expenses −
+ * refunds; each row at its stored base amount, or its own amount when it is in the base currency.
+ * Other rows without a base amount are counted in `unconverted`. Transfers, investments and
+ * redemptions never count. The caller has already dropped deleted rows (the API never returns
+ * them).
+ */
+export function ledgerTotals(
+  txns: readonly LedgerTotalsTransaction[],
+  baseCurrency: string,
+): LedgerTotals {
+  const totals: LedgerTotals = { spent: 0, income: 0, unconverted: 0 };
+  for (const t of txns) {
+    if (t.status !== 'confirmed' || !isSpendingOrIncome(t.type)) continue;
+    if (t.categoryId === VALUE_CHANGE_ID) continue;
+    const amount = t.baseAmount ?? (t.currency === baseCurrency ? t.amount : null);
+    if (amount === null) {
+      totals.unconverted++;
+      continue;
+    }
+    if (t.type === 'expense') totals.spent += amount;
+    else if (t.type === 'refund') totals.spent -= amount;
+    else totals.income += amount;
+  }
+  return totals;
 }

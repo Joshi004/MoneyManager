@@ -11,7 +11,7 @@ import type {
   Transaction,
   TransactionCreate,
 } from '@mm/core';
-import type { RowTxn } from '@/components/transaction-row';
+import type { RowTxn } from '@/lib/transaction-row';
 import { eventTime } from './dates';
 
 /** The draft as the transaction Confirm creates, with the owner's picks. */

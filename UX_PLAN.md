@@ -37,7 +37,7 @@
 | U6 | Home: this month's spending | M | U5 | 🔍 | |
 | U7 | Add and edit a transaction | L | U4 | 🔍 | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | 🔍 | |
-| U9 | Transactions list | M | U7 | ⬜ | |
+| U9 | Transactions list | M | U7 | 🟨 | |
 | U10 | Accounts | M | U4 | ⬜ | |
 | U11 | Net worth | M | U10 | ⬜ | |
 | U12 | Investments (was Portfolio) | M | U4 | ⬜ | |
@@ -1446,7 +1446,7 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 
 ## Phase U9: Transactions list
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U7 · **Feedback:** FB8 · **Research:** [01](docs/ux/research/01-shell-native-feel.md) (lists, master–detail)
+**Status:** 🟨 · **Size:** M · **Depends on:** U7 · **Feedback:** FB8 · **Research:** [01](docs/ux/research/01-shell-native-feel.md) (lists, master–detail)
 
 ### In plain words
 The list reads like a banking app: transactions grouped by day with each day's total, category icons and account logos on every row, a search field and filter chips instead of four drop-downs. On the Mac it becomes a table with the form in a side panel, so you can fix a transaction without leaving the list.
@@ -1491,10 +1491,10 @@ YESTERDAY                                   −₹3,200
 **Out:** bulk editing several transactions; saved filters.
 
 ### 🤖 Agent checklist
-- [ ] U9.1 Row: category icon tile (expense, income, refund), transfer icon with both accounts' logos, the instrument for investments and redemptions; title, subtitle (category path · account), amount with the R22 sign and colour, the foreign amount or received amount, time, label chips, lock icon, Imported marker.
-- [ ] U9.2 Day groups with sticky headers and day totals (a pure helper with tests).
-- [ ] U9.3 Filter chips and sheets over the same URL parameters, so every existing link (Home, Stats, month pages) still lands on the right filter; the drill-down range as a chip.
-- [ ] U9.4 Header: month switcher, summary of the filtered list, search, ⋯ with Export CSV.
+- [x] U9.1 Row: category icon tile (expense, income, refund), transfer icon with both accounts' logos, the instrument for investments and redemptions; title, subtitle (category path · account), amount with the R22 sign and colour, the foreign amount or received amount, time, label chips, lock icon, Imported marker. (The look was built in U8 Session B; U9 Session A moved its logic into `rowParts` in `lib/transaction-row.ts` and added `showDate`.)
+- [x] U9.2 Day groups with sticky headers and day totals (a pure helper with tests).
+- [x] U9.3 Filter chips and sheets over the same URL parameters, so every existing link (Home, Stats, month pages) still lands on the right filter; the drill-down range as a chip.
+- [x] U9.4 Header: month switcher, summary of the filtered list, search, ⋯ with Export CSV.
 - [ ] U9.5 Desktop table, side panel with the U7 form, `?txn=` in the URL, keys.
 - [ ] U9.6 Tests: helper tests; `02-transactions`, `08-labels`, `10-reports` (drill-down) updated where selects became chips; new E2E for filter chips, the desktop side panel and day totals.
 - [ ] U9.7 Screenshots reviewed; DESIGN.md §7; completion record; 🙋 deploy with approval.
@@ -1506,12 +1506,32 @@ YESTERDAY                                   −₹3,200
 4. From Stats or Home, a category's spending still opens exactly its transactions.
 
 ### Completion record
-- Completed on:
+- Built in three sessions (plan of 2026-12-22): **Session A** the helpers, SPEC v0.39 and the list at every width (day groups and totals, the header and summary, filter chips and sheets, search, sort, Export); **Session B** the Mac's table, the in-page pane with `?txn=`, and the keys; **Session C** the cross-page checks, docs and 🔍.
+- Completed on: (Session A done 2026-12-22; Sessions B and C to come)
 - What was built (key files):
-- New dependencies:
+  - Session A (2026-12-22):
+    - SPEC v0.39: §6.2 "The list" (day groups and the day-total rule, the summary, filter chips and their sheets over the same URL parameters, the range chip, search, sort by amount, Export CSV, the Mac's table and pane with `?txn=` and keys); §6.12 `/` focuses the search on Transactions and opens ⌘K elsewhere; decision log and changelog.
+    - `packages/core/src/summary.ts` `ledgerTotals(txns, baseCurrency)` → `{ spent, income, unconverted }`: the rule of Home, Budgets and `/api/spending` (confirmed, no Value change, expenses − refunds, the base amount or the base-currency amount). 5 tests, one comparing it with `baseMonthSummary`.
+    - `apps/web/src/lib/transactions-list.ts`: `readListParams`, `listQuery` (moved out of the page unchanged), `FILTER_KEYS`, `RANGE_KEYS`, `exportSpan`, `listMeasure`, `dayTotal`, `groupLedger`, `sortLedger`, `rangeText`, `TYPE_FILTER_LABEL` (the Add form's names), `summaryParts`. 14 tests.
+    - `apps/web/src/lib/transaction-row.ts`: `rowParts` (kind, type icon, category, title, `categoryText` for a table column, account and counter, subtitle parts, tone, sign, amount, secondary as data), `rowInstrument`, `secondaryText`; `RowTxn` moved here. 10 tests. `TransactionRowView` reads it, with the same DOM, texts and test ids, plus `showDate` (the subtitle starts with the day label, `txn-date`).
+    - `apps/web/src/components/transactions/`: `filter-bar.tsx` (a `ChipScroller` "Filters": the range chip first, Account, Category, Type, Label, Clear filters), `category-filter-sheet.tsx` (the icon tree; tapping a category picks it and shows All Food and its sub-categories; archived and system ones listed), `option-sheet.tsx` (Type and Label; `Selected` check), `day-group.tsx` (sticky header, `h2` day label, `day-total` with an sr-only "spent"/"refunded"/"income"), `list-header.tsx` (Search toggle and ⋯ List options with Sort and Export CSV on phone and tablet; the search field, ⋯ with Sort, and an Export CSV button on the Mac; month picker or the label's line; the summary). The Account filter reuses U7's `AccountSheet` (all accounts, closed ones marked Closed), which gained `onClosed`.
+    - `apps/web/src/lib/use-export-transactions.ts` (Export CSV, still through `fetchTransactionsForExport` from `@/data`); `afterPanelEntry` in `lib/use-back-to-close.ts`.
+    - `routes/transactions.tsx` rewritten as the orchestrator: params → query → `useTransactions`; `ledgerTotals` for the summary ("19 transactions · Spent ₹2,220 · In ₹5,000"; the count is its own span); `groupLedger` or `sortLedger` (flat, rows with dates). The debounced search, the empty, loading and error states and their texts are unchanged.
+    - E2E: `e2e/helpers.ts` `filterBy`, `clearFilter`, `filterChip`; 02, 08 and 09 use `filterBy` instead of the selects (every assertion kept; 10-reports passes untouched); new `27-transactions-list.spec.ts` (6 tests: day totals and the summary, an income list's day totals, the drill-down range chip and Back to months keeping the Category chip; on a phone: Category → Food and its ✕ with Back leaving the list, Search, Sort by amount, sticky day headers). Screens: `transactions-filtered`, `transactions-category-sheet`, `transactions-sorted`, `transactions-range`.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - U9.1 was mostly built in U8 Session B (the shared row renderer); Session A only moved its logic into `rowParts` and added `showDate`.
+  - Session A: a filter sheet applies its choice **once it has closed**, not on the tap (the plan had the Category sheet filter at once while it stays open). Every panel pushes a history entry (Back closes it), and replacing the URL while that entry is current would leave it behind as a Back step holding the old filter. `afterPanelEntry` waits until the panel's entry is popped, then replaces; E2E checks that Back from a filtered list leaves the list. The Category sheet still shows the tapped category checked on its level.
+  - Session A: the date on rows sorted by amount is the day label ("Tue 11 Jul 2017", "Today"), shorter than `shortDate` in the current year.
+  - Session A: net refunds in the summary read "Refunded ₹50"; the summary shows only once the list has rows (as the old count did). Export CSV is disabled on an empty list.
+  - Session A: on the Mac the ⋯ List options (Sort) sits beside the search field until Session B's column headers take over sorting.
+- Decided by the agent for the owner (2026-12-22, to review): the plan's decisions 1–15 (U9 has no 🙋 decision of its own); Session A built 3 (day totals: net spending in base whole units, income for an income list, none for transfers and trades, "+₹50" green for net refunds), 4 (the summary), 5 (sort by amount within the loaded list, `?sort=amount`, flat with dates), 6 (Category sheet tap model; archived and system categories listed), 7 (range chip with "Back to months"; its category, account and label as their own chips), 8 (phone: Search button; Mac: the field in the header), 9 (Export CSV in ⋯ on phone and tablet, a header button on the Mac), 11 (tablet keeps the phone's rows), 13 (rows keep the server order within a day) and 15 (Type names from the Add form: Buy investment, Sell investment). Decisions 1, 2, 10, 12 and 14 come with Session B.
 - Known issues / follow-ups:
+  - A whole-unit day total below half a unit (e.g. 40 paise net) would read "−₹0"; not handled (the rule never sees such a day in practice).
+  - `/` doesn't focus the search yet (Session B adds the keys).
+- Checks (Session A): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 457, parsers 88, sms-sweep 27, API 234, import 24, web 196); `pnpm build` (main chunk 1,000.31 kB, gzip 317.19; `@mm/parsers` only in its own chunk); `pnpm test:e2e` 151 passed (full suite); `pnpm screens` for `transactions*`, `add-over-list` and `edit` axe-clean at phone, tablet and desktop, light and dark, images reviewed (day totals line up with the row amounts, chips scroll sideways, the Category sheet at its medium detent).
 - Notes for the next phase:
+  - Session B: `rowParts(txn, { accounts, categories, instrument })` and `secondaryText` give every table cell (`categoryText` is "Refund · Food" / "Buy · Broker"); `AccountName` is exported from `components/transaction-row.tsx` for the account cell. `ListHeader` takes `layout`; on the desktop it shows ⋯ (Sort) which the table's column headers can replace. The page builds `rowProps` once; the desktop branch goes where `p.sort === 'amount'` / `days.map` render today. `readListParams` already reads `txn`. Filter sheets must keep applying through `afterPanelEntry` (see Deviations).
 - Owner verified on:
 
 ---

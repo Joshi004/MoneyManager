@@ -1,6 +1,6 @@
 /** Phase 5: labels on transactions (SPEC §6.2). Synthetic data only. */
 import { expect, test } from '@playwright/test';
-import { addAccount, expectToast, fillTxn, openDetails } from './helpers';
+import { addAccount, expectToast, fillTxn, filterBy, openDetails } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -32,7 +32,7 @@ test('add an expense with a new label, see it on the row and filter by it', asyn
   const tagged = page.getByRole('link').filter({ hasText: '₹300' });
   await expect(tagged.getByTestId('txn-label')).toHaveText('Beach trip');
 
-  await page.getByLabel('Label', { exact: true }).selectOption({ label: 'Beach trip' });
+  await filterBy(page, 'Label', 'Beach trip');
   await expect(page).toHaveURL(/label=/);
   await expect(page.getByText('All months with the label “Beach trip”')).toBeVisible();
   await expect(page.getByText('1 transaction', { exact: true })).toBeVisible();
@@ -50,7 +50,7 @@ test('typing an existing label picks it, and removing it updates the filter', as
   await expectToast(page, 'Saved');
 
   await page.goto('/transactions');
-  await page.getByLabel('Label', { exact: true }).selectOption({ label: 'Beach trip' });
+  await filterBy(page, 'Label', 'Beach trip');
   await expect(page.getByText('2 transactions', { exact: true })).toBeVisible();
 
   await page.getByRole('link').filter({ hasText: '₹300' }).click();
@@ -61,7 +61,7 @@ test('typing an existing label picks it, and removing it updates the filter', as
   await expectToast(page, 'Saved');
 
   await page.goto('/transactions');
-  await page.getByLabel('Label', { exact: true }).selectOption({ label: 'Beach trip' });
+  await filterBy(page, 'Label', 'Beach trip');
   await expect(page.getByText('1 transaction', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page).not.toHaveURL(/label=/);

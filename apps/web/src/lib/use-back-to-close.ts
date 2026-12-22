@@ -81,3 +81,28 @@ export function useBackToClose(open: boolean, onBack: () => boolean | void) {
     };
   }, [open, id]);
 }
+
+/**
+ * Run `fn` once no panel's history entry is current: at once, or after the entry of a panel that
+ * just closed has been popped (its cleanup pops it a tick later). For a sheet whose choice changes
+ * the URL with `replace` (the Transactions list's filters, UX_PLAN U9.3): replacing the panel's
+ * own entry would leave it behind as an extra Back step holding the old URL.
+ */
+export function afterPanelEntry(fn: () => void): void {
+  if (panelEntryId(history.state) === null) {
+    fn();
+    return;
+  }
+  let done = false;
+  const run = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', onPop);
+    // After the router has handled the pop.
+    setTimeout(fn, 0);
+  };
+  const onPop = () => run();
+  window.addEventListener('popstate', onPop);
+  // A panel that stays (a nested one) never pops: don't wait for ever.
+  setTimeout(run, 500);
+}
