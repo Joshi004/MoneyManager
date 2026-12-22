@@ -68,3 +68,70 @@ export function categoriesForPicker(
   }
   return { recent, groups: buildCategoryTree(visible) };
 }
+
+/**
+ * The Add form's suggested categories (UX_PLAN U7, SPEC §6.2): the Inbox draft's category first
+ * (the payee's last one), then the recently used ones; only categories the picker offers.
+ */
+export function suggestedCategories(
+  categories: readonly Category[],
+  type: TxnType,
+  recentCategoryIds: readonly (string | null)[],
+  first: string | null = null,
+  limit = 6,
+): Category[] {
+  return categoriesForPicker(categories, type, [first, ...recentCategoryIds], limit).recent;
+}
+
+export interface CategoryMatch {
+  category: Category;
+  /** The parent, for a sub-category: shown beside it ("Fuel · Transport", D5). */
+  parent: Category | null;
+}
+
+/**
+ * Type-ahead over the picker's categories (UX_PLAN U7, desktop): names that start with the text
+ * first, then a word that starts with it, then names that contain it, then the sub-categories of
+ * a matching parent. Top-level before sub-categories at the same rank, then in the tree's order.
+ */
+export function searchCategories(
+  categories: readonly Category[],
+  type: TxnType,
+  query: string,
+  limit = 8,
+): CategoryMatch[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const { groups } = categoriesForPicker(categories, type, []);
+  const rank = (name: string): number | null => {
+    const n = name.toLowerCase();
+    if (n.startsWith(q)) return 0;
+    if (n.split(/[\s&/-]+/).some((w) => w.startsWith(q))) return 1;
+    if (n.includes(q)) return 2;
+    return null;
+  };
+  const found: { match: CategoryMatch; rank: number; child: boolean; order: number }[] = [];
+  let order = 0;
+  for (const { parent, children } of groups) {
+    const parentRank = rank(parent.name);
+    if (parentRank !== null) {
+      found.push({
+        match: { category: parent, parent: null },
+        rank: parentRank,
+        child: false,
+        order,
+      });
+    }
+    order++;
+    for (const c of children) {
+      const own = rank(c.name);
+      const r = own ?? (parentRank === 0 ? 3 : null);
+      if (r !== null) found.push({ match: { category: c, parent }, rank: r, child: true, order });
+      order++;
+    }
+  }
+  return found
+    .sort((a, b) => a.rank - b.rank || Number(a.child) - Number(b.child) || a.order - b.order)
+    .slice(0, limit)
+    .map((f) => f.match);
+}

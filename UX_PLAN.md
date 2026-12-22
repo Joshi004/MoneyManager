@@ -35,7 +35,7 @@
 | U4 | App shell and navigation | M | U3 | 🔍 | |
 | U5 | Budgets: monthly limits per category | M | U4 | 🔍 | |
 | U6 | Home: this month's spending | M | U5 | 🔍 | |
-| U7 | Add and edit a transaction | L | U4 | ⬜ | |
+| U7 | Add and edit a transaction | L | U4 | 🟨 | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | ⬜ | |
 | U9 | Transactions list | M | U7 | ⬜ | |
 | U10 | Accounts | M | U4 | ⬜ | |
@@ -1130,12 +1130,12 @@ RECENT                                  See all ›
   - The close-month card reads "‹Month› is ready to close ›" (the whole card is the link); 07 updated.
   - Home's desktop table lists only categories with a limit or spending; a new limit on any other category is set on Budgets.
 - Checks (Session B): `pnpm format:check`, `pnpm typecheck`, `pnpm lint` clean; `pnpm test`: core 439, parsers 81, API 224, web 117, sms-sweep 27, import 24; `pnpm build` (the chart is its own chunk); `pnpm test:e2e` 123 passed; `pnpm screens` 175 passed with axe (Home looked at on phone, tablet and desktop, light and dark).
-- CPU (U6.6): locally on the E2E database (90 transactions), wall time over 20 requests: `/api/spending` 3.4–3.7 ms against `/api/summary` 4.5–5.1 ms. The summary's balance work grows with the whole ledger (1,564 rows in production) while `/api/spending` reads one month. 🙋 Production CPU from `wrangler tail` after the deploy, with the owner's approval.
+- CPU (U6.6): locally on the E2E database (90 transactions), wall time over 20 requests: `/api/spending` 3.4–3.7 ms against `/api/summary` 4.5–5.1 ms. The summary's balance work grows with the whole ledger (1,564 rows in production) while `/api/spending` reads one month. Production (2026-12-22, after the owner's deploy, `wrangler tail`, 55 requests, all 200, no exceptions): `/api/spending` 4–12 ms on 5 calls, 26 ms on one that came in a burst of 6 parallel requests at a page reload (trivial endpoints such as `/category-limits` and `/transactions` also reached 26–27 ms in such bursts); `/accounts` 22–30 ms on every call (4 of 4 over 10 ms), and Home still loads it; the old app's one `/summary` call took 46 ms at the first load after the deploy. Memory isn't reported per request by Cloudflare; `/api/spending` holds at most one row per category and day of one month.
 - Checks (Session A): `pnpm format:check`, `pnpm typecheck`, `pnpm lint` clean; `pnpm test`: core 439, parsers 81, API 224, web 114, sms-sweep 27, import 24. `e2e/23-budgets` 8 passed (Budgets now reads `/api/spending`); the full E2E suite runs in Session B.
 - Known issues / follow-ups:
   - Home still loads `useAccounts()` (`/accounts`, every balance, up to 27 ms in production) for transaction row labels: Phase 14 "Worker CPU".
   - U16: after U6 no page calls `/api/summary` (`useSummary` in `data/summary.ts` has no callers; the API tests still use the endpoint as the reference for `/api/spending`). Remove the hook, and the endpoint if nothing else needs it, keeping the equality test's figures.
-  - 🙋 Not done yet, waiting for the owner: the deploy (no migration in U6) and the production CPU reading.
+  - Deployed by the owner on 2026-12-22 (07:12 UTC); production CPU recorded above.
 - Notes for the next phase:
   - U7: the Add sheet already takes `?type=expense&categoryId=` from Home's category sheet; keep both parameters.
   - Session B: Home reads `useBudget(month)` (`budget`, `spending`, `spendingByCategory`) and `homeLines`; `childSpending` for the category sheet; `cumulativeDaily` and `limitPaceSeries` for the chart (last month: `useSpending(prev, { enabled })`).
@@ -1145,7 +1145,7 @@ RECENT                                  See all ›
 
 ## Phase U7: Add and edit a transaction
 
-**Status:** ⬜ · **Size:** L · **Depends on:** U4 · **Feedback:** FB6 · **Research:** [02 §1–2, §5](docs/ux/research/02-add-inbox-dataset.md), [01](docs/ux/research/01-shell-native-feel.md) (sheets, keyboard) · **Decisions:** D3, D4, D5, D8, D13
+**Status:** 🟨 · **Size:** L · **Depends on:** U4 · **Feedback:** FB6 · **Research:** [02 §1–2, §5](docs/ux/research/02-add-inbox-dataset.md), [01](docs/ux/research/01-shell-native-feel.md) (sheets, keyboard) · **Decisions:** D3, D4, D5, D8, D13
 
 ### In plain words
 Adding an expense becomes: type the amount, tap a category, done; the account you used last and today's date are already filled in.
@@ -1233,11 +1233,11 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 **Out:** the Inbox's own screen (U8); the list's master–detail (U9); new transaction types or fields; recurring entries.
 
 ### 🤖 Agent checklist
-- [ ] U7.1 Core: `evaluateAmount(text, currency)`: digits with or without grouping, `.`, `+ − × ÷` (also `* /`), × and ÷ before + and −; operands parsed to minor units; multiplication and division by plain numbers; half-away-from-zero rounding to the currency's decimals; clear errors ("Enter an amount", "Can't divide by 0"). Integer/BigInt maths only (R13). Tests, including JPY and Indian grouping ("1,23,456.50").
-- [ ] U7.2 Components, on the U3 kit (reusing its `Sheet`, `MoneyInput`, `CurrencySheet`, `CategoryIcon`, `InstitutionLogo` and `Disclosure`): `AmountPad` (touch keypad; real buttons; the amount announced through a live region), `AmountField` (the large display with grouping and the expression), `CategoryPicker` (grid → sub-categories + Other; suggested row; type-ahead on desktop), `AccountSheet` (U10 later swaps its rows for `AccountCard`), `DateSheet`.
+- [x] U7.1 Core: `evaluateAmount(text, currency)`: digits with or without grouping, `.`, `+ − × ÷` (also `* /`), × and ÷ before + and −; operands parsed to minor units; multiplication and division by plain numbers; half-away-from-zero rounding to the currency's decimals; clear errors ("Enter an amount", "Can't divide by 0"). Integer/BigInt maths only (R13). Tests, including JPY and Indian grouping ("1,23,456.50").
+- [x] U7.2 Components, on the U3 kit (reusing its `Sheet`, `MoneyInput`, `CurrencySheet`, `CategoryIcon`, `InstitutionLogo` and `Disclosure`): `AmountPad` (touch keypad; real buttons; the amount announced through a live region), `AmountField` (the large display with grouping and the expression), `CategoryPicker` (grid → sub-categories + Other; suggested row; type-ahead on desktop), `AccountSheet` (U10 later swaps its rows for `AccountCard`), `DateSheet`.
 - [ ] U7.3 The form, split out of `transaction-form.tsx`: the D3 type layout and More menu; transfer presets as chips under Transfer; investment and redemption fields; dividend "Paid by"; the foreign spend through the currency chip (estimate and **Actual charge**); cross-currency **Received**; the rate line; locked months; Inbox mode; Edit mode with ⋯ (Delete, Record refund) and **From message**.
 - [ ] U7.4 Presentation: `/add` and `/transactions/:id` open as a sheet over the page they were opened from (React Router's background-location pattern); opened directly, they show over Home. Desktop: side panel (≥ 1024 px) or dialog (640–1023 px). Shortcuts: `N` anywhere opens Add; Enter saves; ⌘Enter saves and starts another; Esc closes.
-- [ ] U7.5 Defaults: the last account per type and currency (`data/local-prefs.ts`), the suggested category, today.
+- [ ] U7.5 Defaults: the last account per type (`data/local-prefs.ts`; owner, 2026-12-22, SPEC v0.36: the currency chip never changes the account), the suggested category, today.
 - [ ] U7.6 Keep the accessible names the E2E suite uses where the meaning is the same (`Amount`, the type names, category buttons by name, `Account`, `From`, `To`, `Merchant`, `Date`, `Add expense`); update `fillTxn` and `selectAccount` for the chips and sheets, and every spec that breaks.
 - [ ] U7.7 E2E: a USD spend through the currency chip (estimate, then Actual charge); Food → Other saves Food; an expression on a phone viewport; Details collapsed with a merchant prefilled from the Inbox; the desktop panel with Enter and ⌘Enter; Record refund; an investment from an instrument's page still works.
 - [ ] U7.8 Screenshots (phone and desktop, light and dark) reviewed; DESIGN.md §7 (Add/Edit form) rewritten; completion record; 🙋 deploy with approval.
@@ -1253,12 +1253,24 @@ Tapping **All** (or the category line) hides the keypad and shows the grid; tapp
 8. From an instrument's page, **Invest** still records a buy with its quantity and charges.
 
 ### Completion record
+- Built in three sessions as the owner chose (2026-12-22): **Session A** U7.1–U7.2 (`evaluateAmount`, the new components in the gallery; nothing changes for the user); **Session B** U7.3–U7.6 (the form, the sheet and panel over the previous page, defaults, every existing E2E spec green); **Session C** U7.7–U7.8 (new E2E, screens, docs).
+- Owner's choices (2026-12-22, SPEC v0.36): the currency chip records a spend in another currency on the same account and never switches the account; the last account is remembered per type (expense, income, a transfer's From).
 - Completed on:
 - What was built (key files):
-- New dependencies:
+  - Session A (2026-12-22; nothing visible changes, the old form is still in place):
+    - `packages/core/src/amount-expr.ts` `evaluateAmount(text, currency, options)` (12 tests): `+ − × ÷` (and `- * /`), × ÷ first; each term's first number parsed by `parseAmount`, factors any decimals; exact BigInt fractions rounded once, half away from zero; a trailing operator ignored; without an operator, exactly `parseAmount`'s result.
+    - `apps/web/src/lib/amount-keys.ts` (13 tests): `applyKey` (one point per number, the currency's decimals for amounts, 6 for factors, operator replacement, no leading zeros, 40 characters), `groupTyped`/`ungroupTyped` (exact grouping while typing), `sumResult` ("= 165"), `spokenAmount` (the live region).
+    - `lib/categories.ts` `suggestedCategories` (the Inbox draft's category, then recent ones) and `searchCategories` (type-ahead ranking, sub-categories with their parent); `lib/transaction-form.ts` `detailsSummary` ("Swiggy · 1 label"), `accountName` ("HDFC ··4321"). Tests added to both.
+    - `components/transaction-form/`: `AmountPad` (16 real buttons, 56 px, hold ⌫ to clear, a polite live region), `AmountField` (one real text field labelled Amount: `inputmode="none"` with the keypad on touch, a sum-accepting field on the Mac that turns a sum into its result on blur; the currency chip; "= result"), `CategoryPicker` (collapsed: suggestion chips + All categories; expanded: icon grid, a parent's level with **Other**; `search`: a combobox with ↑ ↓ Enter Esc), `AccountChip` + `AccountSheet` (Last used, then groups by type with logo, last 4 and balance), `DateChip` + `DateSheet` (Today, Yesterday, the native picker, the message's time, the locked-month note), `DetailsSection`, `FromMessage` (moved from the route, on `Disclosure`). Gallery entry "Add form parts" (`?open=account|date|currency`); three new `pnpm screens` pages (`gallery-add-form`, `gallery-add-account`, `gallery-add-date`).
+    - Kit: `InstitutionLogo` size 24; `Disclosure` passes other props (e.g. `data-testid`) to its `<details>`.
+- New dependencies: none (Session A).
 - Deviations from this plan (and SPEC updates):
+  - Session A: tapping a top-level category that has sub-categories picks it at once (shown "Food › Other") and opens its sub-categories, rather than picking nothing until a sub-category or Other is tapped: one tap fewer for the common case, and the current E2E specs that click a parent still work. Other then reads as chosen.
+  - Session A: on touch the amount is a real text field with `inputmode="none"` (the iPhone's keyboard stays closed, the keypad types into it) instead of a button styled as a field: Playwright's `fill`, VoiceOver and a hardware keyboard all work. The field shows the sum as typed ("1,250+45") with "= 1,295" under it, rather than the result large and the sum small as in the wireframe.
+  - Session A: the chips' and the account rows' accessible names come from their visible text (axe `label-content-name-mismatch`): "Account: HDFC Savings ··4321", "Date: Today"; an account row's name starts with the account's name, followed by its details and balance.
 - Known issues / follow-ups:
 - Notes for the next phase:
+  - Session B: wire the parts into the form. `CategoryPicker` is controlled (`expanded`); collapse it while the keypad shows and pass `search` on the desktop. `AmountField`'s `pad` follows `useLayout().coarse`. The form evaluates amounts with `evaluateAmount` wherever it used `parseAmount`.
 - Owner verified on:
 
 ---

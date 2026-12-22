@@ -12,7 +12,8 @@ export function Disclosure({
   defaultOpen = false,
   className,
   children,
-}: {
+  ...props
+}: Omit<React.ComponentProps<'details'>, 'title'> & {
   title: React.ReactNode;
   /** What the section holds, shown under the title. */
   summary?: React.ReactNode;
@@ -21,7 +22,7 @@ export function Disclosure({
   children: React.ReactNode;
 }) {
   return (
-    <details open={defaultOpen} className={cn('group rounded-2xl bg-card', className)}>
+    <details open={defaultOpen} className={cn('group rounded-2xl bg-card', className)} {...props}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:min-h-9 [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium">{title}</span>

@@ -1,4 +1,5 @@
 export * from './account-value';
+export * from './amount-expr';
 export * from './backup';
 export * from './balance';
 export * from './budgets';

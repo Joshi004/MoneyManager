@@ -15,6 +15,7 @@ const URLS = logoUrlsByKey(
 );
 
 const SIZE = {
+  24: 'size-6 rounded-md text-[0.625rem]',
   32: 'size-8 rounded-lg text-[0.8125rem]',
   40: 'size-10 rounded-xl text-[0.9375rem]',
   56: 'size-14 rounded-2xl text-xl',
@@ -78,8 +79,13 @@ export function InstitutionLogo({
         <TypeTile type={look.type} size={size} />
       )}
       {card ? (
-        <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-card">
-          <CreditCardIcon className="size-2.5" />
+        <span
+          className={cn(
+            'absolute -right-1 -bottom-1 flex items-center justify-center rounded-full bg-foreground text-background ring-2 ring-card',
+            size === 24 ? 'size-3' : 'size-4',
+          )}
+        >
+          <CreditCardIcon className={size === 24 ? 'size-2' : 'size-2.5'} />
         </span>
       ) : null}
     </span>
