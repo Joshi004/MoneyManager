@@ -67,7 +67,7 @@ async function holding(
   request: APIRequestContext,
   data: Record<string, unknown>,
   trade: { date: string; quantity: number; price: number },
-  today: { date: string; price: number },
+  today: { date: string; price: number } | null,
 ) {
   const res = await request.post('/api/instruments', { data: { platform: 'Zerodha', ...data } });
   expect(res.status(), await res.text()).toBe(201);
@@ -80,10 +80,19 @@ async function holding(
     data: { kind: 'opening', folioId, ...trade },
   });
   expect(opened.status(), await opened.text()).toBe(201);
+  if (!today) return;
   const priced = await request.put(`/api/instruments/${detail.instrument.id}/price`, {
     data: today,
   });
   expect(priced.ok(), await priced.text()).toBe(true);
+}
+
+/** A local date `days` before today, YYYY-MM-DD. */
+function daysAgo(days: number): string {
+  const d = new Date();
+  const then = new Date(d.getFullYear(), d.getMonth(), d.getDate() - days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${then.getFullYear()}-${pad(then.getMonth() + 1)}-${pad(then.getDate())}`;
 }
 
 test('seed made-up data', async ({ request }) => {
@@ -294,6 +303,27 @@ test('seed made-up data', async ({ request }) => {
     { date: opened, quantity: 2_500_000, price: 16_0000 },
     { ...priceDay, price: 21_4000 },
   );
+  // Investments (U12): two more stocks (one whose price is 10 days old, flagged stale) and a
+  // second fund, held through the closed months, so "since month-end" shows; one stock bought
+  // this month after the closes, with no price, valued at cost.
+  await holding(
+    request,
+    { type: 'equity', name: 'Fabrikam Metals', symbol: 'FABMET', sector: 'Metals' },
+    { date: opened, quantity: 150_000, price: 182_0000 },
+    { date: daysAgo(10), price: 196_2000 },
+  );
+  await holding(
+    request,
+    { type: 'equity', name: 'Adatum Bank', symbol: 'ADATUM', sector: 'Bank' },
+    { date: opened, quantity: 60_000, price: 214_0000 },
+    { ...priceDay, price: 203_5000 },
+  );
+  await holding(
+    request,
+    { type: 'mf', name: 'Sample Gilt Fund', amfiCode: '100002', sector: 'Gilt' },
+    { date: opened, quantity: 4_000_000, price: 21_0000 },
+    { ...priceDay, price: 22_8000 },
+  );
   const goldValue = async (date: string, balance: number) => {
     const res = await request.post(`/api/accounts/${gold}/value`, {
       data: { date, balance, note: 'Gold rate' },
@@ -306,6 +336,12 @@ test('seed made-up data', async ({ request }) => {
   await lockMonth(request, addMonth(month, -2), { [savings]: 1_200_00 });
   await lockMonth(request, addMonth(month, -1));
   await goldValue(day(new Date().getDate()), 2_54_000_00);
+  await holding(
+    request,
+    { type: 'equity', name: 'Tailspin Pharma', symbol: 'TAILSPIN', sector: 'Pharma' },
+    { date: day(1), quantity: 25_000, price: 410_0000 },
+    null,
+  );
 
   // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
   const limits: Array<Record<string, unknown>> = [

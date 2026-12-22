@@ -247,7 +247,22 @@ export function screenPages(ids: {
     { name: 'account-edit', path: `/accounts/${ids.savings}?edit=1`, act: panelOpen },
     { name: 'account-value', path: `/accounts/${ids.savings}?value=1`, act: panelOpen },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
+    // Investments (U12): All, the funds, sorted by P&L %, and the phone's sort sheet.
     { name: 'investments', path: '/investments' },
+    { name: 'investments-funds', path: '/investments?type=mf' },
+    { name: 'investments-sort-desc', path: '/investments?sort=pnl_pct' },
+    {
+      name: 'investments-sort-sheet',
+      path: '/investments',
+      onPage: true,
+      act: async (page) => {
+        const sort = page.getByRole('button', { name: /^Sort: / });
+        if (await sort.isVisible()) {
+          await sort.click();
+          await expect(page.getByRole('dialog')).toBeVisible();
+        }
+      },
+    },
     { name: 'budgets', path: '/budgets' },
     { name: 'stats', path: '/stats' },
     { name: 'months', path: '/months' },
@@ -272,6 +287,8 @@ export function screenPages(ids: {
     { name: 'gallery-account-card', path: '/dev/gallery?only=account-card' },
     // Net worth's parts (U11): the hero, the composition and the waterfall's states.
     { name: 'gallery-net-worth', path: '/dev/gallery?only=net-worth' },
+    // The Investments page's parts (U12): figures, rows in every flag state, the Mac's table.
+    { name: 'gallery-investments', path: '/dev/gallery?only=investments' },
     // The Inbox's cards (U8): one per chip state; the swipe row's full swipe.
     { name: 'gallery-inbox-cards', path: '/dev/gallery?only=inbox-cards' },
     { name: 'gallery-swipe-row', path: '/dev/gallery?only=swipe-row' },

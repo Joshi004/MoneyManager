@@ -283,10 +283,10 @@ test('🧪 8: Invest from an instrument’s page records the shares and charges,
   page,
 }) => {
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'New instrument' }).click();
   await page.getByLabel('Name').fill('Echo Grid');
   await page.getByLabel('NSE symbol').fill('echogrid');
-  await page.getByLabel('Sector').selectOption('Power');
+  await page.getByLabel('Sector', { exact: true }).selectOption('Power');
   await page.getByLabel('Held on (platform)').fill('Broker');
   await page.getByRole('button', { name: 'Add instrument' }).click();
   await expectToast(page, 'Echo Grid added');

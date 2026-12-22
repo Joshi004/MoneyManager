@@ -67,9 +67,10 @@ test('the portfolio lists holdings with the sheet’s columns; a holding’s pag
   await expect(gamma).toContainText('₹3,000');
   await expect(gamma).toContainText('+₹440');
 
-  await page.getByRole('tab', { name: 'Allocation' }).click();
+  // Allocation sits under the table (UX_PLAN U12.5): by type, stocks by sector, funds by category.
   await expect(page.getByTestId('allocation-type')).toContainText('Stocks');
   await expect(page.getByTestId('allocation-sector')).toContainText('FMCG');
+  await expect(page.getByTestId('allocation-fund-category')).toBeVisible();
 
   await openHolding(page, 'Gamma Foods');
   await expect(page.getByTestId('instrument-quantity')).toHaveText('20');
@@ -89,10 +90,10 @@ test('add an instrument, invest from its page, edit the price, record a split', 
   });
 
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'New instrument' }).click();
   await page.getByLabel('Name').fill('Delta Power');
   await page.getByLabel('NSE symbol').fill('delta');
-  await page.getByLabel('Sector').selectOption('Power');
+  await page.getByLabel('Sector', { exact: true }).selectOption('Power');
   await page.getByLabel('Held on (platform)').fill('Broker');
   await page.getByRole('button', { name: 'Add instrument' }).click();
   await expectToast(page, 'Delta Power added');

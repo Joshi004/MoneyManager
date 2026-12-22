@@ -11,11 +11,19 @@ test('Update prices fetches the latest prices, and System status lists the runs'
   page,
 }) => {
   await page.goto('/investments');
-  // 8.5: the sheet's prices are years old.
-  await expect(page.getByTestId('stale-prices')).toContainText('Gamma Foods');
+  // 8.5 (U12.4: flagged on the row and counted): the sheet's prices are years old.
+  const gamma = page
+    .getByTestId('holdings-table')
+    .getByRole('row')
+    .filter({ hasText: 'Gamma Foods' });
+  await expect(gamma.getByTestId('price-flag')).toHaveAttribute('data-kind', 'stale');
+  await expect(gamma).toContainText('⚠');
+  await expect(gamma).toContainText('stale price, 31 Dec 2020');
+  await expect(page.getByTestId('stale-prices')).toContainText(/\d+ prices? stale/);
   await page.getByRole('button', { name: 'Update prices' }).click();
   await expectToast(page, 'Prices updated');
   await expect(page.getByTestId('stale-prices')).toHaveCount(0);
+  await expect(gamma.getByTestId('price-flag')).toHaveCount(0);
   await expect(page.getByTestId('prices-as-of')).toBeVisible();
 
   await page.getByTestId('holdings-table').getByRole('link', { name: 'Gamma Foods' }).click();
