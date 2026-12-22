@@ -15,6 +15,7 @@ import {
   tabFor,
   tabHref,
   TABS,
+  withoutSelection,
 } from './nav';
 
 describe('tabFor', () => {
@@ -72,6 +73,19 @@ describe('scrollKey', () => {
     expect(scrollKey({ pathname: '/transactions', search: '?txn=t1', key: 'k3' })).toBe(
       '/transactions',
     );
+  });
+
+  it('leaves out Stats’ selection on /stats only (month is a list filter elsewhere)', () => {
+    const stats = scrollKey({ pathname: '/stats', search: '?period=3m', key: 'k1' });
+    expect(stats).toBe('/stats?period=3m');
+    expect(
+      scrollKey({ pathname: '/stats', search: '?period=3m&month=2026-11&cat=c1', key: 'k2' }),
+    ).toBe(stats);
+    expect(
+      scrollKey({ pathname: '/stats', search: '?month=2026-11&explain=1&part=saved', key: 'k3' }),
+    ).toBe('/stats');
+    expect(withoutSelection('/transactions', '?month=2026-11&txn=t1')).toBe('?month=2026-11');
+    expect(withoutSelection('/stats', '?merchant=Cafe&label=l1')).toBe('?label=l1');
   });
 
   it('gives Add and Edit the key of the page they open over', () => {

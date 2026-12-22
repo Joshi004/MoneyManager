@@ -2,7 +2,6 @@ import type { ReportMonth } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
   bucketMonths,
-  parsePeriod,
   percent,
   stackRows,
   stackSeries,
@@ -33,25 +32,6 @@ const month = (m: string, over: Partial<ReportMonth> = {}): ReportMonth => ({
   spendingByCategory: [],
   rate: null,
   ...over,
-});
-
-describe('parsePeriod', () => {
-  const p = (q: string) => parsePeriod(new URLSearchParams(q), '2026-12');
-  it('defaults to the last 12 months; this year; all time; custom (ordered, validated)', () => {
-    expect(p('')).toEqual({ preset: '12m', from: '2026-01', to: '2026-12' });
-    expect(p('period=year')).toEqual({ preset: 'year', from: '2026-01', to: '2026-12' });
-    expect(p('period=all')).toEqual({ preset: 'all', from: undefined, to: '2026-12' });
-    expect(p('period=custom&from=2020-06&to=2021-01')).toMatchObject({
-      from: '2020-06',
-      to: '2021-01',
-    });
-    expect(p('period=custom&from=2021-01&to=2020-06')).toMatchObject({
-      from: '2020-06',
-      to: '2021-01',
-    });
-    expect(p('period=custom&from=bad')).toMatchObject({ from: '2026-01', to: '2026-12' });
-    expect(p('period=nonsense').preset).toBe('12m');
-  });
 });
 
 describe('bucketMonths', () => {

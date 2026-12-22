@@ -288,6 +288,34 @@ export function screenPages(ids: {
     { name: 'kite-check', path: '/investments/kite' },
     { name: 'budgets', path: '/budgets' },
     { name: 'stats', path: '/stats' },
+    // Stats (U13): the savings-rate view, last month's pane or sheet, the Custom period and the
+    // Category filter's sheet.
+    { name: 'stats-rate', path: '/stats?trend=rate' },
+    {
+      name: 'stats-month',
+      path: `/stats?month=${lastMonth()}`,
+      onPage: true,
+      // A sheet on the phone, a pane beside the cards on the desktop.
+      act: (page) => expect(page.getByTestId('stats-selection')).toBeVisible(),
+    },
+    {
+      name: 'stats-custom',
+      path: '/stats',
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Custom', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'Custom period' })).toBeVisible();
+      },
+    },
+    {
+      name: 'stats-filters',
+      path: '/stats',
+      onPage: true,
+      act: async (page) => {
+        await filterChip(page, 'Category').click();
+        await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
+      },
+    },
     { name: 'months', path: '/months' },
     { name: 'month', path: `/months/${thisMonth()}` },
     { name: 'more', path: '/more' },
@@ -312,6 +340,8 @@ export function screenPages(ids: {
     { name: 'gallery-net-worth', path: '/dev/gallery?only=net-worth' },
     // The Investments page's parts (U12): figures, rows in every flag state, the Mac's table.
     { name: 'gallery-investments', path: '/dev/gallery?only=investments' },
+    // Stats' parts (U13): the period control, key figures, readouts and breadcrumbs.
+    { name: 'gallery-stats', path: '/dev/gallery?only=stats' },
     // The Inbox's cards (U8): one per chip state; the swipe row's full swipe.
     { name: 'gallery-inbox-cards', path: '/dev/gallery?only=inbox-cards' },
     { name: 'gallery-swipe-row', path: '/dev/gallery?only=swipe-row' },

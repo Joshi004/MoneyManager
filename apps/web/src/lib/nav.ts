@@ -177,7 +177,7 @@ let backgroundKey: string | null = null;
 export function scrollKey(location: { pathname: string; search: string; key: string }): string {
   if (isOverlay(location.pathname)) return backgroundKey ?? location.key;
   const key = NAV_PATHS.has(location.pathname)
-    ? location.pathname + withoutPane(location.search)
+    ? location.pathname + withoutSelection(location.pathname, location.search)
     : location.key;
   backgroundKey = key;
   return key;
@@ -192,6 +192,28 @@ export function withoutPane(search: string): string {
   if (!search.includes('txn=')) return search;
   const params = new URLSearchParams(search);
   params.delete('txn');
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}
+
+/**
+ * Stats' selection (UX_PLAN U13, `STATS_SELECTION_PARAMS` in `lib/stats-url.ts`, copied here so
+ * the main chunk doesn't import the Stats lib): a month, category or merchant open in its sheet
+ * or pane.
+ */
+const STATS_SELECTION = ['month', 'cat', 'merchant', 'explain', 'part'] as const;
+
+/**
+ * A page's search without what is only open over it: the Transactions list's pane (`txn`) and
+ * Stats' selection. Selecting, switching or closing keeps the page's scroll key, so the page
+ * doesn't move, and a tab never reopens on a sheet. (`month` is the Transactions list's own
+ * filter, so the Stats parameters are dropped on `/stats` only.)
+ */
+export function withoutSelection(pathname: string, search: string): string {
+  if (pathname !== '/stats') return withoutPane(search);
+  const params = new URLSearchParams(search);
+  params.delete('txn');
+  for (const key of STATS_SELECTION) params.delete(key);
   const rest = params.toString();
   return rest ? `?${rest}` : '';
 }
@@ -267,7 +289,7 @@ export function overlayBackground(pathname: string): '/' | '/inbox' {
 export function rememberPath(pathname: string, search: string): void {
   const tab = tabFor(pathname);
   if (!tab || isOverlay(pathname) || pathname.endsWith('/close')) return;
-  lastPath.set(tab, pathname + withoutPane(search));
+  lastPath.set(tab, pathname + withoutSelection(pathname, search));
 }
 
 /** Where a tab's link points: the last page seen in it, else its first root. */

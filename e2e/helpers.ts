@@ -229,6 +229,31 @@ export async function statsTotals(page: Page, month?: string): Promise<Locator> 
   return totals;
 }
 
+/**
+ * Stats' selection (UX_PLAN U13): the selected month's sheet or dialog (phones, tablets) or the
+ * pane beside the cards (the Mac).
+ */
+export function statsSelection(page: Page): Locator {
+  return page.getByTestId('stats-selection');
+}
+
+/** Pick one of Stats' preset periods (1M, 3M, 12M, YTD, FY, All). */
+export async function statsPeriod(page: Page, label: string) {
+  await page
+    .getByRole('radiogroup', { name: 'Period' })
+    .getByRole('radio', { name: label })
+    .click();
+}
+
+/** Open a month from a Stats card's Table view ("Feb 2019 · imported"). */
+export async function openStatsMonth(page: Page, cardTestId: string, name: string | RegExp) {
+  const card = page.getByTestId(cardTestId);
+  const table = card.getByTestId('chart-table');
+  if (!(await table.isVisible())) await card.getByRole('button', { name: 'Table' }).click();
+  await table.getByRole('button', { name }).click();
+  await expect(statsSelection(page)).toBeVisible();
+}
+
 /** An Inbox item's card, by text on it (UX_PLAN U8). */
 export function inboxItem(page: Page, text: string): Locator {
   return page.getByTestId('inbox-item').filter({ hasText: text });

@@ -35,6 +35,19 @@ export function useUrlParams() {
   return [params, update] as const;
 }
 
+/** The search string the next `update` builds on (the latest requested, or the URL's). */
+export function latestSearch(): string {
+  return latest ?? window.location.search;
+}
+
+/**
+ * Note a search string that was navigated to without `update` (a pushed entry, e.g. Stats'
+ * selection, U13): the next quick `update` builds on it rather than on the last rendered URL.
+ */
+export function rememberSearch(search: string): void {
+  latest = search.startsWith('?') ? search.slice(1) : search;
+}
+
 /** Set or remove (empty value) one search param. */
 export function setOrDelete(
   params: URLSearchParams,

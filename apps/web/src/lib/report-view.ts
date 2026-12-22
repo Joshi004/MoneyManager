@@ -1,9 +1,8 @@
 /**
- * Pure helpers for the Reports screen (SPEC §6.9): periods in the URL, quarterly buckets for long
- * periods, the top-8 category stack with stable colours, and drill-down links.
+ * Pure helpers for the Stats screen (SPEC §6.9; its URL is `lib/stats-url.ts`): quarterly buckets
+ * for long periods, the top-8 category stack with stable colours, and drill-down links.
  */
 import {
-  addMonths,
   lastDayOfMonth,
   reportMonthRange,
   type Category,
@@ -11,40 +10,6 @@ import {
   type ReportQuery,
   type ReportResponse,
 } from '@mm/core';
-
-export type PeriodPreset = '12m' | 'year' | 'all' | 'custom';
-
-export const PERIOD_LABEL: Record<PeriodPreset, string> = {
-  '12m': 'Last 12 months',
-  year: 'This year',
-  all: 'All time',
-  custom: 'Custom',
-};
-
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-/** The period from the URL (`period`, `from`, `to`) → the report's months. Default: last 12. */
-export function parsePeriod(
-  params: URLSearchParams,
-  current: string,
-): { preset: PeriodPreset; from: string | undefined; to: string | undefined } {
-  const preset = (params.get('period') ?? '12m') as PeriodPreset;
-  switch (preset) {
-    case 'year':
-      return { preset, from: `${current.slice(0, 4)}-01`, to: current };
-    case 'all':
-      return { preset, from: undefined, to: current };
-    case 'custom': {
-      const from = params.get('from') ?? '';
-      const to = params.get('to') ?? '';
-      const f = MONTH.test(from) ? from : addMonths(current, -11);
-      const t = MONTH.test(to) ? to : current;
-      return { preset, from: f <= t ? f : t, to: f <= t ? t : f };
-    }
-    default:
-      return { preset: '12m', from: addMonths(current, -11), to: current };
-  }
-}
 
 /** Bars group by quarter when a period is longer than this many months (SPEC §6.9). */
 export const QUARTERLY_AFTER = 24;

@@ -1,14 +1,21 @@
 /**
- * Phase 6: Reports and trends (SPEC §6.9) and exports (§6.10). Uses the synthetic history import
- * (scripts/import/fixtures, months in 2019; re-running it is idempotent), so the periods here
- * are custom ones in 2019. All figures are synthetic (R10).
+ * Stats (SPEC §6.9; Phase 6 Reports, rebuilt in UX_PLAN U13) and exports (§6.10). Uses the
+ * synthetic history import (scripts/import/fixtures, months in 2019; re-running it is
+ * idempotent), so the periods here are custom ones in 2019. All figures are synthetic (R10).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { homeSpending } from './helpers';
+import {
+  filterBy,
+  filterChip,
+  homeSpending,
+  openStatsMonth,
+  statsPeriod,
+  statsSelection,
+} from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -82,12 +89,20 @@ test('the period selector and the imported months’ figures, a combined month f
   page,
 }) => {
   await page.goto('/stats');
-  await expect(page.getByLabel('Period')).toHaveValue('12m');
-  await page.getByLabel('Period').selectOption('custom');
-  await page.getByLabel('From month').fill('2019-01');
-  await page.getByLabel('To month').fill('2019-06');
-  await expect(page).toHaveURL(/period=custom/);
+  await expect(page.getByRole('radio', { name: '12M' })).toBeChecked();
+  await page.getByRole('button', { name: 'Custom', exact: true }).click();
+  const custom = page.getByRole('dialog', { name: 'Custom period' });
+  await custom.getByLabel('From month').fill('2019-01');
+  await custom.getByLabel('To month').fill('2019-06');
+  await custom.getByRole('button', { name: 'Show' }).click();
+  await expect(custom).toBeHidden();
+  await expect(page).toHaveURL(/period=custom&from=2019-01&to=2019-06/);
   await expect(page.getByTestId('report-period')).toHaveText(/Jan 2019 – Jun 2019/);
+  // Custom is set: no preset is checked, and the chip reads the months.
+  await expect(
+    page.getByRole('radiogroup', { name: 'Period' }).getByRole('radio', { checked: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Jan 2019 – Jun 2019' })).toBeVisible();
 
   const table = await chartTable(page, 'chart-income-spending');
   // January: Fixed Income 90,000; spending = Counted Expense 10,500. February: 91,500 income,
@@ -165,16 +180,24 @@ test('the biggest category opens exactly its transactions', async ({ page }) => 
   await expect(page.getByTestId('range-chip')).toBeHidden();
 });
 
-test('a bar opens its month: the selection panel links to the spending', async ({ page }) => {
+test('a bar opens its month: its sheet links to the spending', async ({ page }) => {
   await page.goto(PERIOD_2019);
   const card = page.getByTestId('chart-income-spending');
   const bars = card.locator('.recharts-bar-rectangle');
   await expect(bars.first()).toBeVisible();
+  // January is imported: totals only, so no link to its (empty) income list.
   await bars.first().click();
-  const panel = card.getByTestId('selection-panel');
-  await expect(panel).toContainText('Jan 2019');
-  await panel.getByRole('link', { name: /Spending/ }).click();
-  await expect(page).toHaveURL(/from=2019-01-01&to=2019-01-31&kind=spending/);
+  await expect(page).toHaveURL(/month=2019-01/);
+  await expect(statsSelection(page)).toContainText('Jan 2019');
+  await expect(statsSelection(page)).toContainText('Imported · totals only');
+  await expect(statsSelection(page).getByRole('link', { name: 'View income' })).toHaveCount(0);
+  await expect(statsSelection(page).getByRole('link', { name: 'Open Jan 2019' })).toBeVisible();
+  // Another bar replaces the month shown. (Bars: Jan–Jun income, then spending.)
+  await bars.nth(1).click();
+  await expect(statsSelection(page)).toContainText('Feb 2019');
+  await expect(card.getByTestId('chart-readout')).toContainText('Feb 2019');
+  await statsSelection(page).getByRole('link', { name: 'View transactions' }).click();
+  await expect(page).toHaveURL(/from=2019-02-01&to=2019-02-28&kind=spending/);
 });
 
 test('a label lists its transactions; an account filter shows its balance', async ({ page }) => {
@@ -186,7 +209,8 @@ test('a label lists its transactions; an account filter shows its balance', asyn
   await expect(page.getByText('2 transactions', { exact: true })).toBeVisible();
 
   await page.goto(PERIOD_2019);
-  await page.getByLabel('Account', { exact: true }).selectOption({ label: 'Fixture Bank A' });
+  await filterBy(page, 'Account', 'Fixture Bank A');
+  await expect(page).toHaveURL(/accountId=/);
   await expect(page.getByText(/hidden while a filter is set/)).toBeVisible();
   await expect(page.getByTestId('chart-income-spending')).toBeHidden();
   const balance = await chartTable(page, 'chart-balance');
@@ -196,7 +220,14 @@ test('a label lists its transactions; an account filter shows its balance', asyn
 
 test('the AED view converts each month at its own month-end rate', async ({ page }) => {
   await page.goto(PERIOD_2019);
-  await page.getByLabel('Currency').selectOption('AED');
+  await page
+    .getByRole('group', { name: 'Filters' })
+    .getByRole('button', { name: 'Currency: INR' })
+    .click();
+  const sheet = page.getByRole('dialog', { name: 'Currency' });
+  await sheet.getByRole('button', { name: 'AED', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/currency=AED/);
   await expect(page.getByTestId('report-period')).toContainText('in AED');
   const table = await chartTable(page, 'chart-total-cash');
   // February's Total Cash 2,00,000 at the sheet's 22.5 → AED 8,888.89.
@@ -217,9 +248,10 @@ test('money axes read in lakhs and crores, and the summary tiles in whole rupees
 
 test('CSV exports: monthly summaries and a transactions range', async ({ page }) => {
   await page.goto(PERIOD_2019);
-  const months = await download(page, () =>
-    page.getByRole('button', { name: /Monthly summaries/ }).click(),
-  );
+  const months = await download(page, async () => {
+    await page.getByRole('button', { name: 'Stats options' }).click();
+    await page.getByRole('menuitem', { name: 'Export monthly summaries (CSV)' }).click();
+  });
   expect(months.name).toBe('moneymanager-months-2019-01_2019-06.csv');
   expect(months.text.startsWith('\uFEFF')).toBe(true);
   const rows = parseCsv(months.text);
@@ -273,6 +305,80 @@ test('Download backup saves every table', async ({ page }) => {
   expect(backup.text).toContain('INSERT INTO "transactions"');
 });
 
+test('key figures compare with the previous period', async ({ page }) => {
+  await page.goto('/stats?period=custom&from=2019-02&to=2019-02');
+  const totals = page.getByTestId('report-totals');
+  // February's income 91,500 against January's 90,000: up 1.7 %.
+  await expect(totals).toContainText('Income₹91,500');
+  await expect(totals).toContainText('▲ up 1.7 % vs Jan 2019');
+  await expect(totals).toContainText(/Spending₹4,500/);
+});
+
+test('a period switch keeps the filters', async ({ page }) => {
+  await page.goto(PERIOD_2019);
+  await filterBy(page, 'Category', 'Food');
+  await expect(page).toHaveURL(/categoryId=/);
+  await statsPeriod(page, '3M');
+  await expect(page).toHaveURL(/period=3m/);
+  await expect(page).toHaveURL(/categoryId=/);
+  await expect(page).not.toHaveURL(/from=|to=/);
+  await expect(page.getByRole('radio', { name: '3M' })).toBeChecked();
+  await expect(filterChip(page, 'Category')).toHaveText('Category: Food');
+});
+
+test('an old /reports link opens the same view', async ({ page }) => {
+  const categories = (await (await page.request.get('/api/categories')).json()) as {
+    id: string;
+    name: string;
+    parentId: string | null;
+  }[];
+  const food = categories.find((c) => c.name === 'Food' && c.parentId === null)!;
+  await page.goto(`/reports?period=year&categoryId=${food.id}`);
+  await expect(page).toHaveURL(new RegExp(`/stats\\?period=year&categoryId=${food.id}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+  // The old "This year" is YTD.
+  await expect(page.getByRole('radio', { name: 'YTD' })).toBeChecked();
+  await expect(filterChip(page, 'Category')).toHaveText('Category: Food');
+});
+
+test('Back closes the month’s pane and keeps the page where it was', async ({ page }) => {
+  await page.goto(PERIOD_2019);
+  await openStatsMonth(page, 'chart-income-spending', /^Feb 2019/);
+  await expect(page).toHaveURL(/month=2019-02/);
+  await expect(page.getByRole('region', { name: 'Feb 2019', exact: true })).toBeVisible();
+  const before = await page.evaluate(() => window.scrollY);
+  await page.goBack();
+  await expect(statsSelection(page)).toBeHidden();
+  await expect(page).not.toHaveURL(/month=/);
+  await expect(page).toHaveURL(/\/stats\?period=custom&from=2019-01&to=2019-06$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+  const after = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+});
+
+test('the pane stays open while clicking through months; one Back closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(PERIOD_2019);
+  await openStatsMonth(page, 'chart-income-spending', /^Jan 2019/);
+  await expect(page.getByRole('region', { name: 'Jan 2019', exact: true })).toBeVisible();
+  // The pane is in the page, not over it: the table stays clickable.
+  await page
+    .getByTestId('chart-income-spending')
+    .getByTestId('chart-table')
+    .getByRole('button', { name: /^Feb 2019/ })
+    .click();
+  await expect(page.getByRole('region', { name: 'Feb 2019', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/month=2019-02/);
+  // Esc closes it too; Back here: the switch replaced the entry, so one Back closes the pane.
+  await page.goBack();
+  await expect(statsSelection(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/stats\?period=custom&from=2019-01&to=2019-06$/);
+  await openStatsMonth(page, 'chart-income-spending', /^Apr 2019/);
+  await expect(statsSelection(page)).toContainText('With Mar 2019 (combined)');
+  await page.keyboard.press('Escape');
+  await expect(statsSelection(page)).toBeHidden();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -280,7 +386,8 @@ test.describe('on a phone', () => {
     await page.goto('/more');
     await page.getByRole('link', { name: /^Stats/ }).click();
     await expect(page).toHaveURL(/\/stats$/);
-    await page.getByLabel('Period').selectOption('all');
+    await page.getByRole('radio', { name: 'All' }).click();
+    await expect(page).toHaveURL(/period=all/);
     await expect(page.getByTestId('chart-total-cash')).toBeVisible();
     const fits = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

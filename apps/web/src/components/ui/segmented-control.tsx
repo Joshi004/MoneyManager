@@ -7,8 +7,10 @@ export interface SegmentedOption<T extends string> {
 }
 
 /**
- * 2–5 mutually exclusive options in one bar (UX_PLAN U3.3). A radio group: Tab reaches the
- * chosen option, the arrow keys (and Home, End) move the choice, as native radios do.
+ * 2–6 mutually exclusive options in one bar (UX_PLAN U3.3). A radio group: Tab reaches the
+ * chosen option, the arrow keys (and Home, End) move the choice, as native radios do. A value
+ * that isn't one of the options (Stats' Custom period, U13) checks none; Tab then reaches the
+ * first.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -24,10 +26,8 @@ export function SegmentedControl<T extends string>({
   'aria-label': string;
 }) {
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
-  const current = Math.max(
-    0,
-    options.findIndex((o) => o.value === value),
-  );
+  const chosen = options.findIndex((o) => o.value === value);
+  const current = Math.max(0, chosen);
 
   function move(e: React.KeyboardEvent, index: number) {
     const last = options.length - 1;
@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({
       className={cn('inline-grid auto-cols-fr grid-flow-col rounded-xl bg-muted p-0.5', className)}
     >
       {options.map((o, i) => {
-        const checked = i === current;
+        const checked = i === chosen;
         return (
           <button
             key={o.value}
@@ -68,7 +68,7 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={i === current ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => move(e, i)}
             className={cn(
