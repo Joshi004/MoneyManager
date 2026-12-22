@@ -108,10 +108,16 @@ export function rowParts(
     accounts,
     categories,
     instrument,
+    pageAccountId,
   }: {
     accounts: readonly RowAccount[];
     categories: readonly Category[];
     instrument: RowInstrument | undefined;
+    /**
+     * The account whose page lists the row (U10.3): its name is left out of the subtitle, which
+     * would repeat it on every row. A transfer keeps both sides (the direction matters).
+     */
+    pageAccountId?: string;
   },
 ): RowParts {
   const account = accounts.find((a) => a.id === txn.accountId);
@@ -135,7 +141,8 @@ export function rowParts(
 
   const text = (t: string | null | undefined): SubtitlePart | null =>
     t ? { kind: 'text', text: t } : null;
-  const accountPart: SubtitlePart | null = account ? { kind: 'account', account } : null;
+  const accountPart: SubtitlePart | null =
+    account && account.id !== pageAccountId ? { kind: 'account', account } : null;
   const subtitle = (
     isTransfer
       ? [{ kind: 'transfer', account, counter } satisfies SubtitlePart]

@@ -55,6 +55,18 @@ test('seed made-up data', async ({ request }) => {
     currency: 'AED',
     openingBalance: 8_400_00,
   });
+  // A closed account, for its page's closed banner and the list's Closed accounts (U10).
+  const old = await account(request, {
+    name: 'Old Salary',
+    type: 'bank',
+    institution: 'ICICI Bank',
+    last4: '1180',
+    openingBalance: 0,
+  });
+  const closed = await request.post(`/api/accounts/${old}/close`, {
+    data: { closedOn: `${month}-02` },
+  });
+  expect(closed.ok()).toBe(true);
 
   const day = (d: number) => `${month}-${String(d).padStart(2, '0')}`;
   const rows: Array<Record<string, unknown>> = [

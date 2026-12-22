@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   forgetPaths,
   isOverlay,
+  isSameMasterDetail,
   leavesPage,
   overlayBackground,
   navDirection,
@@ -120,6 +121,20 @@ describe('leavesPage', () => {
     expect(leavesPage(list, { pathname: '/transactions/t1', key: 'b' }, 'PUSH')).toBe(false);
     const inbox = { pathname: '/inbox', key: 'a' };
     expect(leavesPage(inbox, { pathname: '/inbox/paste', key: 'b' }, 'PUSH')).toBe(false);
+  });
+});
+
+describe('isSameMasterDetail', () => {
+  it('is the Accounts list and an account page, either way', () => {
+    expect(isSameMasterDetail('/accounts', '/accounts/a1')).toBe(true);
+    expect(isSameMasterDetail('/accounts/a1', '/accounts/a2')).toBe(true);
+    expect(isSameMasterDetail('/accounts/a1', '/accounts')).toBe(true);
+  });
+  it('is nothing else', () => {
+    expect(isSameMasterDetail('/net-worth', '/accounts/a1')).toBe(false);
+    expect(isSameMasterDetail('/accounts', '/investments')).toBe(false);
+    expect(isSameMasterDetail('/accounts/a1', '/accounts/a1/x')).toBe(false);
+    expect(isSameMasterDetail('/accountsx', '/accounts')).toBe(false);
   });
 });
 

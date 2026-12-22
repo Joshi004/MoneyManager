@@ -30,10 +30,11 @@ const panelOpen = async () => {};
 export function screenPages(ids: {
   txn: string;
   messageTxn: string;
-  /** Accounts made by seed.setup.ts: Everyday Savings, Rewards Card, Dubai Current. */
+  /** Accounts made by seed.setup.ts: Everyday Savings, Rewards Card, Dubai Current, Old Salary. */
   savings: string;
   card: string;
   dubai: string;
+  closed: string;
 }): ScreenPage[] {
   return [
     { name: 'home', path: '/' },
@@ -187,6 +188,8 @@ export function screenPages(ids: {
     { name: 'account', path: `/accounts/${ids.savings}` },
     { name: 'account-card', path: `/accounts/${ids.card}` },
     { name: 'account-foreign', path: `/accounts/${ids.dubai}` },
+    // A closed account: the banner with Reopen; on the Mac, selected under Closed accounts.
+    { name: 'account-closed', path: `/accounts/${ids.closed}` },
     { name: 'account-edit', path: `/accounts/${ids.savings}?edit=1`, act: panelOpen },
     { name: 'account-value', path: `/accounts/${ids.savings}?value=1`, act: panelOpen },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },

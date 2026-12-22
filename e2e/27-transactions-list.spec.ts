@@ -312,10 +312,12 @@ test.describe('on the Mac', () => {
     await expect(page.getByTestId('list-summary')).toHaveText('1 transaction · Spent ₹320');
     await expect(row(page, 'City Cab')).toBeVisible();
 
-    // Net worth: an account → its transactions (this month's: none).
+    // Net worth: an account → its page (U10) → See all → its transactions (its latest month).
     await page.goto('/net-worth');
-    await page.getByRole('link', { name: /^E2E List Bank/ }).click();
-    await expect(page).toHaveURL(/\/transactions\?accountId=/);
+    await page.getByRole('link', { name: /E2E List Bank/ }).click();
+    await expect(page).toHaveURL(/\/accounts\/[^/?]+$/);
+    await page.getByRole('link', { name: 'See all' }).click();
+    await expect(page).toHaveURL(/\/transactions\?accountId=.*&month=/);
     await expect(filterChip(page, 'Account')).toHaveText('Account: E2E List Bank');
     await page.getByRole('button', { name: 'Previous month' }).click();
     await expect(page).toHaveURL(/accountId=.*month=|month=.*accountId=/);

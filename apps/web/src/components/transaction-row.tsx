@@ -65,6 +65,7 @@ export function TransactionRowView({
   categories,
   locked = false,
   showDate = false,
+  pageAccountId,
   href,
   onClick,
   className,
@@ -76,6 +77,8 @@ export function TransactionRowView({
   categories: readonly Category[];
   locked?: boolean;
   showDate?: boolean;
+  /** The account whose page lists the row: not repeated in the subtitle (U10.3). */
+  pageAccountId?: string;
   href?: string;
   onClick?: () => void;
   className?: string;
@@ -90,7 +93,7 @@ export function TransactionRowView({
     enabled: txn.instrumentId !== null || txn.folioId !== null,
   });
   const instrument = rowInstrument(txn, instruments.data);
-  const row = rowParts(txn, { accounts, categories, instrument });
+  const row = rowParts(txn, { accounts, categories, instrument, pageAccountId });
   const TypeIcon = row.typeIcon ? TYPE_ICON[row.typeIcon] : null;
   const amount = row.amount ? money(row.amount.minor, row.amount.currency) : '?';
   const secondary = secondaryText(row.secondary, money);
@@ -206,11 +209,13 @@ export function TransactionRow({
   accounts,
   categories,
   showDate = false,
+  pageAccountId,
 }: {
   txn: Transaction;
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
   showDate?: boolean;
+  pageAccountId?: string;
 }) {
   const locked = useLockedMonths()(txn.date);
   return (
@@ -220,6 +225,7 @@ export function TransactionRow({
       categories={categories}
       locked={locked}
       showDate={showDate}
+      pageAccountId={pageAccountId}
       href={`/transactions/${txn.id}`}
       testId="txn-row"
       txnId={txn.id}

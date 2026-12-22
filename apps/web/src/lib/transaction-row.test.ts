@@ -138,6 +138,30 @@ describe('rowParts', () => {
     expect(p.subtitle).toEqual([{ kind: 'transfer', account: accounts[1], counter: accounts[0] }]);
   });
 
+  it("on an account's page, its name is left out; a transfer keeps both sides", () => {
+    const onPage = (t: Partial<RowTxn>) =>
+      rowParts(
+        { ...base, ...t },
+        { accounts, categories, instrument: undefined, pageAccountId: 'card' },
+      );
+    expect(subtitleText(onPage({}))).toEqual(['Food › Food delivery']);
+    expect(subtitleText(onPage({ accountId: 'bank' }))).toEqual([
+      'Food › Food delivery',
+      'Test Bank',
+    ]);
+    const transfer = onPage({
+      type: 'transfer',
+      accountId: 'bank',
+      counterAccountId: 'card',
+      counterAmount: 450_00,
+      categoryId: null,
+      merchant: null,
+    });
+    expect(transfer.subtitle).toEqual([
+      { kind: 'transfer', account: accounts[1], counter: accounts[0] },
+    ]);
+  });
+
   it('a cross-currency transfer shows what arrived', () => {
     const p = parts({
       type: 'transfer',

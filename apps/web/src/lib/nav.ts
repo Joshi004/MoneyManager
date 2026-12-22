@@ -244,6 +244,18 @@ export function leavesPage(
 }
 
 /**
+ * Whether a navigation stays within one master-detail page: the Accounts list and an account's
+ * page (`/accounts`, `/accounts/:id`), which the Mac shows side by side (UX_PLAN U10.3). There the
+ * list stays and only the right pane changes, so the router skips the whole-screen view
+ * transition (a fade on every selection would flicker). Phones and tablets push the page as
+ * usual; the caller checks the layout.
+ */
+export function isSameMasterDetail(from: string, to: string): boolean {
+  const accounts = (p: string) => p === '/accounts' || /^\/accounts\/[^/]+$/.test(p);
+  return accounts(from) && accounts(to);
+}
+
+/**
  * The page shown under an overlay opened directly (a reload, a link from outside): the Inbox
  * under Paste, Home under Add and Edit.
  */

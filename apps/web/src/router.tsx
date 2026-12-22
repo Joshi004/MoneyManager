@@ -2,9 +2,10 @@ import type { ComponentType } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/app-shell';
 import { RedirectPrefix } from '@/components/redirect-prefix';
-import { isOverlay } from '@/lib/nav';
+import { currentLayout } from '@/lib/layout';
+import { isOverlay, isSameMasterDetail } from '@/lib/nav';
 import { AccountPage } from '@/routes/account';
-import { AccountsPage } from '@/routes/accounts';
+import { AccountsLayout, AccountsPage } from '@/routes/accounts';
 import { HomePage } from '@/routes/home';
 import { MorePage } from '@/routes/more';
 import { NotFoundPage } from '@/routes/not-found';
@@ -55,8 +56,16 @@ const routes: RouteObject[] = [
           (m) => m.NetWorthPage,
         ),
       },
-      { path: 'accounts', element: <AccountsPage /> },
-      { path: 'accounts/:id', element: <AccountPage /> },
+      // One layout over the list and an account's page: the Mac shows them side by side and
+      // keeps the list mounted while the selection changes (UX_PLAN U10.3).
+      {
+        path: 'accounts',
+        element: <AccountsLayout />,
+        children: [
+          { index: true, element: <AccountsPage /> },
+          { path: ':id', element: <AccountPage /> },
+        ],
+      },
       {
         path: 'investments',
         ...lazyPage(
@@ -177,7 +186,8 @@ export const router = createBrowserRouter(routes);
 // `viewTransition` to every Link and navigate() call.
 //
 // Except into and out of Add, Edit and Paste (U7.4, U8.8): they slide in as a sheet over the
-// page, which stays where it is, so the whole screen doesn't move.
+// page, which stays where it is, so the whole screen doesn't move. And on the Mac between the
+// Accounts list and an account (U10.3): the list stays beside the account, only the pane changes.
 const navigateImpl = router.navigate.bind(router);
 router.navigate = ((
   to: Parameters<typeof navigateImpl>[0],
@@ -188,6 +198,10 @@ router.navigate = ((
     typeof to === 'string'
       ? new URL(to, window.location.href).pathname
       : (to?.pathname ?? router.state.location.pathname);
-  const form = isOverlay(target) || isOverlay(router.state.location.pathname);
-  return navigateImpl(to, { ...opts, viewTransition: opts?.viewTransition ?? !form });
+  const from = router.state.location.pathname;
+  const still =
+    isOverlay(target) ||
+    isOverlay(from) ||
+    (isSameMasterDetail(from, target) && currentLayout() === 'desktop');
+  return navigateImpl(to, { ...opts, viewTransition: opts?.viewTransition ?? !still });
 }) as typeof router.navigate;

@@ -124,6 +124,16 @@ The list reads like a banking app: transactions grouped by day, newest first, ea
 
 No migration in this phase.
 
+### Accounts (Phase U10)
+
+Every account is a card: its bank's logo, its name, the last 4 digits ("··4321"), its balance, and the rupee value under a foreign one ("≈ ₹…"). Credit cards show **Outstanding ₹X** (or **In credit** when overpaid).
+- **The list** (Wealth → Accounts): "Cash ₹A · Card debt ₹B" on top, then the accounts by type, each group with its subtotal; closed accounts are collapsed at the bottom. **Add** opens the account form (a side panel on the Mac).
+- **An account's page**: the card, **Add** (a transaction on it), **Transfer** (from it; on a credit card **Pay bill**, a transfer to it), **Update value**; ⋯ has **Edit account** and **Close account**. Then its **balance at month-end** for the last 12 months (a closed month's figure, else the ledger's; tap a bar or use **Table**), its **cards** (Close card acts at once, with Undo), and its 10 latest transactions with **See all**. A closed account shows when it closed and **Reopen account**.
+- **On the Mac** the list stays on the left and the selected account shows on the right; `j`/`k` (or ↓/↑) move through the list, and Back leaves it in one step.
+- Net worth's balances and every account picker (Add, transfers, the Inbox, the Transactions filter) use the same cards.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
@@ -157,14 +167,14 @@ After the import, the **Portfolio** screen (sidebar, or More on the phone) shows
 ### Net worth, Update value and month-end prices (Phase 8)
 
 - **Home → Net worth**: cash (every account but `Other`) + the portfolio at current prices + the `Other` accounts (gold, property…), in INR.
-- **Accounts → an account → Update value**: when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
+- **Accounts → an account → Update value** (a button on the account's page since U10): when the app's balance is wrong, enter the right one, the date and why. The difference is saved as one transaction: **Unaccounted** spending on a bank, card, wallet, cash or lent account; a **Value change** on an `Other` account, which is never income or spending. This is how an `Other` account's value is kept current between month closes.
 - **Portfolio**: "Prices as of …" beside Update prices, and a warning for prices more than 3 working days old.
 - **Month close → Balances → Month-end prices**: the prices of what you held on the month's last day, fetched when the step opens (Yahoo for stocks, mfapi.in for funds; else the current price). Change any that's wrong; every held instrument needs one before the month locks. They make the month's Asset Value and market gain real (DESIGN.md §4, §21). Reports shows Total Cash and net worth by month.
 
 ### Cards, names and account groups (Phase 9a)
 
-- **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets), each group with its total in INR; Home and every account picker use the same groups.
-- **Accounts → a bank account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. When a card is blocked or replaced, tick **Closed** instead of removing it: it stays on the account so older records still find it, and the row counts only open cards. Remove only a card that never appears in your records.
+- **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets), each group with its total in INR; Net worth and every account picker use the same groups.
+- **Accounts → a bank account → ⋯ Edit account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. When a card is blocked or replaced, tick **Closed** instead of removing it: it stays on the account so older records still find it, and the row counts only open cards. Remove only a card that never appears in your records.
 - **Names on the account**: as the bank prints them, for spotting transfers between your own accounts.
 - Two active accounts of one institution can't share digits; the form says which account already has them.
 

@@ -6,6 +6,7 @@
  */
 import { todayLocal } from '@mm/core';
 import { WalletIcon } from 'lucide-react';
+import type * as React from 'react';
 import { lazy, Suspense, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -31,6 +32,7 @@ import {
 } from '@/data';
 import { accountLinks, latestMonth } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
+import { useLayout } from '@/lib/layout';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 
 const AccountTrendChart = lazy(() => import('@/components/account-trend-chart'));
@@ -42,25 +44,28 @@ export function AccountPage() {
   const { id = '' } = useParams();
   const accounts = useAccounts();
   const account = accounts.data?.find((a) => a.id === id);
+  // The Mac shows the page beside the Accounts list (U10.3): an h2 in a named pane, no Back.
+  const pane = useLayout().layout === 'desktop';
+  const header = (title: string) => <AccountHeader title={title} pane={pane} />;
 
   if (accounts.isPending)
     return (
       <div>
-        <LargeTitleHeader title="Account" back="/accounts" />
+        {header('Account')}
         <LoadingList rows={5} />
       </div>
     );
   if (accounts.isLoadingError)
     return (
       <div>
-        <LargeTitleHeader title="Account" back="/accounts" />
+        {header('Account')}
         <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
       </div>
     );
   if (!account)
     return (
       <div>
-        <LargeTitleHeader title="Account" back="/accounts" />
+        {header('Account')}
         <EmptyState
           icon={<WalletIcon className="size-6" />}
           title="Account not found"
@@ -74,10 +79,36 @@ export function AccountPage() {
         </EmptyState>
       </div>
     );
-  return <AccountView key={account.id} account={account} />;
+  return <AccountView key={account.id} account={account} pane={pane} />;
 }
 
-function AccountView({ account }: { account: AccountWithBalance }) {
+/**
+ * The page's title: the large title with Back to Accounts on phones and tablets; on the Mac a
+ * pane heading (`h2`) beside the list, whose own `h1` is "Accounts".
+ */
+function AccountHeader({
+  title,
+  pane,
+  actions,
+}: {
+  title: string;
+  pane: boolean;
+  actions?: React.ReactNode;
+}) {
+  if (!pane) return <LargeTitleHeader title={title} back="/accounts" actions={actions} />;
+  return (
+    <header className="flex min-h-11 items-center gap-2 pb-3">
+      <h2 id={PANE_TITLE} className="min-w-0 flex-1 truncate text-title font-semibold">
+        {title}
+      </h2>
+      {actions}
+    </header>
+  );
+}
+
+const PANE_TITLE = 'account-pane-title';
+
+function AccountView({ account, pane }: { account: AccountWithBalance; pane: boolean }) {
   const [params, update] = useUrlParams();
   const setClosed = useSetAccountClosed();
   const [confirmClose, setConfirmClose] = useState(false);
@@ -103,10 +134,13 @@ function AccountView({ account }: { account: AccountWithBalance }) {
   }
 
   return (
-    <div>
-      <LargeTitleHeader
+    <section
+      aria-labelledby={pane ? PANE_TITLE : undefined}
+      data-testid={pane ? 'account-pane' : undefined}
+    >
+      <AccountHeader
         title={account.name}
-        back="/accounts"
+        pane={pane}
         actions={
           <AccountMenu
             active={active}
@@ -181,7 +215,7 @@ function AccountView({ account }: { account: AccountWithBalance }) {
         pending={setClosed.isPending}
         onConfirm={() => void toggleClosed(true)}
       />
-    </div>
+    </section>
   );
 }
 
@@ -250,6 +284,7 @@ function Recent({ account }: { account: AccountWithBalance }) {
               accounts={accounts.data ?? []}
               categories={categories.data ?? []}
               showDate
+              pageAccountId={account.id}
             />
           ))}
         </Card>

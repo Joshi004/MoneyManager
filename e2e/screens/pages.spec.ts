@@ -14,7 +14,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
  */
 const KNOWN: Record<string, { rules: string[]; until: string; why: string }> = {};
 
-const ids = { txn: '', messageTxn: '', savings: '', card: '', dubai: '' };
+const ids = { txn: '', messageTxn: '', savings: '', card: '', dubai: '', closed: '' };
 test.beforeAll(async ({ request }) => {
   const accounts = (await (await request.get('/api/accounts')).json()) as Array<{
     id: string;
@@ -24,6 +24,7 @@ test.beforeAll(async ({ request }) => {
     ['savings', 'Everyday Savings'],
     ['card', 'Rewards Card'],
     ['dubai', 'Dubai Current'],
+    ['closed', 'Old Salary'],
   ] as const) {
     ids[key] = accounts.find((a) => a.name === name)?.id ?? '';
     expect(ids[key], `seed.setup.ts made ${name}`).not.toBe('');

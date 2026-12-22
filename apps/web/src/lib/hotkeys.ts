@@ -42,15 +42,18 @@ export function hotkeyFor(e: KeyLike, typing: boolean, panelOpen: boolean): Hotk
   return null;
 }
 
-/** The Transactions list's keys on a tablet or the Mac (UX_PLAN U9.5). */
-export type LedgerKey = 'next' | 'previous' | 'close';
+/**
+ * A list's keys beside its pane: the Transactions list on a tablet or the Mac (UX_PLAN U9.5) and
+ * the Accounts list on the Mac (U10.3), which ignores `close`.
+ */
+export type ListKey = 'next' | 'previous' | 'close';
 
 /**
  * The list key's action, or null: `j`/↓ and `k`/↑ move between rows (and switch the open pane),
  * Esc closes the pane. Esc works in a field too (the pane's); the others not while typing.
  * None of them with ⌘, Ctrl or Alt, or with a sheet or dialog open. Enter is the row link's own.
  */
-export function ledgerKeyFor(e: KeyLike, typing: boolean, panelOpen: boolean): LedgerKey | null {
+export function listKeyFor(e: KeyLike, typing: boolean, panelOpen: boolean): ListKey | null {
   if (panelOpen || e.metaKey || e.ctrlKey || e.altKey) return null;
   if (e.key === 'Escape') return 'close';
   if (typing) return null;

@@ -1,7 +1,10 @@
 import { accountsSummary } from '@mm/core';
 import { ChevronDownIcon, PlusIcon, WalletIcon } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Outlet, useMatch, useNavigate } from 'react-router';
 import { AccountCard } from '@/components/account-card';
 import { AccountForm } from '@/components/accounts/account-form';
+import { GroupSubtotal } from '@/components/accounts/group-subtotal';
 import { Money } from '@/components/money';
 import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
@@ -9,96 +12,206 @@ import { Button } from '@/components/ui/button';
 import { GroupedList } from '@/components/ui/grouped-list';
 import { WealthSegments } from '@/components/wealth-segments';
 import { useAccounts, useSettings, type AccountWithBalance } from '@/data';
-import { groupAccounts, groupTotal, type AccountGroup } from '@/lib/accounts';
+import { groupAccounts } from '@/lib/accounts';
 import { ACCOUNT_GROUP_LABEL } from '@/lib/labels';
+import { useLayout } from '@/lib/layout';
+import { useAccountKeys } from '@/lib/use-account-keys';
+import { afterPanelEntry } from '@/lib/use-back-to-close';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 
 /**
- * Accounts (SPEC §6.1 v0.40, UX_PLAN U10.2): the summary line "Cash · Card debt", then the
+ * Accounts (SPEC §6.1 v0.40, UX_PLAN U10.2–U10.3): the summary line "Cash · Card debt", then the
  * accounts grouped by type, each group with its subtotal in the base currency (the card group as
  * "Outstanding"), each account a card row opening its page; closed ones in a collapsed section.
  * `?new=1` opens Add account.
+ *
+ * The route `accounts` renders `AccountsLayout` over its two children, the list (index) and an
+ * account's page (`:id`). Phones and tablets show one at a time (the account page is pushed); the
+ * Mac shows the list on the left and the selected account on the right, the list staying mounted
+ * (and scrolled) while the selection changes.
  */
+export function AccountsLayout() {
+  const { layout } = useLayout();
+  return layout === 'desktop' ? <AccountsTwoPane /> : <Outlet />;
+}
+
+/** `/accounts`: the list on phones and tablets; on the Mac, the right pane with nothing chosen. */
 export function AccountsPage() {
-  const accounts = useAccounts();
-  const base = useSettings().data?.baseCurrency ?? 'INR';
+  const { layout } = useLayout();
+  if (layout === 'desktop') {
+    return (
+      <EmptyState icon={<WalletIcon className="size-6" />} title="No account selected">
+        Choose an account to see its balance, trend and transactions.
+      </EmptyState>
+    );
+  }
+  return <AccountsListPage />;
+}
+
+/** `?new=1`: Add account, open over the list (and over an account's page on the Mac). */
+function useCreating() {
   const [params, update] = useUrlParams();
   const creating = params.get('new') === '1';
   const setCreating = (open: boolean) => update((p) => setOrDelete(p, 'new', open ? '1' : null));
+  return [creating, setCreating] as const;
+}
 
-  const all = accounts.data ?? [];
-  const active = all.filter((a) => a.status === 'active');
-  const closed = groupAccounts(all.filter((a) => a.status === 'closed')).flatMap((g) => g.accounts);
-
-  const row = (a: AccountWithBalance) => (
-    <AccountCard key={a.id} account={a} base={base} to={`/accounts/${a.id}`} />
+function AddButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button onClick={onClick}>
+      <PlusIcon /> Add
+    </Button>
   );
+}
+
+function AccountsListPage() {
+  const [creating, setCreating] = useCreating();
+  return (
+    <div>
+      <LargeTitleHeader
+        title="Accounts"
+        actions={<AddButton onClick={() => setCreating(true)} />}
+      />
+      <WealthSegments />
+      <AccountsBody selectedId={null} onAdd={() => setCreating(true)} />
+      <AccountForm open={creating} onOpenChange={setCreating} />
+    </div>
+  );
+}
+
+/**
+ * The Mac (UX_PLAN U10.3, decision 8): the list in a sticky pane of its own scroll, the account
+ * (or "No account selected") beside it. A row click pushes `/accounts/:id`; `j`/`k` and ↑/↓
+ * replace it, so Back leaves the walk through the list in one step. A new account is selected.
+ */
+function AccountsTwoPane() {
+  const accounts = useAccounts();
+  const navigate = useNavigate();
+  const match = useMatch('/accounts/:id');
+  const selectedId = match?.params.id ?? null;
+  const [creating, setCreating] = useCreating();
+  const listRef = useRef<HTMLDivElement>(null);
+  useAccountKeys({
+    listRef,
+    selectedId,
+    onSelect: (id) => void navigate(`/accounts/${id}`, { replace: true }),
+  });
+  const none = accounts.isSuccess && accounts.data.length === 0;
 
   return (
     <div>
       <LargeTitleHeader
         title="Accounts"
-        actions={
-          <Button onClick={() => setCreating(true)}>
-            <PlusIcon /> Add
-          </Button>
-        }
+        actions={<AddButton onClick={() => setCreating(true)} />}
       />
-      <WealthSegments />
-
-      {accounts.isPending ? (
-        <LoadingList />
-      ) : accounts.isLoadingError ? (
-        <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
-      ) : all.length === 0 ? (
-        <EmptyState
-          icon={<WalletIcon className="size-6" />}
-          title="No accounts yet"
-          action={
-            <Button onClick={() => setCreating(true)}>
-              <PlusIcon /> Add account
-            </Button>
-          }
-        >
-          Add each bank account, credit card and wallet, plus a "Lent" account for money friends owe
-          you.
-        </EmptyState>
+      {none ? (
+        <AccountsBody selectedId={null} onAdd={() => setCreating(true)} />
       ) : (
-        <div className="flex flex-col gap-6 pb-4">
-          <Summary accounts={active} base={base} />
-          {active.length > 0 ? (
-            groupAccounts(active).map((g) => (
-              <GroupedList
-                key={g.type}
-                data-testid={`account-group-${g.type}`}
-                title={`${ACCOUNT_GROUP_LABEL[g.type]} (${g.accounts.length})`}
-                action={<GroupSubtotal group={g} base={base} />}
-              >
-                {g.accounts.map(row)}
-              </GroupedList>
-            ))
-          ) : (
-            <EmptyState title="No active accounts" />
-          )}
-          {closed.length > 0 ? (
-            <details className="group" data-testid="closed-accounts">
-              <summary
-                data-base-ui-swipe-ignore
-                className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-footnote font-medium text-muted-foreground uppercase outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:px-3 [&::-webkit-details-marker]:hidden"
-              >
-                Closed accounts ({closed.length})
-                <ChevronDownIcon
-                  aria-hidden
-                  className="size-4 transition-transform duration-fast group-open:rotate-180"
-                />
-              </summary>
-              <GroupedList className="mt-1.5">{closed.map(row)}</GroupedList>
-            </details>
-          ) : null}
+        <div className="grid grid-cols-[420px_minmax(0,1fr)] items-start gap-6">
+          <div
+            ref={listRef}
+            data-testid="accounts-list-pane"
+            className="sticky top-4 max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto overscroll-contain px-1 pt-1"
+          >
+            <AccountsBody selectedId={selectedId} onAdd={() => setCreating(true)} />
+          </div>
+          <div className="min-w-0 pt-1">
+            <Outlet />
+          </div>
         </div>
       )}
+      <AccountForm
+        open={creating}
+        onOpenChange={setCreating}
+        // Select the new account once Add's history entry is gone (Back then returns here).
+        onSaved={(a) => afterPanelEntry(() => void navigate(`/accounts/${a.id}`))}
+      />
+    </div>
+  );
+}
 
-      <AccountForm open={creating} onOpenChange={setCreating} />
+/** The summary, the groups and the closed accounts; `selectedId` marks the account beside them. */
+function AccountsBody({ selectedId, onAdd }: { selectedId: string | null; onAdd: () => void }) {
+  const accounts = useAccounts();
+  const base = useSettings().data?.baseCurrency ?? 'INR';
+  const all = accounts.data ?? [];
+  const active = all.filter((a) => a.status === 'active');
+  const closed = groupAccounts(all.filter((a) => a.status === 'closed')).flatMap((g) => g.accounts);
+
+  // The closed section opens by itself when the selected account is (or becomes) closed.
+  const [closedOpen, setClosedOpen] = useState(false);
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const selectedClosed = closed.some((a) => a.id === selectedId) ? selectedId : null;
+  if (selectedClosed !== openedFor) {
+    setOpenedFor(selectedClosed);
+    if (selectedClosed !== null) setClosedOpen(true);
+  }
+
+  const row = (a: AccountWithBalance) => (
+    <AccountCard
+      key={a.id}
+      account={a}
+      base={base}
+      to={`/accounts/${a.id}`}
+      current={a.id === selectedId}
+    />
+  );
+
+  if (accounts.isPending) return <LoadingList />;
+  if (accounts.isLoadingError)
+    return <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />;
+  if (all.length === 0)
+    return (
+      <EmptyState
+        icon={<WalletIcon className="size-6" />}
+        title="No accounts yet"
+        action={
+          <Button onClick={onAdd}>
+            <PlusIcon /> Add account
+          </Button>
+        }
+      >
+        Add each bank account, credit card and wallet, plus a "Lent" account for money friends owe
+        you.
+      </EmptyState>
+    );
+  return (
+    <div className="flex flex-col gap-6 pb-4">
+      <Summary accounts={active} base={base} />
+      {active.length > 0 ? (
+        groupAccounts(active).map((g) => (
+          <GroupedList
+            key={g.type}
+            data-testid={`account-group-${g.type}`}
+            title={`${ACCOUNT_GROUP_LABEL[g.type]} (${g.accounts.length})`}
+            action={<GroupSubtotal group={g} base={base} />}
+          >
+            {g.accounts.map(row)}
+          </GroupedList>
+        ))
+      ) : (
+        <EmptyState title="No active accounts" />
+      )}
+      {closed.length > 0 ? (
+        <details
+          className="group"
+          data-testid="closed-accounts"
+          open={closedOpen}
+          onToggle={(e) => setClosedOpen(e.currentTarget.open)}
+        >
+          <summary
+            data-base-ui-swipe-ignore
+            className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-footnote font-medium text-muted-foreground uppercase outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:px-3 [&::-webkit-details-marker]:hidden"
+          >
+            Closed accounts ({closed.length})
+            <ChevronDownIcon
+              aria-hidden
+              className="size-4 transition-transform duration-fast group-open:rotate-180"
+            />
+          </summary>
+          <GroupedList className="mt-1.5">{closed.map(row)}</GroupedList>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -146,19 +259,5 @@ function Summary({ accounts, base }: { accounts: AccountWithBalance[]; base: str
         </p>
       ) : null}
     </div>
-  );
-}
-
-/** A group's subtotal, read like its accounts: the card group as "Outstanding ₹…". */
-function GroupSubtotal({ group, base }: { group: AccountGroup<AccountWithBalance>; base: string }) {
-  const total = groupTotal(group);
-  if (!total) return null;
-  const foreign = group.accounts.some((a) => a.currency !== base && !a.hideBalance);
-  return (
-    <span data-testid="group-total" className="text-footnote text-muted-foreground tabular-nums">
-      {total.label ? `${total.label} ` : ''}
-      {foreign ? '≈ ' : ''}
-      <Money minor={total.minor} currency={base} />
-    </span>
   );
 }

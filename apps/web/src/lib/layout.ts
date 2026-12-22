@@ -14,6 +14,11 @@ export function layoutFor(width: number, height: number): Layout {
   return width >= PANEL_SIDE_MIN_WIDTH ? 'desktop' : 'tablet';
 }
 
+/** The layout of the window right now, outside React (the router's view-transition rule). */
+export function currentLayout(): Layout {
+  return typeof window === 'undefined' ? 'phone' : layoutFor(window.innerWidth, window.innerHeight);
+}
+
 const PHONE_QUERY = `(max-width: ${PANEL_SHEET_MAX_WIDTH - 0.02}px), (max-height: ${PANEL_SHEET_MAX_HEIGHT - 0.02}px)`;
 const DESKTOP_QUERY = `(min-width: ${PANEL_SIDE_MIN_WIDTH}px)`;
 

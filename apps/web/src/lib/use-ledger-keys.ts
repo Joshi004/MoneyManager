@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from 'react';
-import { isTypingTarget, ledgerKeyFor } from './hotkeys';
+import { isTypingTarget, listKeyFor } from './hotkeys';
 import { useAnyPanelOpen } from './overlay-open';
 
 const ROW = '[data-testid="txn-row"]';
@@ -33,7 +33,7 @@ export function useLedgerKeys({
     if (!enabled || e.defaultPrevented || e.isComposing) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest('[role=dialog],[role=alertdialog],[role=menu],[role=listbox]')) return;
-    const key = ledgerKeyFor(e, isTypingTarget(target), panelOpen);
+    const key = listKeyFor(e, isTypingTarget(target), panelOpen);
     if (key === null) return;
     // Somewhere in the page that isn't a control of its own: the page, a row, or the pane.
     const onPage = !target || target === document.body || target.closest(ROW) !== null;

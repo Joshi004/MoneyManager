@@ -1,18 +1,20 @@
 import { netWorth } from '@mm/core';
 import { ChevronRightIcon, PlusIcon, WalletIcon } from 'lucide-react';
-import { Fragment } from 'react';
 import { Link } from 'react-router';
-import { InstitutionLogo } from '@/components/institution-logo';
+import { AccountCard } from '@/components/account-card';
+import { GroupSubtotal } from '@/components/accounts/group-subtotal';
 import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { GroupedList, GroupHeading } from '@/components/ui/grouped-list';
 import { Card } from '@/components/ui/misc';
 import { WealthSegments } from '@/components/wealth-segments';
 import { useAccounts, usePortfolio, useSettings } from '@/data';
 import { groupAccounts } from '@/lib/accounts';
 import { useMoney } from '@/lib/format';
-import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL } from '@/lib/labels';
+import { ACCOUNT_GROUP_LABEL } from '@/lib/labels';
 import { pnlClass, signedPercent } from '@/lib/portfolio';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 
 /** Totals, net worth and the portfolio show whole units (D2); balances stay exact. */
@@ -20,13 +22,15 @@ const WHOLE = { whole: true } as const;
 
 /**
  * Net worth (UX_PLAN U4.7): what used to sit on Home below the month (net worth, the balances
- * by account type and the investments card), moved as it was. U11 redesigns the page.
+ * by account type and the investments card), moved as it was. U11 redesigns the page. The
+ * balances are account cards (U10): rows on phones, a grid of tiles from 640 px, each opening the
+ * account's page.
  */
 export function NetWorthPage() {
   const accounts = useAccounts();
   const { data: settings } = useSettings();
-  const money = useMoney();
   const base = settings?.baseCurrency ?? 'INR';
+  const wide = useMediaQuery('(min-width: 640px)');
   const activeAccounts = (accounts.data ?? []).filter(
     (a) => a.status === 'active' && !a.hideBalance,
   );
@@ -67,49 +71,42 @@ export function NetWorthPage() {
           Add your bank accounts, cards and wallets with their current balances.
         </EmptyState>
       ) : (
-        <Card className="divide-y overflow-hidden">
+        <div className="flex flex-col gap-5">
           {groupAccounts(activeAccounts).map((g) => (
-            <Fragment key={g.type}>
-              <div
-                className="flex items-center justify-between gap-3 bg-muted/50 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground"
-                data-testid={`home-group-${g.type}`}
-              >
-                <span className="uppercase">{ACCOUNT_GROUP_LABEL[g.type]}</span>
-                {g.totalBase === null ? null : (
-                  <span className="whitespace-nowrap tabular-nums">
-                    {money(g.totalBase, base, WHOLE)}
-                  </span>
-                )}
+            <section
+              key={g.type}
+              aria-labelledby={`net-worth-group-${g.type}`}
+              className="flex flex-col gap-1.5"
+            >
+              <div data-testid={`home-group-${g.type}`}>
+                <GroupHeading
+                  id={`net-worth-group-${g.type}`}
+                  title={ACCOUNT_GROUP_LABEL[g.type]}
+                  action={<GroupSubtotal group={g} base={base} />}
+                />
               </div>
-              {g.accounts.map((a) => (
-                <Link
-                  key={a.id}
-                  to={`/transactions?accountId=${a.id}`}
-                  className="flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-accent/60"
-                >
-                  <InstitutionLogo account={a} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{a.name}</span>
-                    <span className="block text-sm text-muted-foreground">
-                      {ACCOUNT_TYPE_LABEL[a.type]}
-                      {a.last4 ? ` ·· ${a.last4}` : ''}
-                    </span>
-                  </span>
-                  <span className="text-right tabular-nums">
-                    <span className={cn('block font-medium', a.balance < 0 && 'text-destructive')}>
-                      {money(a.balance, a.currency)}
-                    </span>
-                    {a.currency !== base && a.baseBalance != null ? (
-                      <span className="block text-xs text-muted-foreground">
-                        ≈ {money(a.baseBalance, base)}
-                      </span>
-                    ) : null}
-                  </span>
-                </Link>
-              ))}
-            </Fragment>
+              {wide ? (
+                <div className="grid grid-cols-2 gap-3">
+                  {g.accounts.map((a) => (
+                    <AccountCard
+                      key={a.id}
+                      account={a}
+                      density="tile"
+                      base={base}
+                      to={`/accounts/${a.id}`}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <GroupedList>
+                  {g.accounts.map((a) => (
+                    <AccountCard key={a.id} account={a} base={base} to={`/accounts/${a.id}`} />
+                  ))}
+                </GroupedList>
+              )}
+            </section>
           ))}
-        </Card>
+        </div>
       )}
     </div>
   );

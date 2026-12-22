@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hotkeyFor, inboxKeyFor, isTypingTarget, ledgerKeyFor } from './hotkeys';
+import { hotkeyFor, inboxKeyFor, isTypingTarget, listKeyFor } from './hotkeys';
 
 const key = (
   k: string,
@@ -86,27 +86,27 @@ describe('inboxKeyFor', () => {
   });
 });
 
-describe('ledgerKeyFor', () => {
+describe('listKeyFor', () => {
   it('moves with j/k and the arrows, closes with Esc', () => {
-    expect(ledgerKeyFor(key('j'), false, false)).toBe('next');
-    expect(ledgerKeyFor(key('ArrowDown'), false, false)).toBe('next');
-    expect(ledgerKeyFor(key('k'), false, false)).toBe('previous');
-    expect(ledgerKeyFor(key('ArrowUp'), false, false)).toBe('previous');
-    expect(ledgerKeyFor(key('Escape'), false, false)).toBe('close');
-    expect(ledgerKeyFor(key('x'), false, false)).toBeNull();
+    expect(listKeyFor(key('j'), false, false)).toBe('next');
+    expect(listKeyFor(key('ArrowDown'), false, false)).toBe('next');
+    expect(listKeyFor(key('k'), false, false)).toBe('previous');
+    expect(listKeyFor(key('ArrowUp'), false, false)).toBe('previous');
+    expect(listKeyFor(key('Escape'), false, false)).toBe('close');
+    expect(listKeyFor(key('x'), false, false)).toBeNull();
   });
 
   it('closes from a field, but only moves outside one', () => {
-    expect(ledgerKeyFor(key('Escape'), true, false)).toBe('close');
-    expect(ledgerKeyFor(key('j'), true, false)).toBeNull();
-    expect(ledgerKeyFor(key('ArrowDown'), true, false)).toBeNull();
+    expect(listKeyFor(key('Escape'), true, false)).toBe('close');
+    expect(listKeyFor(key('j'), true, false)).toBeNull();
+    expect(listKeyFor(key('ArrowDown'), true, false)).toBeNull();
   });
 
   it('does nothing with a sheet or dialog open, or with a modifier', () => {
-    expect(ledgerKeyFor(key('j'), false, true)).toBeNull();
-    expect(ledgerKeyFor(key('Escape'), false, true)).toBeNull();
-    expect(ledgerKeyFor(key('j', { metaKey: true }), false, false)).toBeNull();
-    expect(ledgerKeyFor(key('k', { ctrlKey: true }), false, false)).toBeNull();
-    expect(ledgerKeyFor(key('j', { altKey: true }), false, false)).toBeNull();
+    expect(listKeyFor(key('j'), false, true)).toBeNull();
+    expect(listKeyFor(key('Escape'), false, true)).toBeNull();
+    expect(listKeyFor(key('j', { metaKey: true }), false, false)).toBeNull();
+    expect(listKeyFor(key('k', { ctrlKey: true }), false, false)).toBeNull();
+    expect(listKeyFor(key('j', { altKey: true }), false, false)).toBeNull();
   });
 });

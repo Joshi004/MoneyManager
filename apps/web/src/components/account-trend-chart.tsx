@@ -52,6 +52,7 @@ export default function AccountTrendChart({
       })),
     [points, isCard],
   );
+  const flat = rows.every((r) => !r.value);
   const [picked, setPicked] = useState<number | null>(null);
   const index = picked ?? rows.length - 1;
   const shown = rows[index];
@@ -118,6 +119,8 @@ export default function AccountTrendChart({
               {...axisProps}
               axisLine={false}
               width={52}
+              // All zero (a paid-off card, an empty account): one ₹0 line, not five.
+              {...(flat ? { ticks: [0], domain: [0, 1] } : {})}
               tickFormatter={(v: number) => axisMoney(v, currency)}
             />
             <Bar
