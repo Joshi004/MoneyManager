@@ -1,123 +1,345 @@
-import { addMonths, currentMonth, type CurrencyTotals } from '@mm/core';
-import { CalendarCheckIcon, ChevronDownIcon, ReceiptIcon } from 'lucide-react';
-import { useState } from 'react';
+import {
+  addMonths,
+  currentMonth,
+  homeLines,
+  monthPace,
+  todayLocal,
+  type Category,
+  type LimitPacing,
+  type SpendingResponse,
+} from '@mm/core';
+import { CalendarCheckIcon, ChevronDownIcon, ChevronRightIcon, InboxIcon } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { BudgetLimitSheet } from '@/components/budget-limit-sheet';
+import { BudgetSummary } from '@/components/budget-summary';
+import { BudgetRow, BudgetTable } from '@/components/budget-table';
+import { CategorySpendSheet } from '@/components/category-spend-sheet';
 import { MonthPicker } from '@/components/month-picker';
-import { useMonthParam } from '@/lib/use-month-param';
 import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
-import { Button } from '@/components/ui/button';
+import { GroupedList, rowItemClass } from '@/components/ui/grouped-list';
 import { Card, Skeleton } from '@/components/ui/misc';
 import {
   useAccounts,
+  useBudget,
   useCategories,
+  useInboxCount,
   useMonths,
-  useSettings,
-  useSummary,
+  useSpending,
   useTransactions,
 } from '@/data';
+import { useWhole, type BudgetRowLine as Line } from '@/lib/budget-text';
 import { monthLabel } from '@/lib/dates';
-import { useMoney } from '@/lib/format';
+import { useLayout } from '@/lib/layout';
+import { useMonthParam } from '@/lib/use-month-param';
 import { cn } from '@/lib/utils';
 
-/** Totals show whole units (D2); rows stay exact. */
-const WHOLE = { whole: true } as const;
+// Its own chunk with Recharts, fetched on the desktop only.
+const SpendingChart = lazy(() => import('@/components/spending-chart'));
 
+/** Category rows shown before "All categories (N)". */
+const FIRST_ROWS = 8;
+
+/**
+ * Home (UX_PLAN U6, SPEC §6.12): how this month's spending is going. Spent against the total
+ * limit with the pace tick and per day, the Inbox and close-month cards, every category with a
+ * limit or spending (over budget, then over pace, then by amount) and the latest transactions.
+ * The desktop has two columns: the editable table, and the chart with the cards and the latest.
+ * Base currency only; the per-currency view and income are on Stats (v0.34).
+ */
 export function HomePage() {
   const [month, setMonth] = useMonthParam();
-  const summary = useSummary(month);
-  const accounts = useAccounts();
+  const { layout } = useLayout();
+  const desktop = layout === 'desktop';
+  const { budget, baseCurrency, spending, spendingByCategory, unconvertedCount, error, isLoading } =
+    useBudget(month);
   const categories = useCategories();
-  const recent = useTransactions({ month, limit: 10 });
-  const { data: settings } = useSettings();
+  const today = todayLocal();
+  const pace = monthPace(month, today);
+  const readOnly = month < currentMonth();
 
-  const base = summary.data?.baseCurrency ?? settings?.baseCurrency ?? 'INR';
-  // The breakdown by original currency: base currency first, then the rest alphabetically.
-  const totals = [...(summary.data?.totals ?? [])].sort(
-    (a, b) =>
-      Number(b.currency === base) - Number(a.currency === base) ||
-      a.currency.localeCompare(b.currency),
+  const lines = useMemo(
+    () =>
+      budget && spendingByCategory && categories.data && baseCurrency
+        ? homeLines({
+            budget,
+            spendingByCategory,
+            categories: categories.data,
+            month,
+            today,
+            currency: baseCurrency,
+          })
+        : undefined,
+    [budget, spendingByCategory, categories.data, baseCurrency, month, today],
   );
-  const baseTotals = summary.data?.base;
-  const unconverted = summary.data?.unconvertedCount ?? 0;
-  const [showCurrencies, setShowCurrencies] = useState(false);
+
+  // The category sheet, and U5's limit sheet opened from it (one at a time, §5.1).
+  const [open, setOpen] = useState<Line | null>(null);
+  const [editing, setEditing] = useState<Line | null>(null);
+
+  const ready = !error && !isLoading && budget && baseCurrency && lines && spending;
+
+  const summary = ready ? (
+    <BudgetSummary
+      totals={budget.totals}
+      base={baseCurrency}
+      unconverted={unconvertedCount}
+      noLimits={<MonthTotal total={spending.total} base={baseCurrency} />}
+    >
+      {budget.totals.status !== 'none' && spending.total === 0 ? (
+        <p className="text-subhead text-muted-foreground">No spending yet.</p>
+      ) : null}
+      {budget.totals.status === 'none' && !readOnly ? <SetLimitsLink month={month} /> : null}
+    </BudgetSummary>
+  ) : error ? (
+    <ErrorState error={error} />
+  ) : (
+    <Skeleton className="h-36 w-full" />
+  );
+
+  const all = categories.data ?? [];
+  const recent = <Recent month={month} />;
 
   return (
     <div>
       <LargeTitleHeader title="Home" />
       <CloseMonthPrompt />
-      <MonthPicker month={month} onChange={setMonth} />
+      <MonthPicker
+        month={month}
+        onChange={setMonth}
+        detail={pace.timing === 'current' ? `Day ${pace.day} of ${pace.days}` : undefined}
+      />
 
-      {/* Month totals in the base currency (SPEC §6.3), with the per-currency breakdown. */}
-      <SectionTitle>This month</SectionTitle>
-      {summary.isPending ? (
-        <Skeleton className="h-28 w-full" />
-      ) : summary.isLoadingError ? (
-        <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
-      ) : totals.length === 0 || !baseTotals ? (
-        <EmptyState
-          icon={<ReceiptIcon className="size-6" />}
-          title="No income or spending this month"
-        >
-          Transfers like card payments don't count as spending.
-        </EmptyState>
-      ) : (
-        <div className="space-y-3">
-          <TotalsCard totals={baseTotals} label={`Totals in ${base}`} />
-          {unconverted > 0 ? (
-            <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground">
-              {unconverted === 1 ? '1 transaction' : `${unconverted} transactions`} in another
-              currency {unconverted === 1 ? 'was' : 'were'} saved before exchange rates existed and{' '}
-              {unconverted === 1 ? "isn't" : "aren't"} in these totals. Open and save{' '}
-              {unconverted === 1 ? 'it' : 'each one'} to value it at an exchange rate.
-            </p>
-          ) : null}
-          {totals.length > 1 || (totals[0] && totals[0].currency !== base) ? (
-            <>
-              <button
-                type="button"
-                aria-expanded={showCurrencies}
-                onClick={() => setShowCurrencies((v) => !v)}
-                className="flex min-h-11 cursor-pointer items-center gap-1 text-sm text-primary"
-              >
-                By currency
-                <ChevronDownIcon
-                  className={cn('size-4 transition-transform', showCurrencies && 'rotate-180')}
+      {desktop ? (
+        <div className="mt-4 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+          {/* Two columns from 1280 px; a narrower desktop stacks the chart under the table. */}
+          <div className="space-y-4">
+            {summary}
+            {ready ? (
+              lines.length > 0 ? (
+                <BudgetTable
+                  lines={lines}
+                  all={all}
+                  base={baseCurrency}
+                  month={month}
+                  readOnly={readOnly}
+                  onOpen={setOpen}
+                  openLabel="Open"
+                  caption="Categories this month"
+                  compact
                 />
-              </button>
-              {showCurrencies ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {totals.map((t) => (
-                    <TotalsCard key={t.currency} totals={t} label={`${t.currency} totals`} />
-                  ))}
-                </div>
-              ) : null}
-            </>
-          ) : null}
+              ) : null
+            ) : (
+              <LoadingList rows={6} />
+            )}
+          </div>
+          <div className="space-y-4">
+            {ready && spending.total !== 0 ? (
+              <Chart
+                month={month}
+                spending={spending}
+                limits={budget.lines.map((l) => ({
+                  limit: l.line.limit,
+                  pacing: l.limit?.pacing ?? 'linear',
+                }))}
+                day={pace.day}
+              />
+            ) : null}
+            <InboxCard />
+            {recent}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-4">
+          {summary}
+          <InboxCard />
+          {ready ? (
+            lines.length > 0 ? (
+              <CategoryList lines={lines} all={all} base={baseCurrency} onOpen={setOpen} />
+            ) : null
+          ) : (
+            <LoadingList rows={6} />
+          )}
+          {recent}
         </div>
       )}
 
-      {baseTotals && baseTotals.spendingByCategory.length > 0 ? (
+      {baseCurrency ? (
         <>
-          <SectionTitle
-            action={
-              <Link to="/stats" className="flex min-h-11 items-center text-sm text-primary">
-                Trends
-              </Link>
-            }
-          >
-            Spending by category
-          </SectionTitle>
-          <CategoryBreakdown totals={baseTotals} month={month} />
+          <CategorySpendSheet
+            line={open}
+            month={month}
+            spending={spending}
+            categories={all}
+            base={baseCurrency}
+            readOnly={readOnly}
+            onClose={() => setOpen(null)}
+            onEditLimit={(l) => {
+              setOpen(null);
+              setEditing(l);
+            }}
+          />
+          <BudgetLimitSheet
+            key={editing ? `${editing.category.id}-${month}` : 'none'}
+            category={editing?.category ?? null}
+            month={month}
+            limit={editing?.limit ?? null}
+            baseCurrency={baseCurrency}
+            onClose={() => setEditing(null)}
+          />
         </>
       ) : null}
+    </div>
+  );
+}
 
+/** Without any limit: the month's spending (the same `budget-spent` the E2E helper reads). */
+function MonthTotal({ total, base }: { total: number; base: string }) {
+  const whole = useWhole();
+  return (
+    <>
+      <p className="text-headline">
+        <span className="tabular-nums" data-testid="budget-spent">
+          {whole(total, base)}
+        </span>{' '}
+        <span className="font-normal text-muted-foreground">spent this month</span>
+      </p>
+      {total === 0 ? <p className="text-subhead text-muted-foreground">No spending yet.</p> : null}
+    </>
+  );
+}
+
+function SetLimitsLink({ month }: { month: string }) {
+  return (
+    <Link
+      to={month === currentMonth() ? '/budgets' : `/budgets?month=${month}`}
+      className="-mx-1 flex min-h-11 items-center gap-2 rounded-lg px-1 text-body text-primary hover:bg-accent/60"
+    >
+      <span className="flex-1">Set monthly limits</span>
+      <ChevronRightIcon aria-hidden className="size-4" />
+    </Link>
+  );
+}
+
+/** A row card: an icon, its text and a chevron, the whole card a link. */
+function CardLink({
+  to,
+  icon,
+  children,
+  testId,
+}: {
+  to: string;
+  icon: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <Link
+      to={to}
+      data-testid={testId}
+      className="flex min-h-12 items-center gap-3 rounded-2xl bg-card px-4 py-2.5 text-body text-card-foreground transition-colors duration-fast hover:bg-accent/60 pointer-fine:rounded-xl pointer-fine:border"
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center text-muted-foreground">
+        {icon}
+      </span>
+      <span className="flex-1">{children}</span>
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/70" />
+    </Link>
+  );
+}
+
+/** "4 messages to review": only while the Inbox has items (D14). */
+function InboxCard() {
+  const count = useInboxCount();
+  if (count === 0) return null;
+  return (
+    <CardLink to="/inbox" icon={<InboxIcon className="size-5" />} testId="inbox-card">
+      {count} {count === 1 ? 'message' : 'messages'} to review
+    </CardLink>
+  );
+}
+
+/** "November 2026 is ready to close": shown while last month is open (SPEC §6.4). */
+function CloseMonthPrompt() {
+  const months = useMonths();
+  const last = addMonths(currentMonth(), -1);
+  const item = months.data?.find((m) => m.month === last);
+  if (item?.status !== 'open') return null;
+  return (
+    <div className="mb-3">
+      <CardLink
+        to={`/months/${last}/close`}
+        icon={<CalendarCheckIcon className="size-5" />}
+        testId="close-month-prompt"
+      >
+        {monthLabel(last)} is ready to close
+      </CardLink>
+    </div>
+  );
+}
+
+/** The categories on phones and tablets: the first 8, then "All categories (N)" in place. */
+function CategoryList({
+  lines,
+  all,
+  base,
+  onOpen,
+}: {
+  lines: Line[];
+  all: Category[];
+  base: string;
+  onOpen: (line: Line) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? lines : lines.slice(0, FIRST_ROWS);
+  return (
+    <GroupedList title="Categories" data-testid="home-categories">
+      {shown.map((l) => (
+        <BudgetRow
+          key={l.category.id}
+          line={l}
+          all={all}
+          base={base}
+          onOpen={onOpen}
+          variant="home"
+        />
+      ))}
+      {lines.length > FIRST_ROWS ? (
+        <li className={rowItemClass(false)}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="flex min-h-11 w-full cursor-pointer items-center gap-2 px-4 py-2.5 text-left text-body text-primary hover:bg-accent/60 pointer-fine:min-h-9 pointer-fine:px-3"
+          >
+            <span className="flex-1">
+              {expanded ? 'Fewer categories' : `All categories (${lines.length})`}
+            </span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn('size-4 transition-transform', expanded && 'rotate-180')}
+            />
+          </button>
+        </li>
+      ) : null}
+    </GroupedList>
+  );
+}
+
+/** The 5 latest transactions of the month. */
+function Recent({ month }: { month: string }) {
+  const recent = useTransactions({ month, limit: 5 });
+  const accounts = useAccounts();
+  const categories = useCategories();
+  return (
+    <section>
       <SectionTitle
         action={
           <Link
-            to={`/transactions${month ? `?month=${month}` : ''}`}
-            className="text-sm text-primary"
+            to={`/transactions?month=${month}`}
+            className="flex min-h-11 items-center text-sm text-primary"
           >
             See all
           </Link>
@@ -143,84 +365,34 @@ export function HomePage() {
           ))}
         </Card>
       )}
-    </div>
+    </section>
   );
 }
 
-/** "November 2026 isn't closed yet": shown while last month is open (SPEC §6.4). */
-function CloseMonthPrompt() {
-  const months = useMonths();
-  const last = addMonths(currentMonth(), -1);
-  const item = months.data?.find((m) => m.month === last);
-  if (item?.status !== 'open') return null;
+/** The desktop chart, with last month's spending loaded alongside. */
+function Chart({
+  month,
+  spending,
+  limits,
+  day,
+}: {
+  month: string;
+  spending: SpendingResponse;
+  limits: { limit: number | null; pacing: LimitPacing }[];
+  day: number;
+}) {
+  const previousMonth = addMonths(month, -1);
+  const previous = useSpending(previousMonth);
   return (
-    <Card className="mb-3 flex items-center gap-3 p-3" data-testid="close-month-prompt">
-      <CalendarCheckIcon className="size-5 shrink-0 text-muted-foreground" />
-      <span className="flex-1 text-sm">{monthLabel(last)} isn't closed yet.</span>
-      <Button asChild size="sm">
-        <Link to={`/months/${last}/close`}>Close month</Link>
-      </Button>
-    </Card>
-  );
-}
-
-/** Spending and income for one currency (the base totals, or one original currency). */
-function TotalsCard({ totals: t, label }: { totals: CurrencyTotals; label: string }) {
-  const money = useMoney();
-  return (
-    <Card aria-label={label} className="p-4">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <div className="mt-2 grid grid-cols-2 gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">Spending</p>
-          <p className="text-2xl font-semibold whitespace-nowrap tabular-nums">
-            {money(t.spending, t.currency, WHOLE)}
-          </p>
-          {t.refunds > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              after {money(t.refunds, t.currency, WHOLE)} refunds
-            </p>
-          ) : null}
-        </div>
-        <div>
-          <p className="text-sm text-muted-foreground">Income</p>
-          <p className="text-2xl font-semibold whitespace-nowrap text-income-strong tabular-nums">
-            {money(t.income, t.currency, WHOLE)}
-          </p>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function CategoryBreakdown({ totals, month }: { totals: CurrencyTotals; month: string }) {
-  const money = useMoney();
-  const max = Math.max(...totals.spendingByCategory.map((c) => c.amount), 1);
-  return (
-    <Card className="p-4">
-      <ul className="space-y-3">
-        {totals.spendingByCategory.map((c) => (
-          <li key={c.categoryId ?? 'none'}>
-            <Link
-              to={`/transactions?month=${month}${c.categoryId ? `&categoryId=${c.categoryId}` : ''}`}
-              className="block rounded-md hover:opacity-80"
-            >
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="truncate">{c.name}</span>
-                <span className="font-medium whitespace-nowrap tabular-nums">
-                  {money(c.amount, totals.currency, WHOLE)}
-                </span>
-              </div>
-              <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${Math.max((Math.max(c.amount, 0) / max) * 100, 2)}%` }}
-                />
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <Suspense fallback={<Skeleton className="h-72 w-full" />}>
+      <SpendingChart
+        month={month}
+        previousMonth={previousMonth}
+        spending={spending}
+        previous={previous.data}
+        limits={limits}
+        today={day}
+      />
+    </Suspense>
   );
 }

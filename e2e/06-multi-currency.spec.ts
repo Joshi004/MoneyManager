@@ -3,7 +3,7 @@
  * The E2E server uses fixed rates (FX_SOURCE=fixture): 1 USD = ₹85.5 = AED 3.6725.
  */
 import { expect, test } from '@playwright/test';
-import { baseTotals, expectToast, fillTxn, selectAccount } from './helpers';
+import { expectToast, fillTxn, homeSpending, selectAccount } from './helpers';
 
 test('🧪 3: a USD 20 spend on an INR card, ₹1,712 actually charged', async ({ page }) => {
   await page.goto('/add');
@@ -55,7 +55,8 @@ test('🧪 4: AED 1,000 from Mashreq to HDFC shows the rate obtained and is not 
   page,
 }) => {
   await page.goto('/');
-  const spendingBefore = await baseTotals(page).textContent();
+  await expect(homeSpending(page)).toBeVisible();
+  const spendingBefore = await homeSpending(page).textContent();
 
   await page.goto('/add');
   await fillTxn(page, { type: 'Transfer', amount: '1000', account: 'Mashreq' });
@@ -71,7 +72,7 @@ test('🧪 4: AED 1,000 from Mashreq to HDFC shows the rate obtained and is not 
   await expect(page.getByRole('link').filter({ hasText: '→ ₹23,000' })).toContainText('AED');
 
   await page.goto('/');
-  await expect(baseTotals(page)).toHaveText(spendingBefore!);
+  await expect(homeSpending(page)).toHaveText(spendingBefore!);
 });
 
 test('🧪 1: System status runs the exchange-rate job on demand', async ({ page }) => {

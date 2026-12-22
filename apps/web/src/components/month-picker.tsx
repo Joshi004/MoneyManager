@@ -6,9 +6,12 @@ import { monthLabel } from '@/lib/dates';
 export function MonthPicker({
   month,
   onChange,
+  detail,
 }: {
   month: string;
   onChange: (month: string) => void;
+  /** A second line for the current month, e.g. Home's "Day 21 of 31". */
+  detail?: string;
 }) {
   const isCurrent = month === currentMonth();
   return (
@@ -28,7 +31,18 @@ export function MonthPicker({
         title={isCurrent ? undefined : 'Back to this month'}
       >
         {monthLabel(month)}
-        {isCurrent ? null : <span className="block text-xs text-primary">Back to this month</span>}
+        {isCurrent ? (
+          detail ? (
+            <span
+              className="block text-xs font-normal text-muted-foreground"
+              data-testid="month-day"
+            >
+              {detail}
+            </span>
+          ) : null
+        ) : (
+          <span className="block text-xs text-primary">Back to this month</span>
+        )}
       </button>
       <Button
         variant="ghost"

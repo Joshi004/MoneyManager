@@ -1,6 +1,6 @@
 /** Add/edit/delete, validation, refunds, filters and search, through the UI. */
 import { expect, test } from '@playwright/test';
-import { addTxn, expectToast, fillTxn, currencyTotals } from './helpers';
+import { addTxn, expectToast, fillTxn, homeSpending } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -32,9 +32,10 @@ test("a date before the account's opening date is rejected with a clear message"
 });
 
 test('sub-categories can be picked and roll up into the parent on Home', async ({ page }) => {
+  // Home is in INR (U6): ₹450 plus the AED 50 Carrefour expense (₹1,164.06 at E2E rates), shown
+  // in whole rupees (D2).
   await page.goto('/');
-  const before = await (await currencyTotals(page, 'INR')).textContent();
-  expect(before).toContain('Spending₹450');
+  await expect(homeSpending(page)).toHaveText('₹1,614');
 
   await page.goto('/add');
   await fillTxn(page, {
@@ -49,10 +50,17 @@ test('sub-categories can be picked and roll up into the parent on Home', async (
   await expectToast(page, 'Added');
 
   await page.goto('/');
-  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹650');
-  // The breakdown is in INR: ₹650 plus the AED 50 Carrefour expense (₹1,164.06 at E2E rates).
-  // Category totals show whole rupees (D2): ₹1,814.06 reads ₹1,814.
-  await expect(page.getByRole('link', { name: /^Food\s*₹1,814$/ })).toBeVisible();
+  await expect(homeSpending(page)).toHaveText('₹1,814');
+  // Food's row holds its sub-category: ₹1,814.06 reads ₹1,814.
+  const food = page.locator('[data-testid="budget-row"][data-category="Food"]');
+  await expect(food).toContainText('₹1,814');
+  // Its sheet splits it: Food delivery ₹200, and Food's own rows as Other.
+  await food.getByRole('button', { name: 'Open Food' }).click();
+  const subs = page.getByTestId('category-sheet').getByTestId('sub-categories');
+  await expect(subs.getByRole('listitem').filter({ hasText: 'Food delivery' })).toContainText(
+    '₹200',
+  );
+  await expect(subs.getByRole('listitem').filter({ hasText: 'Other' })).toContainText('₹1,614');
 });
 
 test('a refund reduces spending', async ({ page }) => {
@@ -64,7 +72,7 @@ test('a refund reduces spending', async ({ page }) => {
     merchant: 'Swiggy refund',
   });
   await page.goto('/');
-  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹600');
+  await expect(homeSpending(page)).toHaveText('₹1,764');
 });
 
 test('search and filters narrow the list', async ({ page }) => {
@@ -97,7 +105,7 @@ test('a transaction can be edited', async ({ page }) => {
   await expectToast(page, 'Saved');
 
   await page.goto('/');
-  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹550');
+  await expect(homeSpending(page)).toHaveText('₹1,714');
 });
 
 test('deleting asks first, then removes the transaction from totals', async ({ page }) => {
@@ -114,7 +122,7 @@ test('deleting asks first, then removes the transaction from totals', async ({ p
   await page.goto('/transactions?q=Swiggy%20refund');
   await expect(page.getByText('Nothing matches these filters')).toBeVisible();
   await page.goto('/');
-  await expect(await currencyTotals(page, 'INR')).toContainText('Spending₹650');
+  await expect(homeSpending(page)).toHaveText('₹1,814');
 });
 
 test('transfers offer accounts in any currency; a different one asks for the amount received', async ({

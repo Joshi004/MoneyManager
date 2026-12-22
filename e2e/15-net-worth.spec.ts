@@ -4,7 +4,7 @@
  * worth but not income or spending. Home's Net worth card adds cash, investments and other assets.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { accountRow, addAccount, baseTotals, expectToast } from './helpers';
+import { accountRow, addAccount, expectToast, statsTotals } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -18,12 +18,9 @@ const netWorth = async (page: Page) => {
   await page.goto('/net-worth');
   return rupees(await page.getByTestId('net-worth-total').textContent());
 };
+/** This month's income, from Stats (UX_PLAN U6 moved it off Home). */
 const income = async (page: Page) => {
-  await page.goto('/');
-  const totals = baseTotals(page);
-  await expect(totals.or(page.getByText('No income or spending this month'))).toBeVisible();
-  if ((await totals.count()) === 0) return 0;
-  const text = (await totals.textContent()) ?? '';
+  const text = (await (await statsTotals(page)).textContent()) ?? '';
   const m = /Income₹([\d,]+)/.exec(text);
   return m ? Number(m[1]!.replace(/,/g, '')) : 0;
 };

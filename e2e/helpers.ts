@@ -77,29 +77,35 @@ export async function addTxn(page: Page, t: NewTxn) {
   await expectToast(page, 'Added');
 }
 
-/** Home: this month's totals converted to the base currency (INR). */
-export function baseTotals(page: Page): Locator {
-  return page.getByRole('region', { name: 'Totals in INR' });
-}
-
 /**
- * Home: the totals for one original currency, from the "By currency" breakdown (opened if
- * needed). When the month has only INR there is no breakdown, and the INR totals are the base card.
+ * Home: the summary card's spent amount (UX_PLAN U6). While the month has no limits it is the
+ * month's whole spending in INR; with limits, the spending in limited categories.
  */
-export async function currencyTotals(page: Page, currency: string): Promise<Locator> {
-  await expect(baseTotals(page)).toBeVisible();
-  const toggle = page.getByRole('button', { name: 'By currency' });
-  if ((await toggle.count()) === 0) return baseTotals(page);
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  return page.getByRole('region', { name: `${currency} totals` });
+export function homeSpending(page: Page): Locator {
+  return page.getByTestId('budget-summary').getByTestId('budget-spent');
 }
 
-/** This month's INR spending on Home (INR transactions only), as a number of rupees. */
-export async function inrSpending(page: Page): Promise<number> {
-  const card = await currencyTotals(page, 'INR');
-  await expect(card).toBeVisible();
-  const text = (await card.textContent()) ?? '';
-  const match = /Spending₹([\d,]+)/.exec(text);
-  if (!match) throw new Error(`No INR spending in: ${text}`);
-  return Number(match[1]!.replace(/,/g, ''));
+function rupees(text: string | null): number {
+  const m = /(-?)₹([\d,]+)/.exec(text ?? '');
+  if (!m) throw new Error(`No rupee amount in: ${text}`);
+  return Number(`${m[1]}${m[2]!.replace(/,/g, '')}`);
+}
+
+/** This month's spending on Home in whole rupees: the spent amount plus what's unbudgeted. */
+export async function homeSpent(page: Page): Promise<number> {
+  await expect(homeSpending(page)).toBeVisible();
+  const card = page.getByTestId('budget-summary');
+  const spent = rupees(await homeSpending(page).textContent());
+  const unbudgeted = card.getByTestId('unbudgeted-amount');
+  return spent + ((await unbudgeted.count()) > 0 ? rupees(await unbudgeted.textContent()) : 0);
+}
+
+/** Stats for one month (this month by default): the Income, Spending and Savings tiles. */
+export async function statsTotals(page: Page, month?: string): Promise<Locator> {
+  const d = new Date();
+  const m = month ?? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  await page.goto(`/stats?period=custom&from=${m}&to=${m}`);
+  const totals = page.getByTestId('report-totals');
+  await expect(totals).toBeVisible();
+  return totals;
 }

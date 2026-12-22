@@ -9,7 +9,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { addAccount, expectBalance, expectToast, inrSpending, selectAccount } from './helpers';
+import { addAccount, expectBalance, expectToast, homeSpent, selectAccount } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -42,7 +42,7 @@ async function openForm(page: Page, type: 'Invest' | 'Redeem' | 'Income') {
 test('a share buy: the holding grows, the bank pays, spending stays the same', async ({ page }) => {
   await addAccount(page, { name: 'Broker Bank', type: 'Bank', currency: 'INR', opening: '50000' });
   await page.goto('/');
-  const spendingBefore = await inrSpending(page);
+  const spendingBefore = await homeSpent(page);
 
   await openForm(page, 'Invest');
   await page.getByLabel('Amount', { exact: true }).fill('1020');
@@ -56,7 +56,7 @@ test('a share buy: the holding grows, the bank pays, spending stays the same', a
 
   await expectBalance(page, 'Broker Bank', '₹48,980');
   await page.goto('/');
-  expect(await inrSpending(page)).toBe(spendingBefore);
+  expect(await homeSpent(page)).toBe(spendingBefore);
 
   // The holding now has 22 shares, and the list shows the buy.
   await openForm(page, 'Invest');
@@ -105,7 +105,7 @@ test('a sell larger than the holding is refused', async ({ page }) => {
 
 test('a dividend is income linked to its instrument, not spending', async ({ page }) => {
   await page.goto('/');
-  const spendingBefore = await inrSpending(page);
+  const spendingBefore = await homeSpent(page);
   await openForm(page, 'Income');
   await page.getByLabel('Amount', { exact: true }).fill('45');
   await page.getByRole('button', { name: 'Dividend', exact: true }).first().click();
@@ -119,5 +119,5 @@ test('a dividend is income linked to its instrument, not spending', async ({ pag
   await expect(row).toContainText('Alpha Mills');
   await expect(row).toContainText('+₹45');
   await page.goto('/');
-  expect(await inrSpending(page)).toBe(spendingBefore);
+  expect(await homeSpent(page)).toBe(spendingBefore);
 });

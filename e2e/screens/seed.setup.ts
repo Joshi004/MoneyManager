@@ -106,6 +106,8 @@ test('seed made-up data', async ({ request }) => {
     { category: 'Food', amount: 10_000_00 },
     { category: 'Groceries', amount: 6_000_00 },
     { category: 'Rent', amount: 45_000_00, pacing: 'upfront' },
+    // Fuel (₹2,100) puts Transport over its limit: Home lists it first (U6).
+    { category: 'Transport', amount: 1_500_00 },
     // 1 AED = ₹23.28 (scaled by 10¹⁰).
     { category: 'Travel', amount: 1_500_00, currency: 'AED', baseRate: 232_800_000_000 },
   ];

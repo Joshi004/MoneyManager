@@ -85,6 +85,17 @@ Accounts moved from the tab bar to **More** (and the sidebar); Home's account li
 
 After pulling this phase, run `pnpm db:migrate:local` (migration `0012`).
 
+### Home (Phase U6)
+
+Home shows how this month's spending is going, in INR:
+- **At the top:** what you've spent against the total of your limits, with a bar whose tick marks what an even pace would have spent by today, what's left per day, how far over pace you are, and spending in categories without a limit (**unbudgeted**). The month row shows **Day 21 of 31**. Without limits it shows the month's spending and **Set monthly limits**.
+- **Cards:** **N messages to review** when the Inbox has items, and **‹Last month› is ready to close** while last month is open.
+- **Categories:** every category with a limit or spending, Uncategorized and Unaccounted included: over budget first, then over pace, then by amount. 8 show; **All categories (N)** shows the rest.
+- **Tap a category:** its sub-categories (its own transactions as "Other"), its latest transactions with **See all**, **Edit limit** and **Add expense** (the form opens with that category).
+- **On the Mac:** two columns: the categories as a table where you type a limit and press Enter, and a chart of this month's spending day by day against last month and your limits' pace.
+- **Past months** (‹): the final figures, without the pace tick or the per-day amount.
+- Income and spending by original currency are no longer on Home: income is on **Stats** and in **Transactions**; each transaction shows its own currency.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
@@ -216,7 +227,7 @@ data/           Your private files: never committed (see data/README.md)
 - **Blank page after a deploy** (desktop): hard-reload with Cmd+Shift+R. On the iPhone, close and reopen the app.
 - **Start over with an empty database**: `pnpm db:reset:local`.
 - **The form asks for a rate** ("1 AED in INR"): the stored rate is over 7 days old and no rate source answered. Enter the rate from your bank or app; or open More → System status → Run now and check the job's message.
-- **"N transactions in another currency were saved before exchange rates existed"** on Home: open each one and save it; it's valued at the current rate.
+- **"N transactions in another currency aren't counted yet: they have no rate"** on Home or Budgets: open each one and save it; it's valued at the current rate.
 - **"November 2026 is locked"** when saving a transaction: that month is closed. Open More → Month close → the month → **Unlock month** (give a reason), make the change, then close it again.
 - **Month close asks for a month-end price**: no source had a price for the month's last 10 days and there is no current price. Enter the closing price for that day from your broker or the AMFI site.
 - **Month close asks for a month-end rate**: no rate source answered for the month's last day and no current rate is stored. Enter the rate (1 AED in INR) from your bank or a rate site for that date.

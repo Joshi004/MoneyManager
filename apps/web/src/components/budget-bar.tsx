@@ -31,6 +31,7 @@ export function BudgetBar({
   status,
   label,
   valueText,
+  statusLabel,
   className,
 }: {
   /** Minor units, like `limit` and `expected`. */
@@ -42,6 +43,8 @@ export function BudgetBar({
   label: string;
   /** The amounts in words for screen readers, e.g. "₹8,200 of ₹10,000". */
   valueText?: string;
+  /** The status in more detail, e.g. "₹1,400 over" (Home); the status word by default. */
+  statusLabel?: string | null;
   className?: string;
 }) {
   const g = barGeometry(spent, limit, expected);
@@ -78,7 +81,7 @@ export function BudgetBar({
               : 'text-muted-foreground',
         )}
       >
-        {WORD[status]}
+        {statusLabel ?? WORD[status]}
       </span>
     </div>
   );

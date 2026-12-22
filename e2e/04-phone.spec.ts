@@ -1,6 +1,6 @@
 /** The same app at iPhone size: the tab bar and add button (D1), Wealth, More, an account sheet. */
 import { expect, test } from '@playwright/test';
-import { expectToast, inrSpending, currencyTotals } from './helpers';
+import { expectToast, homeSpending, homeSpent } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -66,7 +66,7 @@ test('More lists Planning, Setup and Data', async ({ page }) => {
 
 test('add an expense with the add button on a phone', async ({ page }) => {
   await page.goto('/');
-  const before = await inrSpending(page);
+  const before = await homeSpent(page);
 
   // The add button sits beside the tab bar, not in it (D1).
   const nav = page.getByRole('navigation', { name: 'Main' });
@@ -82,9 +82,7 @@ test('add an expense with the add button on a phone', async ({ page }) => {
   await save.click();
   await expectToast(page, 'Added');
   await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
-  await expect(await currencyTotals(page, 'INR')).toContainText(
-    `Spending₹${(before + 100).toLocaleString('en-US')}`,
-  );
+  await expect(homeSpending(page)).toHaveText(`₹${(before + 100).toLocaleString('en-US')}`);
 });
 
 test('the account form opens and works on a phone', async ({ page }) => {

@@ -41,8 +41,8 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
   // Home offers to close last month.
   await page.goto('/');
   const prompt = page.getByTestId('close-month-prompt');
-  await expect(prompt).toContainText(`${LAST_LABEL} isn't closed yet.`);
-  await prompt.getByRole('link', { name: 'Close month' }).click();
+  await expect(prompt).toHaveText(`${LAST_LABEL} is ready to close`);
+  await prompt.click();
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}/close$`));
   await expect(page.getByRole('heading', { name: `Close ${LAST_LABEL}` })).toBeVisible();
 

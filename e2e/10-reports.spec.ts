@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { homeSpending } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -139,13 +140,10 @@ test('a live month in the chart table equals Home', async ({ page }) => {
   });
   expect(created.ok()).toBe(true);
 
+  // Home's total (no limits yet in this run: the month's whole spending, U6).
   await page.goto('/');
-  const homeSpending = page
-    .getByText('Spending', { exact: true })
-    .first()
-    .locator('xpath=following-sibling::p[1]');
-  await expect(homeSpending).toBeVisible();
-  const spent = (await homeSpending.textContent())!.trim();
+  await expect(homeSpending(page)).toBeVisible();
+  const spent = (await homeSpending(page).textContent())!.trim();
   await page.goto('/stats');
   const table = await chartTable(page, 'chart-income-spending');
   await expect(row(table, /so far/)).toContainText(spent);
