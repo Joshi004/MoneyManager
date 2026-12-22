@@ -1,8 +1,15 @@
 import type { CategoryTotal, ImportedFiguresView, MonthTally } from '@mm/core';
+import { clsx } from 'clsx';
+import { CategoryIcon } from '@/components/category-icon';
 import { Card } from '@/components/ui/misc';
+import { useCategories } from '@/data';
 import { useMoney } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
+/**
+ * A figure of a tally card (UX_PLAN U14.3, on U3's grouped rows): the label with its hint as
+ * secondary text under it, the amount in tabular figures. (`clsx`, not `cn`: tailwind-merge
+ * would drop the text size beside the colour.)
+ */
 function Line({
   label,
   value,
@@ -18,22 +25,25 @@ function Line({
   strong?: boolean;
   /** Show + for positive values. */
   signed?: boolean;
-  hint?: string;
+  hint?: string | undefined;
   testId?: string;
 }) {
   const money = useMoney();
   return (
     <div
-      className={cn('flex items-baseline justify-between gap-3 py-1.5', strong && 'font-semibold')}
+      className={clsx(
+        'flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-body pointer-fine:min-h-9 pointer-fine:px-3 pointer-fine:py-1.5',
+        strong && 'font-semibold',
+      )}
       data-testid={testId}
     >
-      <span>
+      <span className="min-w-0">
         {label}
         {hint ? (
-          <span className="block text-xs font-normal text-muted-foreground">{hint}</span>
+          <span className="block text-footnote font-normal text-muted-foreground">{hint}</span>
         ) : null}
       </span>
-      <span className="shrink-0 tabular-nums">
+      <span className="shrink-0 whitespace-nowrap tabular-nums">
         {signed && value > 0 ? '+' : ''}
         {money(value, currency)}
       </span>
@@ -41,13 +51,16 @@ function Line({
   );
 }
 
+/** The groups of a tally card, with separators between them. */
+const GROUPS = 'divide-y divide-border overflow-hidden py-1';
+
 /** The overall tally in the base currency (SPEC §6.4). */
 export function TallyCard({ tally }: { tally: MonthTally }) {
   const t = tally.totals;
   const c = tally.baseCurrency;
   const gap = t.unaccountedSpend;
   return (
-    <Card className="divide-y px-4 py-2" aria-label="Tally">
+    <Card className={GROUPS} aria-label="Tally">
       <div>
         <Line label="Opening Total Cash" value={t.openingTotalCash} currency={c} />
         <Line label="Income" value={t.income} currency={c} signed />
@@ -83,10 +96,7 @@ export function TallyCard({ tally }: { tally: MonthTally }) {
           hint="Expenses − refunds"
         />
       </div>
-      <div
-        className={cn('-mx-4 px-4', gap !== 0 && 'bg-destructive/5')}
-        data-testid="unaccounted-spend"
-      >
+      <div className={clsx(gap !== 0 && 'bg-destructive/5')} data-testid="unaccounted-spend">
         <Line
           label="Unaccounted spend"
           value={gap}
@@ -105,7 +115,7 @@ export function LegacyCard({ tally }: { tally: MonthTally }) {
   const l = tally.legacy;
   const c = tally.baseCurrency;
   return (
-    <Card className="px-4 py-2" aria-label="Sheet figures">
+    <Card className="py-1" aria-label="Sheet figures">
       <Line
         label="Total Cash"
         value={l.totalCash}
@@ -157,19 +167,26 @@ export function LegacyCard({ tally }: { tally: MonthTally }) {
   );
 }
 
-/** Spending (or income) by top-level category, in the base currency. */
+/** Spending (or income) by top-level category, in the base currency, with each one's icon. */
 export function CategoryList({ items, currency }: { items: CategoryTotal[]; currency: string }) {
   const money = useMoney();
-  if (items.length === 0) return <p className="text-sm text-muted-foreground">None</p>;
+  const all = useCategories().data ?? [];
+  if (items.length === 0) return <p className="px-4 text-subhead text-muted-foreground">None</p>;
   return (
-    <Card className="divide-y px-4">
+    <ul role="list" className="overflow-hidden rounded-2xl bg-card pointer-fine:border">
       {items.map((c) => (
-        <div key={c.categoryId ?? 'none'} className="flex justify-between gap-3 py-2">
-          <span>{c.name}</span>
-          <span className="tabular-nums">{money(c.amount, currency)}</span>
-        </div>
+        <li
+          key={c.categoryId ?? 'none'}
+          className="flex min-h-11 items-center gap-3 px-4 py-2 not-first:border-t pointer-fine:min-h-9 pointer-fine:px-3 pointer-fine:py-1.5"
+        >
+          <CategoryIcon category={all.find((x) => x.id === c.categoryId)} all={all} size={24} />
+          <span className="min-w-0 flex-1 truncate">{c.name}</span>
+          <span className="shrink-0 whitespace-nowrap tabular-nums">
+            {money(c.amount, currency)}
+          </span>
+        </li>
       ))}
-    </Card>
+    </ul>
   );
 }
 
@@ -182,7 +199,7 @@ export function ImportedFiguresCard({
   currency: string;
 }) {
   return (
-    <Card className="divide-y px-4 py-1">
+    <Card className={GROUPS}>
       <div>
         <Line
           label="Total Cash"

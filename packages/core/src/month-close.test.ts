@@ -2,18 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { UNACCOUNTED_ID } from './categories';
 import { formatMoney } from './money';
 import type { MonthHolding } from './month-prices';
+import { closeProgress, marketGainWithPrices, type CloseProgressDetail } from './month-close';
 import {
-  closeProgress,
-  marketGainWithPrices,
   MIN_AVERAGE_MONTHS,
   monthReview,
   reviewSentence,
   UNUSUAL_RATIO_BP,
-  type CloseProgressDetail,
   type MonthReviewInput,
   type ReviewHeadline,
   type ReviewTransaction,
-} from './month-close';
+} from './month-review';
 import { netWorthBridge } from './net-worth-bridge';
 import type { ReportMonth } from './reports';
 import type { MonthRate, MonthTally, TallyAccountRow } from './tally';

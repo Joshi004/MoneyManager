@@ -98,8 +98,12 @@ test('🧪 1–4: a ₹500 gap on Axis is shown, partly explained, recorded as U
   // Lock with a note.
   await lockMonth(page, LAST_LABEL, 'Test close');
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}$`));
+  // The month now reads as its review, with the notes; the tables are under Details.
+  await expect(page.getByTestId('review-headline')).toBeVisible();
   await expect(page.getByText(/^Locked on/)).toBeVisible();
   await expect(page.getByText('Test close')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tracking' })).toContainText('Unaccounted ₹300');
+  await page.getByText('Details', { exact: true }).click();
   await expect(page.getByText('Unaccounted', { exact: true })).toBeVisible();
 
   // The months list shows it locked, and Home stops asking.
@@ -138,7 +142,8 @@ test('🧪 5: a transaction in the locked month is blocked until the month is un
 
   await page.goto(`/months/${LAST}`);
   await expect(page.getByText('Fix a test amount')).toBeVisible();
-  await expect(page.getByText('Open: not closed yet')).toBeVisible();
+  await expect(page.getByText('Not closed yet')).toBeVisible();
+  await expect(page.getByRole('link', { name: `Close ${LAST_LABEL}` })).toBeVisible();
 });
 
 test('the checklist works on a phone: full screen, the gap must be resolved to lock', async ({

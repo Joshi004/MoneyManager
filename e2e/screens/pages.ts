@@ -399,6 +399,25 @@ export function screenPages(ids: {
     },
     { name: 'months', path: '/months' },
     { name: 'month', path: `/months/${thisMonth()}` },
+    // A month's page (U14.3): the review of a locked month (M−2: M−3 is its opening, a ₹1,200
+    // gap left unexplained), its Details open, and the half-done month four back.
+    {
+      name: 'month-review',
+      path: `/months/${monthsAgo(2)}`,
+      onPage: true,
+      act: (page) => expect(page.getByTestId('review-headline')).toBeVisible(),
+    },
+    {
+      name: 'month-review-details',
+      path: `/months/${monthsAgo(2)}`,
+      onPage: true,
+      act: async (page) => {
+        await expect(page.getByTestId('review-headline')).toBeVisible();
+        await page.getByText('Details', { exact: true }).click();
+        await page.getByText('Details', { exact: true }).scrollIntoViewIfNeeded();
+      },
+    },
+    { name: 'month-open', path: `/months/${monthsAgo(4)}` },
     { name: 'more', path: '/more' },
     { name: 'categories', path: '/more/categories' },
     { name: 'settings', path: '/more/settings' },

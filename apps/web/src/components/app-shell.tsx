@@ -26,6 +26,9 @@ const CommandPalette = lazy(() => import('@/components/command-palette'));
 // The Inbox under Paste opened directly; its own chunk, as its route (it loads @mm/parsers).
 const InboxPage = lazy(() => import('@/routes/inbox').then((m) => ({ default: m.InboxPage })));
 
+/** A month's page, `/months/YYYY-MM` (its review has two columns on the Mac). */
+const MONTH_PAGE = /^\/months\/\d{4}-\d{2}$/;
+
 /**
  * The app's frame (UX_PLAN U4, §5.1): one navigation per layout. Phones get the floating tab
  * bar and the add button, tablets an icon rail, the desktop the grouped sidebar; N, ⌘K and ?
@@ -83,7 +86,7 @@ export function AppShell() {
           // (U9.5) the table and its pane; Accounts' (U10.3) the list and the account; Net
           // worth's (U11) the figure beside the bridge; Stats' (U13) two columns of cards and the
           // selected month's pane; Month close's (U14) the sections and the live tally; Budgets'
-          // table edits limits in place.
+          // table edits limits in place; a month's review (U14.3) puts its cards in two columns.
           pagePath === '/investments' ||
             ((pagePath === '/' ||
               fullScreen ||
@@ -95,7 +98,7 @@ export function AppShell() {
               pagePath.startsWith('/accounts/')) &&
               layout === 'desktop')
             ? 'max-w-6xl'
-            : pagePath === '/budgets'
+            : pagePath === '/budgets' || (MONTH_PAGE.test(pagePath) && layout === 'desktop')
               ? 'max-w-5xl'
               : 'max-w-3xl',
         )}

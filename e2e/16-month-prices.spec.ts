@@ -7,7 +7,7 @@
  * untouched by the other specs. Also 8.7d: the Reports chart label.
  */
 import { expect, test } from '@playwright/test';
-import { expectToast, lockMonth } from './helpers';
+import { expectToast, lockMonth, unlockMonth } from './helpers';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const now = new Date();
@@ -19,11 +19,7 @@ test('closing a month fetches its month-end prices, takes the owner’s, and sto
   page,
 }) => {
   await page.goto(`/months/${LAST}`);
-  await page.getByRole('button', { name: 'Unlock month' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Reason').fill('Add month-end prices');
-  await dialog.getByRole('button', { name: 'Unlock month' }).click();
-  await expectToast(page, `${LAST_LABEL} unlocked`);
+  await unlockMonth(page, LAST_LABEL, 'Add month-end prices');
 
   await page.goto(`/months/${LAST}/close`);
   await expect(page.getByRole('heading', { name: 'Prices', exact: true })).toBeVisible();
@@ -62,6 +58,7 @@ test('closing a month fetches its month-end prices, takes the owner’s, and sto
 
   // The locked month keeps the figures.
   await expect(page).toHaveURL(new RegExp(`/months/${LAST}$`));
+  await page.getByText('Details', { exact: true }).click();
   await expect(page.getByTestId('asset-value')).toContainText('Holdings ₹');
 
   // 8.7d: Stats (was Reports) shows Total Cash + Asset Value as net worth.
@@ -72,10 +69,7 @@ test('closing a month fetches its month-end prices, takes the owner’s, and sto
   await page.goto(`/months/${LAST}`);
 
   // Unlocked again, the owner's price is still there.
-  await page.getByRole('button', { name: 'Unlock month' }).click();
-  await dialog.getByLabel('Reason').fill('Check the stored price');
-  await dialog.getByRole('button', { name: 'Unlock month' }).click();
-  await expectToast(page, `${LAST_LABEL} unlocked`);
+  await unlockMonth(page, LAST_LABEL, 'Check the stored price');
   await page.goto(`/months/${LAST}/close`);
   await page.getByText(/^\d+ prices/).click();
   await expect(gamma).toContainText('₹210.00');

@@ -7,18 +7,13 @@ import type {
   MonthPricesInput,
   MonthRatesInput,
   MonthSnapshotsInput,
-  MonthReview,
   Transaction,
 } from '@mm/core';
-import { addMonths, AVERAGE_MONTHS, monthOf, monthReview } from '@mm/core';
+import { monthOf } from '@mm/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { request } from './api';
-import { useBudget } from './budgets';
-import { useCategories } from './categories';
 import { keys } from './keys';
-import { useReport } from './reports';
-import { useTransactions } from './transactions';
 
 /** Closes and recent months, newest first (More → Month close). */
 export function useMonths() {
@@ -176,50 +171,4 @@ export function useRecordGap(month: string) {
     scope: monthScope(month),
     onSuccess: () => invalidate({ detail: true }),
   });
-}
-
-/**
- * The review of a locked live month (SPEC §6.4 v0.45, UX_PLAN U14): the monthly report for
- * M−12…M (figures, comparisons, the bridge), M's stored tally, its budget and its transactions,
- * joined by core `monthReview`. Only fetches while `enabled` (a locked live month).
- */
-export function useMonthReview(month: string, options: { enabled?: boolean } = {}) {
-  const enabled = options.enabled ?? true;
-  const detail = useMonth(month, { enabled });
-  const report = useReport({ from: addMonths(month, -AVERAGE_MONTHS), to: month }, { enabled });
-  const budget = useBudget(month, { enabled });
-  const txns = useTransactions({ month }, { enabled });
-  const categories = useCategories();
-
-  const review = useMemo((): MonthReview | undefined => {
-    const tally = detail.data?.tally;
-    if (!tally || !report.data || !txns.data || !categories.data) return undefined;
-    // Wait for the budget unless it failed: the review still shows without it.
-    if (!budget.budget && !budget.error) return undefined;
-    const parentOf = new Map(categories.data.map((c) => [c.id, c.parentId ?? c.id]));
-    return monthReview({
-      month,
-      months: report.data.months,
-      tally,
-      budget:
-        budget.budget?.lines.map((l) => ({
-          categoryId: l.category.id,
-          limit: l.line.limit,
-          spent: l.line.spent,
-        })) ?? null,
-      transactions: txns.data,
-      topLevelOf: (id) => parentOf.get(id) ?? null,
-    });
-  }, [month, detail.data, report.data, txns.data, categories.data, budget.budget, budget.error]);
-
-  const error = detail.error ?? report.error ?? txns.error ?? categories.error ?? null;
-  return {
-    review,
-    detail: detail.data,
-    isLoading: enabled && !review && !error,
-    error,
-    budgetError: budget.error,
-    retry: () =>
-      Promise.all([detail.refetch(), report.refetch(), txns.refetch(), categories.refetch()]),
-  };
 }

@@ -426,3 +426,17 @@ export async function lockMonth(page: Page, label: string, notes?: string) {
   await sheet.getByRole('button', { name: 'Lock month' }).click();
   await expectToast(page, `${label} locked`);
 }
+
+/**
+ * Unlock the month whose page is open: ⋯ More actions → Unlock month → the dialog's Reason →
+ * Unlock month (UX_PLAN U14.3). `label` is "November 2026".
+ */
+export async function unlockMonth(page: Page, label: string, reason: string) {
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Unlock month' }).click();
+  const dialog = page.getByRole('dialog', { name: `Unlock ${label}?` });
+  await dialog.getByLabel('Reason').fill(reason);
+  await dialog.getByRole('button', { name: 'Unlock month' }).click();
+  await expectToast(page, `${label} unlocked`);
+  await expect(dialog).toBeHidden();
+}

@@ -3,7 +3,8 @@
  * (M3), which 07 and 16 (last month) and 29 (the two before this one) don't touch, with its own
  * synthetic accounts and transactions. The other specs' accounts open at M3's end (09's imported
  * ones, 22's and 27's) are matched with All remaining match; 11 and 12's holdings get the fixture
- * prices when the checklist opens. M3 stays locked at the end, for the review (Session C).
+ * prices when the checklist opens. Once locked, M3 reads as its review (Session C); it is
+ * unlocked and locked again, and stays locked at the end.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import {
@@ -15,6 +16,7 @@ import {
   lockMonth,
   matchBalance,
   recordGap,
+  unlockMonth,
 } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
@@ -26,6 +28,7 @@ const M3 = `${m3Date.getFullYear()}-${pad(m3Date.getMonth() + 1)}`;
 const M3_LABEL = m3Date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 const M3_LAST = `${M3}-${pad(new Date(m3Date.getFullYear(), m3Date.getMonth() + 1, 0).getDate())}`;
 const CLOSE = `/months/${M3}/close`;
+const M3_NAME = m3Date.toLocaleDateString('en-GB', { month: 'long' });
 
 const BANK = 'Close test bank';
 const CARD = 'Close test card';
@@ -225,4 +228,94 @@ test('lock: the month’s page replaces the checklist', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/months/${M3}$`));
   await page.goto(CLOSE);
   await expect(page).toHaveURL(new RegExp(`/months/${M3}$`));
+});
+
+test('the review: a sentence, key figures, why net worth changed, budgets, changes, unusual, tracking', async ({
+  page,
+}) => {
+  await page.goto(`/months/${M3}`);
+  await expect(page.getByTestId('review-headline')).toBeVisible();
+  await expect(page.getByText(/^Locked on/)).toBeVisible();
+  await expect(page.getByText('Closed by the checklist test')).toBeVisible();
+
+  const figures = page.getByRole('region', { name: 'Key figures' });
+  for (const label of ['Income', 'Spent', 'Saved', 'Net worth']) {
+    await expect(figures.getByText(label, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('heading', { name: 'Why net worth changed' })).toBeVisible();
+  // Limits can't be set for a past month, so M3 had none.
+  const budgets = page.getByRole('region', { name: 'Budgets' });
+  await expect(budgets).toContainText(`No limits were set for ${M3_NAME}.`);
+  await expect(budgets.getByRole('link', { name: 'Set limits ›' })).toHaveAttribute(
+    'href',
+    '/budgets',
+  );
+  // The ₹18,000 trip is the month's biggest move and its largest expense.
+  const changes = page.getByRole('region', { name: 'Biggest changes' });
+  await expect(changes.getByRole('link').first()).toContainText('Travel');
+  await expect(changes.getByRole('link').first()).toHaveAttribute(
+    'href',
+    new RegExp(`/transactions\\?month=${M3}&categoryId=`),
+  );
+  const largest = page
+    .getByRole('region', { name: 'Unusual' })
+    .getByRole('list', { name: 'Largest expenses' });
+  await expect(largest.getByRole('link').first()).toContainText('₹18,000');
+  const tracking = page.getByRole('region', { name: 'Tracking' });
+  await expect(tracking).toContainText('Unaccounted ₹450');
+  await expect(tracking).toContainText('matched without an adjustment');
+
+  // The tables are folded under Details.
+  const tally = page.getByLabel('Tally', { exact: true });
+  await expect(tally).toBeHidden();
+  await page.getByText('Details', { exact: true }).click();
+  await expect(tally).toBeVisible();
+  await expect(page.getByTestId('month-account').filter({ hasText: CARD })).toContainText(
+    'Matches',
+  );
+});
+
+test('the largest expense opens over the review, and Back returns to it', async ({ page }) => {
+  await page.goto(`/months/${M3}`);
+  const largest = page.getByRole('list', { name: 'Largest expenses' });
+  await largest.getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]+$/);
+  await expect(page.getByRole('status').filter({ hasText: `${M3_LABEL} is locked` })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/months/${M3}$`));
+  await expect(page.getByTestId('review-headline')).toBeVisible();
+});
+
+test('unlock from ⋯: the page shows the open month, and locking again brings the review back', async ({
+  page,
+}) => {
+  await page.goto(`/months/${M3}`);
+  await unlockMonth(page, M3_LABEL, 'Check the review');
+  await expect(page.getByTestId('month-open')).toContainText('Not closed yet');
+  await expect(page.getByTestId('month-progress')).toContainText('Gaps ✓');
+  await expect(page.getByTestId('review-headline')).toHaveCount(0);
+  await expect(page.getByText('Check the review')).toBeVisible();
+  await page.getByRole('link', { name: `Close ${M3_LABEL}` }).click();
+  await expect(page).toHaveURL(new RegExp(`${CLOSE}$`));
+  await lockMonth(page, M3_LABEL);
+  await expect(page).toHaveURL(new RegExp(`/months/${M3}$`));
+  await expect(page.getByTestId('review-headline')).toBeVisible();
+});
+
+test.describe('the review on a phone', () => {
+  test.use({ viewport: { width: 430, height: 932 }, hasTouch: true });
+
+  test('fits the screen, with the key figures in two columns', async ({ page }) => {
+    await page.goto(`/months/${M3}`);
+    await expect(page.getByTestId('review-headline')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Tracking' })).toBeVisible();
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    );
+    expect(fits).toBe(true);
+    const figures = page.getByRole('region', { name: 'Key figures' });
+    const income = (await figures.getByText('Income', { exact: true }).boundingBox())!;
+    const spent = (await figures.getByText('Spent', { exact: true }).boundingBox())!;
+    expect(Math.abs(income.y - spent.y)).toBeLessThan(2);
+  });
 });
