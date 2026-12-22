@@ -88,6 +88,9 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
     { name: 'gallery-currency', path: '/dev/gallery?only=money-input&open=currency' },
     { name: 'gallery-category-icon', path: '/dev/gallery?only=category-icon' },
     { name: 'gallery-institution-logo', path: '/dev/gallery?only=institution-logo' },
+    // The Inbox's cards (U8): one per chip state; the swipe row's full swipe.
+    { name: 'gallery-inbox-cards', path: '/dev/gallery?only=inbox-cards' },
+    { name: 'gallery-swipe-row', path: '/dev/gallery?only=swipe-row' },
     // The Add form's parts (U7): keypad, category picker, chips; and its account and date sheets.
     { name: 'gallery-add-form', path: '/dev/gallery?only=add-form-parts' },
     ...['account', 'date'].map((open) => ({

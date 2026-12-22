@@ -12,6 +12,7 @@ import {
   type InboxDraft,
   type InstrumentWithFolios,
   type MessageEventIn,
+  type SourceMessage,
   type Transaction,
   type TransactionCreate,
   type TxnType,
@@ -33,6 +34,7 @@ import {
   useUpdateTransaction,
   type AccountWithBalance,
 } from '@/data';
+import { useUndoConfirm } from '@/components/inbox/use-inbox-actions';
 import { parseRate } from '@/lib/rate-input';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
 import {
@@ -57,6 +59,10 @@ export interface InboxFormState {
     text: string;
     /** What the app proposed, for the decision log (U2); sent with `editorOpened: true`. */
     event?: MessageEventIn;
+    /** The item's messages, shown under From message (UX_PLAN U8). */
+    messages?: SourceMessage[];
+    /** Existing transactions it may already be: the footer offers Merge (U8.3). */
+    candidates?: Transaction[];
   };
 }
 
@@ -85,6 +91,7 @@ export function useTransactionForm(
   const [params] = useSearchParams();
   const create = useCreateTransaction();
   const confirmInbox = useConfirmInbox();
+  const undoConfirm = useUndoConfirm();
   const update = useUpdateTransaction();
   const remove = useDeleteTransaction();
   const setLabels = useSetTransactionLabels();
@@ -389,17 +396,19 @@ export function useTransactionForm(
           latitude: d.latitude,
           longitude: d.longitude,
         };
-        await confirmInbox.mutateAsync({
+        const confirmed = await confirmInbox.mutateAsync({
           messageIds: inbox.messageIds,
           transaction,
           ...(inbox.event ? { event: { ...inbox.event, editorOpened: true } } : {}),
         });
+        // Undo on every confirm (v0.38).
+        undoConfirm([confirmed.id], 'Confirmed');
       } else await create.mutateAsync(body);
       // Remember the account for the type (but not Lent or a card as a transfer source).
       if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
         setLastAccountId(lastAccountKind(form.type), form.accountId);
       }
-      toast.success(existing ? 'Saved' : inbox ? 'Confirmed' : 'Added');
+      if (!inbox) toast.success(existing ? 'Saved' : 'Added');
       if (another && !existing && !inbox) {
         // The next one: same type, account, currency and date; the rest starts again.
         const fresh: FormState = {

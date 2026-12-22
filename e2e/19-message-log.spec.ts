@@ -95,7 +95,7 @@ test('change the category in the form and confirm: the transaction shows its mes
   expect(earlier.status()).toBe(201);
 
   await paste(page, CAFE);
-  await item(page, 'E2E LOGCAFE').getByRole('button', { name: 'Edit', exact: true }).click();
+  await item(page, 'E2E LOGCAFE').getByTestId('inbox-row').click();
   await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
   await pickCategory(page, 'Groceries');
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();

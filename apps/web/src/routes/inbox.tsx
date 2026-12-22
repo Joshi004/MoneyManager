@@ -1,57 +1,59 @@
 /**
- * The Inbox (SPEC §6.7, Phase 9b): each card is one money movement built from captured bank
- * messages. Nothing reaches the ledger until the owner confirms it.
+ * The Inbox (SPEC §6.7, UX_PLAN U8): each item is one money movement built from captured bank
+ * messages, shown as the ledger row it will become. Nothing reaches the ledger until the owner
+ * confirms it: one at a time, or every ready item at once (D9), each with Undo.
  */
 import {
+  INBOX_BATCH_MAX,
   todayLocal,
-  type Category,
-  type MessageEventIn,
-  type RawMessage,
-  type TransactionCreate,
-} from '@mm/core';
-import {
-  localDate,
-  mergeCandidates,
-  missingFields,
   type InboxDraft,
-  type InboxItem,
-  type MergeCandidate,
-} from '@mm/parsers';
-import { ClipboardPasteIcon, InboxIcon } from 'lucide-react';
+  type RawMessage,
+  type SourceMessage,
+} from '@mm/core';
+import { itemStatus, localDate, mergeCandidates, type InboxItem } from '@mm/parsers';
+import { CheckCheckIcon, ClipboardPasteIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { toast } from 'sonner';
-import { AccountOptions } from '@/components/account-options';
+import { BulkConfirmSheet } from '@/components/inbox/bulk-confirm-sheet';
+import { InboxItemCard } from '@/components/inbox/inbox-item-card';
+import { useInboxActions } from '@/components/inbox/use-inbox-actions';
 import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Label, NativeSelect } from '@/components/ui/input';
-import { Badge, Card } from '@/components/ui/misc';
+import { Card } from '@/components/ui/misc';
 import {
   useAccounts,
   useCategories,
-  useConfirmInbox,
-  useIgnoreInbox,
   useInboxItems,
-  useMergeInbox,
-  useRestoreInbox,
+  useLockedMonths,
   useTransactions,
-  type AccountWithBalance,
 } from '@/data';
 import type { InboxFormState } from '@/routes/transaction-form';
-import { categoriesForPicker, categoryPath } from '@/lib/categories';
-import { dayLabel, eventTime } from '@/lib/dates';
-import { itemEvent, undoEvent, unparsedEvent } from '@/lib/inbox';
-import { useMoney } from '@/lib/format';
-import { TXN_TYPE_LABEL } from '@/lib/labels';
-import { cn } from '@/lib/utils';
+import { dayLabel, formatDateTime } from '@/lib/dates';
+import { itemEvent, unparsedEvent } from '@/lib/inbox';
+import { CHANNEL_LABEL, groupByDay, ignoreEvent } from '@/lib/inbox-ui';
 
 const DAY = 86_400_000;
 
+const toSource = (m: RawMessage): SourceMessage => ({
+  id: m.id,
+  body: m.body,
+  sender: m.sender,
+  channel: m.channel,
+  receivedAt: m.receivedAt,
+});
+
 export function InboxPage() {
-  const { view, isLoading, error } = useInboxItems();
+  const { view, latest, isLoading, error } = useInboxItems();
   const accounts = useAccounts();
   const categories = useCategories();
+  const isLocked = useLockedMonths();
+  const actions = useInboxActions();
+  const navigate = useNavigate();
+  // The owner's picks on the cards (a category, an account), by item.
+  const [picks, setPicks] = useState<Record<string, Partial<InboxDraft>>>({});
+  const [bulkOpen, setBulkOpen] = useState(false);
+
   const items = useMemo(() => (view?.items ?? []).filter((i) => i.messageIds.length > 0), [view]);
   // Existing transactions an item may already be: around the items' dates.
   const range = useMemo(() => {
@@ -65,6 +67,53 @@ export function InboxPage() {
     { from: range?.from, to: range?.to, limit: 1000 },
     { enabled: range !== null },
   );
+
+  const accountList = useMemo(() => accounts.data ?? [], [accounts.data]);
+  const rows = useMemo(() => {
+    const currencyOf = (id: string) => accountList.find((a) => a.id === id)?.currency;
+    return items.map((item) => {
+      const draft: InboxDraft = { ...item.draft, ...picks[item.key] };
+      const candidates = mergeCandidates(item, nearby.data ?? []);
+      const status = itemStatus(item, draft, {
+        candidates: candidates.length,
+        currencyOf,
+        isLocked,
+      });
+      return { key: item.key, item, draft, candidates, status };
+    });
+  }, [items, picks, nearby.data, accountList, isLocked]);
+  const ready = rows.filter((r) => r.status.ready);
+  const batch = ready.slice(0, INBOX_BATCH_MAX);
+
+  function open(
+    item: InboxItem,
+    draft: InboxDraft,
+    candidates: InboxFormState['inbox']['candidates'],
+  ) {
+    // The form starts from the card's picks; the event keeps the item's own proposal.
+    const state: InboxFormState = {
+      inbox: {
+        messageIds: item.messageIds,
+        draft,
+        text: item.messages.map((m) => m.body).join('\n\n'),
+        event: itemEvent(item),
+        messages: item.messages.map(toSource),
+        candidates,
+      },
+    };
+    void navigate('/add', { state });
+  }
+
+  async function confirmAll() {
+    const ok = await actions.confirmAll(
+      batch.map((r) => ({
+        messageIds: r.item.messageIds,
+        draft: r.draft,
+        event: itemEvent(r.item),
+      })),
+    );
+    if (ok) setBulkOpen(false);
+  }
 
   const header = (
     <LargeTitleHeader
@@ -100,312 +149,89 @@ export function InboxPage() {
       {header}
       {items.length === 0 && others.length === 0 ? (
         <EmptyState
-          icon={<InboxIcon className="size-6" />}
-          title="Nothing to review"
+          icon={<CheckCheckIcon className="size-6" />}
+          title="All caught up"
           action={
-            <Button asChild>
+            <Button asChild variant="outline">
               <Link to="/inbox/paste">Paste messages</Link>
             </Button>
           }
         >
-          Paste bank SMS here: each money movement waits for you to confirm it.
+          <span data-testid="inbox-latest">
+            {latest
+              ? `Last message ${formatDateTime(latest.receivedAt)} · ${CHANNEL_LABEL[latest.channel]}`
+              : 'Paste bank SMS here: each money movement waits for you to confirm it.'}
+          </span>
         </EmptyState>
       ) : null}
-      <div className="space-y-3">
-        {items.map((item) => (
-          <ItemCard
-            key={item.key}
-            item={item}
-            accounts={accounts.data ?? []}
-            categories={categories.data ?? []}
-            candidates={mergeCandidates(item, nearby.data ?? [])}
-          />
-        ))}
-      </div>
-      {others.length > 0 ? <OtherMessages messages={others} /> : null}
-    </div>
-  );
-}
 
-/** The draft as a transaction to create, with the owner's picks. */
-function toCreate(d: InboxDraft): TransactionCreate {
-  return {
-    type: d.type,
-    date: d.date,
-    accountId: d.accountId!,
-    counterAccountId: d.type === 'transfer' ? d.counterAccountId : null,
-    amount: d.amount!,
-    originalAmount: d.originalAmount,
-    originalCurrency: d.originalCurrency,
-    categoryId: ['expense', 'income', 'refund'].includes(d.type) ? d.categoryId : null,
-    merchant: d.type === 'transfer' ? null : d.merchant,
-    note: d.note,
-    refNo: d.refNo,
-    occurredAt: d.occurredAt,
-    utcOffset: d.utcOffset,
-    latitude: d.latitude,
-    longitude: d.longitude,
-    folioId: d.folioId,
-    quantity: d.quantity,
-  };
-}
-
-/** Ignore with Undo in the toast; both are recorded in the decision log (U2). */
-function useIgnoreWithUndo() {
-  const ignore = useIgnoreInbox();
-  const restore = useRestoreInbox();
-  return {
-    pending: ignore.isPending,
-    run: async (ids: string[], event: MessageEventIn, what = 'Ignored') => {
-      try {
-        await ignore.mutateAsync({ messageIds: ids, event });
-        toast.success(what, {
-          action: {
-            label: 'Undo',
-            onClick: () =>
-              restore.mutate(
-                { messageIds: ids, event: undoEvent(event) },
-                {
-                  onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not undo'),
-                },
-              ),
-          },
-        });
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : 'Could not ignore');
-      }
-    },
-  };
-}
-
-function ItemCard({
-  item,
-  accounts,
-  categories,
-  candidates,
-}: {
-  item: InboxItem;
-  accounts: readonly AccountWithBalance[];
-  categories: readonly Category[];
-  candidates: MergeCandidate[];
-}) {
-  const money = useMoney();
-  const navigate = useNavigate();
-  const confirm = useConfirmInbox();
-  const merge = useMergeInbox();
-  const ignore = useIgnoreWithUndo();
-  const [open, setOpen] = useState(false);
-  // The owner's picks for what the draft lacks.
-  const [picks, setPicks] = useState<Partial<InboxDraft>>({});
-  const draft: InboxDraft = { ...item.draft, ...picks };
-  const missing = missingFields(draft);
-  const active = accounts.filter((a) => a.status === 'active' && !a.hideBalance);
-  const account = accounts.find((a) => a.id === draft.accountId);
-  const counter = accounts.find((a) => a.id === draft.counterAccountId);
-  const busy = confirm.isPending || merge.isPending || ignore.pending;
-  const text = item.messages.map((m) => m.body).join('\n\n');
-
-  const amount =
-    draft.amount !== null
-      ? money(draft.amount, account?.currency ?? draft.currency)
-      : draft.originalAmount !== null && draft.originalCurrency
-        ? money(draft.originalAmount, draft.originalCurrency)
-        : '?';
-  const title =
-    draft.type === 'transfer'
-      ? `${account?.name ?? '?'} → ${counter?.name ?? '?'}`
-      : draft.merchant || categoryPath(categories, draft.categoryId) || TXN_TYPE_LABEL[draft.type];
-
-  async function doConfirm() {
-    try {
-      await confirm.mutateAsync({
-        messageIds: item.messageIds,
-        transaction: toCreate(draft),
-        event: itemEvent(item),
-      });
-      toast.success('Confirmed');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not confirm');
-    }
-  }
-  async function doMerge(transactionId: string) {
-    try {
-      await merge.mutateAsync({
-        messageIds: item.messageIds,
-        transactionId,
-        occurredAt: draft.occurredAt,
-        utcOffset: draft.utcOffset,
-        latitude: draft.latitude,
-        longitude: draft.longitude,
-        event: itemEvent(item),
-      });
-      toast.success('Merged');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not merge');
-    }
-  }
-  function edit() {
-    // The form starts from the card's picks; the event keeps the item's own proposal.
-    const state: InboxFormState = {
-      inbox: { messageIds: item.messageIds, draft, text, event: itemEvent(item) },
-    };
-    navigate('/add', { state });
-  }
-
-  const picker = (key: 'accountId' | 'counterAccountId', label: string) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`${item.key}-${key}`}>{label}</Label>
-      <NativeSelect
-        id={`${item.key}-${key}`}
-        value={draft[key] ?? ''}
-        onChange={(e) => setPicks((p) => ({ ...p, [key]: e.target.value || null }))}
-      >
-        <option value="">Choose an account</option>
-        <AccountOptions
-          accounts={active.filter((a) =>
-            key === 'counterAccountId' ? a.id !== draft.accountId : true,
-          )}
-          label={(a) => (a.last4 ? `${a.name} ··${a.last4}` : a.name)}
-        />
-      </NativeSelect>
-    </div>
-  );
-  const categoryPicker = missing.includes('category') ? (
-    <CategorySelect
-      id={`${item.key}-category`}
-      type={draft.type}
-      categories={categories}
-      value={draft.categoryId}
-      onChange={(categoryId) => setPicks((p) => ({ ...p, categoryId }))}
-    />
-  ) : null;
-
-  return (
-    <Card className="space-y-3 p-4" data-testid="inbox-item">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-medium" data-testid="inbox-title">
-            {title}
-          </div>
-          <div className="text-sm text-muted-foreground" data-testid="inbox-when">
-            {TXN_TYPE_LABEL[draft.type]} · {dayLabel(draft.date)}
-            {draft.occurredAt ? ` ${eventTime(draft.occurredAt, draft.utcOffset)}` : ''}
-          </div>
-        </div>
-        <div
-          className={cn(
-            'shrink-0 text-right font-semibold tabular-nums',
-            (draft.type === 'income' || draft.type === 'refund') && 'text-income-strong',
-            (draft.type === 'transfer' || draft.type === 'investment') && 'text-muted-foreground',
-          )}
-          data-testid="inbox-amount"
-        >
-          {amount}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        {item.flag === 'not_yours' ? (
-          <Badge className="bg-destructive/10 text-destructive" data-testid="inbox-flag">
-            Not your account ··{item.digits}
-          </Badge>
-        ) : item.flag === 'card_closed' ? (
-          <Badge className="bg-destructive/10 text-destructive" data-testid="inbox-flag">
-            Card ··{item.digits} is closed
-          </Badge>
-        ) : null}
-        {account && draft.type !== 'transfer' ? <Badge>{account.name}</Badge> : null}
-        {item.recordedAs ? <Badge>Partly recorded</Badge> : null}
-        {item.messages.length > 1 ? <Badge>{item.messages.length} messages</Badge> : null}
-      </div>
-      {item.why ? <p className="text-sm text-muted-foreground">{item.why}</p> : null}
-      {item.suggestIgnore ? (
-        <p className="text-sm text-muted-foreground">Probably nothing to record.</p>
-      ) : null}
-
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className={cn(
-          'block w-full cursor-pointer rounded-md bg-muted/50 p-2 text-left text-xs whitespace-pre-wrap text-muted-foreground',
-          !open && 'line-clamp-2',
-        )}
-        aria-expanded={open}
-        data-testid="inbox-text"
-      >
-        {text}
-      </button>
-
-      {missing.includes('account') || missing.includes('counterAccount') || categoryPicker ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {missing.includes('account') || picks.accountId !== undefined
-            ? picker('accountId', draft.type === 'transfer' ? 'From' : 'Account')
-            : null}
-          {missing.includes('counterAccount') || picks.counterAccountId !== undefined
-            ? picker('counterAccountId', 'To')
-            : null}
-          {categoryPicker}
+      {items.length > 0 ? (
+        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="flex-1 text-subhead text-muted-foreground" data-testid="inbox-counts">
+            {items.length} to review · {ready.length} ready
+          </p>
+          {batch.length > 0 ? (
+            <Button size="sm" onClick={() => setBulkOpen(true)} disabled={actions.busy}>
+              <CheckCheckIcon aria-hidden /> Confirm {batch.length} ready
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          onClick={doConfirm}
-          disabled={busy || missing.length > 0}
-          variant={item.suggestIgnore ? 'outline' : 'default'}
-        >
-          Confirm
-        </Button>
-        <Button variant="outline" onClick={edit} disabled={busy}>
-          Edit
-        </Button>
-        {candidates.map((t) => (
-          <Button key={t.id} variant="outline" onClick={() => doMerge(t.id)} disabled={busy}>
-            Merge with {t.merchant || 'entry'} of {dayLabel(t.date)}
-          </Button>
-        ))}
-        <Button
-          variant={item.suggestIgnore ? 'default' : 'ghost'}
-          onClick={() => ignore.run(item.messageIds, itemEvent(item))}
-          disabled={busy}
-        >
-          Ignore
-        </Button>
-      </div>
-    </Card>
-  );
-}
-
-function CategorySelect({
-  id,
-  type,
-  categories,
-  value,
-  onChange,
-}: {
-  id: string;
-  type: InboxDraft['type'];
-  categories: readonly Category[];
-  value: string | null;
-  onChange: (id: string | null) => void;
-}) {
-  const { groups } = categoriesForPicker(categories, type, []);
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>Category</Label>
-      <NativeSelect id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="">Choose a category</option>
-        {groups.map((g) => (
-          <optgroup key={g.parent.id} label={g.parent.name}>
-            <option value={g.parent.id}>{g.parent.name}</option>
-            {g.children.map((c) => (
-              <option key={c.id} value={c.id}>
-                {g.parent.name} › {c.name}
-              </option>
+      {groupByDay(rows).map((g) => (
+        <section key={g.date} aria-label={dayLabel(g.date)}>
+          <h2 className="mt-5 mb-2 text-footnote font-semibold tracking-wide text-muted-foreground uppercase">
+            {dayLabel(g.date)}
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {g.items.map((r) => (
+              <InboxItemCard
+                key={r.key}
+                item={r.item}
+                draft={r.draft}
+                status={r.status}
+                candidates={r.candidates}
+                accounts={accountList}
+                categories={categories.data ?? []}
+                busy={actions.busy}
+                onPick={(patch) => setPicks((p) => ({ ...p, [r.key]: { ...p[r.key], ...patch } }))}
+                onConfirm={() =>
+                  void actions.confirm({
+                    messageIds: r.item.messageIds,
+                    draft: r.draft,
+                    event: itemEvent(r.item),
+                  })
+                }
+                onIgnore={(reason) =>
+                  void actions.ignore(r.item.messageIds, ignoreEvent(itemEvent(r.item), reason))
+                }
+                onOpen={() => open(r.item, r.draft, r.candidates)}
+                onMerge={(transactionId) =>
+                  void actions.merge({
+                    messageIds: r.item.messageIds,
+                    draft: r.draft,
+                    event: itemEvent(r.item),
+                    transactionId,
+                  })
+                }
+              />
             ))}
-          </optgroup>
-        ))}
-      </NativeSelect>
+          </ul>
+        </section>
+      ))}
+
+      {others.length > 0 ? <OtherMessages messages={others} /> : null}
+
+      <BulkConfirmSheet
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        items={batch}
+        total={ready.length}
+        accounts={accountList}
+        categories={categories.data ?? []}
+        busy={actions.busy}
+        onConfirm={() => void confirmAll()}
+      />
     </div>
   );
 }
@@ -435,10 +261,10 @@ function blankDraft(m: RawMessage): InboxDraft {
   };
 }
 
-/** Messages no template reads: promos, OTPs and new formats (SPEC §6.7). */
+/** Messages no template reads: promos, OTPs and new formats (SPEC §6.7). Restyled in U8.8. */
 function OtherMessages({ messages }: { messages: RawMessage[] }) {
   const navigate = useNavigate();
-  const ignore = useIgnoreWithUndo();
+  const actions = useInboxActions();
   const [open, setOpen] = useState(false);
   const ids = messages.map((m) => m.id);
   return (
@@ -448,8 +274,8 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
           <Button
             variant="ghost"
             size="sm"
-            disabled={ignore.pending}
-            onClick={() => ignore.run(ids, unparsedEvent(ids), `${ids.length} ignored`)}
+            disabled={actions.busy}
+            onClick={() => void actions.ignore(ids, unparsedEvent(ids), `${ids.length} ignored`)}
           >
             Ignore all
           </Button>
@@ -482,9 +308,10 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
                         draft,
                         text: m.body,
                         event: unparsedEvent([m.id], draft),
+                        messages: [toSource(m)],
                       },
                     };
-                    navigate('/add', { state });
+                    void navigate('/add', { state });
                   }}
                 >
                   Add as transaction
@@ -493,8 +320,8 @@ function OtherMessages({ messages }: { messages: RawMessage[] }) {
                   variant="ghost"
                   size="sm"
                   className="h-11"
-                  disabled={ignore.pending}
-                  onClick={() => ignore.run([m.id], unparsedEvent([m.id]))}
+                  disabled={actions.busy}
+                  onClick={() => void actions.ignore([m.id], unparsedEvent([m.id]))}
                 >
                   Ignore
                 </Button>

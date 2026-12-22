@@ -1,6 +1,7 @@
 /**
- * Phase 9b (SPEC §6.7, v0.27): paste bank SMS into the Inbox; each money movement waits for
- * Confirm, Edit, Merge or Ignore. Synthetic accounts and messages only (R10).
+ * Phase 9b (SPEC §6.7, v0.27) and UX_PLAN U8: paste bank SMS into the Inbox; each money movement
+ * shows as the row it will become and waits for Confirm, Review (the form), Merge or Ignore.
+ * Synthetic accounts and messages only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { expectToast, pickCategory } from './helpers';
@@ -78,9 +79,15 @@ test('a card spend: pick the category, Confirm, and it is in Transactions with i
   await page.goto('/inbox');
   const spend = item(page, 'E2E QWERTY');
   await expect(spend).toContainText('₹450');
-  await expect(spend.getByTestId('inbox-when')).toContainText('11:35');
+  await expect(spend.getByTestId('txn-time')).toHaveText('11:35 ·');
+  await expect(spend.getByTestId('row-account')).toHaveText('E2E Inbox Card ··5501');
   await expect(spend.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
-  await spend.getByLabel('Category').selectOption({ label: 'Groceries' });
+  // One missing field: fixed on the card through the category sheet (U8.2).
+  await spend.getByRole('button', { name: 'Category? Pick a category' }).click();
+  await expect(page.getByRole('dialog', { name: 'Category' })).toBeVisible();
+  await pickCategory(page, 'Groceries');
+  await expect(page.getByRole('dialog', { name: 'Category' })).toBeHidden();
+  await expect(spend.getByTestId('inbox-ready')).toBeVisible();
   await spend.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
   await expect(item(page, 'E2E QWERTY')).toHaveCount(0);
@@ -93,25 +100,25 @@ test('a card spend: pick the category, Confirm, and it is in Transactions with i
 
 test('a debit and a credit between own accounts confirm as one transfer', async ({ page }) => {
   await page.goto('/inbox');
-  const transfer = item(page, 'E2E Inbox HDFC → E2E Inbox Axis');
+  const transfer = item(page, 'E2E Inbox HDFC ··5502 → E2E Inbox Axis ··5503');
   await expect(transfer).toContainText('2 messages');
   await transfer.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expectToast(page, 'Confirmed');
   await expect(transfer).toHaveCount(0);
 });
 
-test('HDFC NEFT twins are one item; Edit opens the form with the SMS and confirms', async ({
+test('HDFC NEFT twins are one item; tapping it opens the form with the SMS and confirms', async ({
   page,
 }) => {
   await page.goto('/inbox');
   const neft = item(page, 'E2E PAYEE');
   await expect(neft).toHaveCount(1);
   await expect(neft).toContainText('2 messages');
-  await neft.getByRole('button', { name: 'Edit', exact: true }).click();
+  await neft.getByTestId('inbox-row').click();
 
   await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
   const form = page.getByRole('dialog', { name: 'Review message' });
-  await expect(form.getByTestId('inbox-text')).toContainText('NEFT money transfer');
+  await expect(form.getByTestId('from-message')).toContainText('NEFT money transfer');
   await expect(page.getByLabel('Amount')).toHaveValue('2500.00');
   // The message's time is on the date chip (UX_PLAN U7).
   await expect(page.getByRole('button', { name: /^Date ?:/ })).toContainText('07:45');
@@ -126,7 +133,9 @@ test('unknown digits are flagged; Ignore can be undone', async ({ page }) => {
   await page.goto('/inbox');
   const flagged = item(page, 'E2E SHOP');
   await expect(flagged.getByTestId('inbox-flag')).toHaveText('Not your account ··9988');
-  await expect(flagged.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
+  // Account and category missing: nothing to confirm on the card, Review opens the form.
+  await expect(flagged.getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(flagged.getByRole('button', { name: 'Review', exact: true })).toBeVisible();
 
   await flagged.getByRole('button', { name: 'Ignore', exact: true }).click();
   await expect(flagged).toHaveCount(0);
@@ -149,6 +158,7 @@ test('a promo sits in Other messages; Ignore all clears the Inbox', async ({ pag
   ).toBeVisible();
   await page.getByRole('button', { name: 'Ignore all' }).click();
   await expectToast(page, '1 ignored');
-  await expect(page.getByText('Nothing to review')).toBeVisible();
+  await expect(page.getByText('All caught up')).toBeVisible();
+  await expect(page.getByTestId('inbox-latest')).toContainText('Pasted');
   await expect(page.locator('aside').getByTestId('inbox-badge')).toHaveCount(0);
 });

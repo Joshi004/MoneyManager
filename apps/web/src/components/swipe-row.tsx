@@ -19,12 +19,24 @@ export interface SwipeAction {
 export function SwipeRow({
   actions,
   label,
+  fullSwipe = false,
+  menu = true,
   className,
   children,
 }: {
   actions: SwipeAction[];
   /** What the row is, for the menu button's name ("Actions for Fresh Mart"). */
   label: string;
+  /**
+   * A long swipe runs the first action (UX_PLAN U8.4: swipe an Inbox item away to ignore it):
+   * past the buttons there is room to keep swiping, and the row snapping to its end runs it.
+   */
+  fullSwipe?: boolean;
+  /**
+   * The "⋯" menu with the same actions. Leave it out only when the row shows those actions as
+   * buttons of its own (the Inbox card's Ignore), so they stay one tap away without a swipe.
+   */
+  menu?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -33,6 +45,40 @@ export function SwipeRow({
     track.current?.scrollTo({ left: 0, behavior: 'smooth' });
     a.onAction();
   };
+
+  // A full swipe: the track came to rest at its very end (scrollend where the browser has it,
+  // else once scrolling has paused).
+  const first = actions[0];
+  const onFull = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    onFull.current = () => {
+      const el = track.current;
+      if (!el || !first) return;
+      if (el.scrollLeft >= el.scrollWidth - el.clientWidth - 2) {
+        el.scrollTo({ left: 0 });
+        first.onAction();
+      }
+    };
+  });
+  React.useEffect(() => {
+    const el = track.current;
+    if (!fullSwipe || !el) return;
+    if ('onscrollend' in window) {
+      const end = () => onFull.current();
+      el.addEventListener('scrollend', end);
+      return () => el.removeEventListener('scrollend', end);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scroll = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onFull.current(), 150);
+    };
+    el.addEventListener('scroll', scroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('scroll', scroll);
+    };
+  }, [fullSwipe]);
 
   return (
     <div className={cn('group/swipe relative flex items-center', className)}>
@@ -60,34 +106,47 @@ export function SwipeRow({
             </button>
           ))}
         </div>
+        {fullSwipe && first ? (
+          // Room to keep swiping, in the first action's colour; its end is a snap point.
+          <span
+            aria-hidden
+            data-testid="swipe-full"
+            className={cn(
+              'w-[85%] shrink-0 snap-end',
+              first.destructive ? 'bg-destructive' : 'bg-primary',
+            )}
+          />
+        ) : null}
       </div>
-      <Menu.Root>
-        <Menu.Trigger
-          aria-label={`Actions for ${label}`}
-          className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-8 pointer-fine:opacity-0 pointer-fine:group-hover/swipe:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100"
-        >
-          <EllipsisIcon aria-hidden className="size-5" />
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
-            <Menu.Popup className="min-w-44 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0">
-              {actions.map((a) => (
-                <Menu.Item
-                  key={a.label}
-                  onClick={() => run(a)}
-                  className={cn(
-                    'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-body outline-none select-none data-highlighted:bg-accent pointer-fine:min-h-8 [&_svg]:size-4',
-                    a.destructive && 'text-destructive',
-                  )}
-                >
-                  {a.icon}
-                  {a.label}
-                </Menu.Item>
-              ))}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
+      {menu ? (
+        <Menu.Root>
+          <Menu.Trigger
+            aria-label={`Actions for ${label}`}
+            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-8 pointer-fine:opacity-0 pointer-fine:group-hover/swipe:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100"
+          >
+            <EllipsisIcon aria-hidden className="size-5" />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
+              <Menu.Popup className="min-w-44 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0">
+                {actions.map((a) => (
+                  <Menu.Item
+                    key={a.label}
+                    onClick={() => run(a)}
+                    className={cn(
+                      'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-body outline-none select-none data-highlighted:bg-accent pointer-fine:min-h-8 [&_svg]:size-4',
+                      a.destructive && 'text-destructive',
+                    )}
+                  >
+                    {a.icon}
+                    {a.label}
+                  </Menu.Item>
+                ))}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      ) : null}
     </div>
   );
 }

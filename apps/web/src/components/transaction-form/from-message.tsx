@@ -2,20 +2,25 @@ import type { SourceMessage } from '@mm/core';
 import { MessageSquareTextIcon } from 'lucide-react';
 import { Disclosure } from '@/components/ui/disclosure';
 import { formatDateTime } from '@/lib/dates';
+import { CHANNEL_LABEL } from '@/lib/inbox-ui';
 
-const CHANNEL_LABEL: Record<SourceMessage['channel'], string> = {
-  paste: 'Pasted',
-  shortcut: 'iPhone Shortcut',
-  mac: 'Mac sweep',
-};
-
-/** The bank messages a transaction was confirmed from or merged with, collapsed (U2, U7). */
-export function FromMessage({ messages }: { messages: readonly SourceMessage[] }) {
+/**
+ * The bank messages a transaction was confirmed from or merged with, collapsed (U2, U7); open
+ * when reviewing an Inbox item (U8).
+ */
+export function FromMessage({
+  messages,
+  defaultOpen = false,
+}: {
+  messages: readonly SourceMessage[];
+  defaultOpen?: boolean;
+}) {
   const first = messages[0];
   if (!first) return null;
   return (
     <Disclosure
       data-testid="from-message"
+      defaultOpen={defaultOpen}
       className="pointer-fine:border"
       title={
         <span className="flex items-center gap-2">

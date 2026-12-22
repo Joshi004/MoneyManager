@@ -458,6 +458,8 @@ Every amount reads in lakhs and crores (₹12,34,567), chart axes read ₹50K, �
   - `pnpm build`: the main chunk is 946.61 kB (831.89 kB after Session B): the 69 category icons and Base UI's Autocomplete. U4's lazy routes and U16's size budget (§8) cover it.
   - `pnpm test:e2e` and `pnpm screens`: not run yet.
 - Known issues / follow-ups:
+  - Session B: ledger rows now carry the account's ··last4, so on a phone a long category and account end in an ellipsis more often (Transactions, Home's Recent). For the owner to judge in Session C's screenshots.
+  - Session B: running only specs 18, 19 and 25 makes 25's phone keypad test time out (its account sheet); the full suite, in its usual order, passes. Not caused by U8, but worth knowing.
   - **Pre-existing E2E failure, not from U1:** `18-inbox` "HDFC NEFT twins…" clicks `getByRole('button', { name: 'Groceries', exact: true })`, which now matches two chips: a recent category and the top-level one. It fails the same way on an untouched copy of HEAD (run 2026-12-21), so it depends on the date. The category picker is redesigned in U7. Final run otherwise: 81 passed, 2 skipped after the failure.
   - Production and the local dev database keep the stored `"international"` (seed `INSERT OR IGNORE`): open **Settings → Number format → Indian** once on each.
 - Notes for the next phase:
@@ -731,6 +733,7 @@ The building blocks every redesigned page will use: colours, type sizes and spac
   - `pnpm screens`: 169 passed (28 pages × 6 projects + seed), axe included. Images reviewed in light and dark: the large titles and the bar with Back and actions on the phone, More, Investments, the tablet rail with Wealth's segments, the desktop sidebar with **Go to… ⌘K**, the palette (desktop dialog) and the keys list (phone sheet).
   - `pnpm build`: no splash image in the service worker's precache (`dist/sw.js`); the palette in its own chunk.
   - Transitions checked in Chrome at 390 × 844 with a throwaway probe of the running animations: push → `page-out-to-start` / `page-in-from-end`, Back → `page-out-to-end` / `page-in-from-start`, a tab switch → none.
+- Checks (Session B): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 452, parsers 88, sms-sweep 27, API 234, import 24, web 165); `pnpm build` (main chunk 987.37 kB, gzip 313.64: +9.7 kB for the form's Inbox footer, merge sheet and actions); `pnpm test:e2e` 134 passed; `pnpm screens` for `gallery-inbox-cards`, `gallery-swipe-row`, `inbox` and `transactions` axe-clean, looked at on the phone, light and dark.
 - Checks (Session A):
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
   - `pnpm test`: core 339, parsers 80, API 206, web 44, sms-sweep 27, import 24.
@@ -1360,12 +1363,12 @@ OTHER MESSAGES (5) ▸                [Ignore all]
 **Out:** Make template (9c), notifications (10c), auto-confirm rules (Phase 14).
 
 ### 🤖 Agent checklist
-- [ ] U8.1 `TransactionRow` renders a draft as well as a saved transaction (one renderer); `InboxItemCard` is built on it, with the status chips.
-- [ ] U8.2 Quick fixes on the card when exactly one field is missing (the category or account sheet from U7); otherwise **Review** opens the form.
-- [ ] U8.3 Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
-- [ ] U8.4 Ignore by button and by swipe (U3's swipe row), Undo in the toast; the reason menu writes `ignore_reason` (U2).
-- [ ] U8.5 *(API done in Session A; the sheet in Session B)* Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
-- [ ] U8.6 Day groups, newest first; counts in the header; "All caught up" with the last message's time and channel.
+- [x] U8.1 `TransactionRow` renders a draft as well as a saved transaction (one renderer); `InboxItemCard` is built on it, with the status chips.
+- [x] U8.2 Quick fixes on the card when exactly one field is missing (the category or account sheet from U7); otherwise **Review** opens the form.
+- [ ] U8.3 *(the phone's sheet and Merge done in Session B; the Mac's pane in Session C)* Tapping an item opens the U7 form in Inbox mode (sheet on the phone, right pane on the Mac); Merge shows both sides before merging.
+- [x] U8.4 Ignore by button and by swipe (U3's swipe row), Undo in the toast; the reason menu writes `ignore_reason` (U2).
+- [x] U8.5 Bulk confirm: `POST /api/inbox/confirm-many` (≤ 25 items, one D1 batch, all or nothing, one `confirmed` event each) and `POST /api/inbox/unconfirm` (Undo: soft-deletes exactly those transactions, returns their messages to pending, writes `unconfirmed` events; refused for a transaction edited since or in a locked month). A sheet lists the items before confirming.
+- [x] U8.6 Day groups, newest first; counts in the header; "All caught up" with the last message's time and channel.
 - [ ] U8.7 Desktop two-pane layout and keys.
 - [ ] U8.8 Other messages and Paste restyled (Paste opens as a sheet; `/inbox/paste` still works).
 - [ ] U8.9 Tests: parsers (the "ready" rule), API (confirm-many atomic; unconfirm; locked month; events), E2E `18-inbox.spec.ts` updated, plus bulk confirm and Undo, swipe to ignore on a phone viewport, tap → prefilled form, desktop keys.
@@ -1391,16 +1394,30 @@ OTHER MESSAGES (5) ▸                [Ignore all]
     - `apps/api/src/lib/transactions.ts`: `prepareTransaction` (validate and build the statements, no write) and `createTransaction` on it, unchanged in behaviour; `loadBatchContext` (month locks, accounts, categories, settings, and the current rates only when an item has a foreign side: about 5 queries for 25 items, within D1's 50 per request; a batch counts as one); `derivedAmounts` takes the batch's base currency and rates.
     - `apps/api/src/routes/inbox.ts`: `POST /confirm-many` (pending check in lists of 90 ids, one batch of transaction + messages + `confirmed` event per item; a rule error is prefixed with the item's merchant, e.g. "SHOP 202: Choose a category"); `POST /unconfirm` (one batch: transactions soft-deleted, their trades as Delete does, messages back to `pending`, one `unconfirmed` event each carrying the confirm's group kind and template ids); `GET /` returns `latest`. 10 new tests in `test/inbox.test.ts`.
     - `apps/web/src/data/inbox.ts`: `useConfirmManyInbox`, `useUnconfirmInbox`.
-- New dependencies: none (Session A).
+  - Session B (2026-12-22; the phone Inbox):
+    - `components/transaction-row.tsx`: `TransactionRowView` (a link, a button or a plain block) draws saved transactions and Inbox drafts alike; `TransactionRow` wraps it for the ledger. Every row's account now shows its 16 px logo and "Name ··last4" (`components/institution-logo.tsx` gained size 16: no card badge, and no monogram letter at that size).
+    - `lib/inbox-ui.ts` (free of `@mm/parsers`, so the main chunk can use it): `draftToCreate` (from the route), `rowFromDraft`, `groupByDay`, `ignoreEvent`, `undoEvent` (moved from `lib/inbox.ts`, which re-exports it), `quickFixFor`, `mergeAdds`, `IGNORE_REASON_LABEL`, `CHANNEL_LABEL` (shared with `FromMessage`). 9 tests in `lib/inbox-ui.test.ts`.
+    - `components/inbox/`: `inbox-item-card.tsx` (the row, chips, Ignore and Confirm, or Review when the form is needed; the card sits in a full-swipe `SwipeRow`); `status-chips.tsx`; `category-sheet.tsx` (U7's picker, expanded, in a sheet) and U7's `AccountSheet` for the quick fixes; `ignore-button.tsx` (Ignore + the reasons menu, which a long press also opens on touch); `merge-sheet.tsx` (this message, each existing transaction, and what merging adds); `bulk-confirm-sheet.tsx`; `form-actions.tsx` (Ignore and Merge in the form's footer); `use-inbox-actions.ts` (confirm, confirm all, merge, ignore, each with its toast; Undo on Confirm calls `unconfirm`; `undoLast()` keeps the last Undo for ⌘Z); `inbox-cards.gallery.tsx`.
+    - `components/swipe-row.tsx`: `fullSwipe` (room past the buttons; resting at the end runs the first action, on `scrollend` or a 150 ms pause in scrolling) and `menu={false}`; a gallery case.
+    - `routes/inbox.tsx` rewritten: "N to review · M ready", **Confirm M ready** (the first 25), day groups newest first, "All caught up · Last message … · channel" from `latest` (`useInboxItems` returns it). The card's picks live on the page, so Confirm all ready records them.
+    - The form (Inbox mode): the item's messages under From message, open; Ignore and Merge beside Confirm; its Confirm toast has Undo (`useUndoConfirm`). `InboxFormState.inbox` gained `messages` and `candidates`.
+    - `packages/parsers` `mergeCandidates` is generic, so it returns the caller's full transactions (the merge sheet draws them).
+    - E2E 18, 19 and 25 follow the new card (quick fix sheet, tap the row, From message, All caught up); `e2e/screens/pages.ts` gained `gallery-inbox-cards` and `gallery-swipe-row`.
+- New dependencies: none (Sessions A and B).
 - Deviations from this plan (and SPEC updates):
   - Session A: "edited since it was confirmed" is `updated_at ≠ created_at` on the transaction (an edit, a delete or a merge into it moves it). Changing only its labels doesn't (labels are another table), so Undo after a label change still works and the labels go with it.
   - Session A: `confirm-many` refuses fund buys and sells ("confirmed one at a time"): they need their folio and holding, which the batch doesn't load. The ready rule never offers them.
   - Session A: the plan's Context said items arrive oldest first; `buildInbox` already sorts them newest first.
+  - Session B: the quick-fix category sheet uses the picker without its desktop type-ahead (with it, "Other" can't close the sheet); the Mac's pane in Session C has the full form.
+  - Session B: the card's ⋯ menu from `SwipeRow` is off (`menu={false}`): Ignore is a visible button, and its reasons are the chevron beside it, so a second ⋯ would only repeat them.
+  - Session B: a card that needs more than one field (or the form: a foreign amount, a fund) shows **Review** instead of Confirm; a locked month shows Review too.
+  - Session B: the parser-free parts sit in `lib/inbox-ui.ts`, not `lib/inbox.ts` (which imports `@mm/parsers`), so the Add form can use them without pulling the parsers into the main chunk (checked: `hdfc-card-spent` is only in the parsers' chunk).
 - Known issues / follow-ups:
 - Checks (Session A): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 452, parsers 88, sms-sweep 27, API 234, import 24, web 157); `pnpm build` (main chunk 977.67 kB, gzip 311.17); `pnpm test:e2e` 134 passed.
 - Notes for the next phase:
   - Session B: the card's status is `itemStatus(item, { ...item.draft, ...picks }, { candidates: mergeCandidates(item, nearby).length, currencyOf, isLocked: useLockedMonths() })`; "Confirm N ready" takes the first 25 ready items. Undo calls `useUnconfirmInbox` with the transaction ids (`/confirm` returns the transaction, `/confirm-many` returns `transactionIds`); a 409 from it goes to a toast as it is.
   - Session C: DESIGN.md §6 needs the two endpoints and `latest`.
+  - Session C: the pane can reuse `InboxItemCard` (it has a `selected` prop, unused so far) for the list and `TransactionForm` with `inbox` state (`messages`, `candidates`) for the form; ⌘Z calls `undoLast()` from `use-inbox-actions.ts`. E2E helpers to add: the quick fix is the button "Category? Pick a category" and a sheet named "Category"; tapping an item is `getByTestId('inbox-row')`; the reasons are the button "Ignore with a reason".
 - Owner verified on:
 
 ---

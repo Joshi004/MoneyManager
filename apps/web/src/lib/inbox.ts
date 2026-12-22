@@ -56,7 +56,4 @@ export function unparsedEvent(messageIds: readonly string[], draft?: InboxDraft)
   };
 }
 
-/** Undo of an Ignore: the same messages and grouping, proposing nothing. */
-export function undoEvent(event: MessageEventIn): MessageEventIn {
-  return { ...event, proposal: null, editorOpened: false, ignoreReason: null };
-}
+export { undoEvent } from './inbox-ui';

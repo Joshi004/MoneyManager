@@ -62,7 +62,13 @@ function useParsers(): Parsers | null {
 }
 
 /** The inbox as items, rebuilt whenever messages, accounts, categories or folios change. */
-export function useInboxItems(): { view: InboxView | undefined; isLoading: boolean; error: unknown } {
+export function useInboxItems(): {
+  view: InboxView | undefined;
+  /** The newest message received, for "All caught up" (v0.38). */
+  latest: InboxResponse['latest'];
+  isLoading: boolean;
+  error: unknown;
+} {
   const inbox = useInbox();
   const accounts = useAccounts();
   const categories = useCategories();
@@ -84,6 +90,7 @@ export function useInboxItems(): { view: InboxView | undefined; isLoading: boole
   }, [p, inbox.data, accounts.data, categories.data, instruments.data]);
   return {
     view,
+    latest: inbox.data?.latest ?? null,
     isLoading: !p || inbox.isLoading || accounts.isLoading || categories.isLoading,
     error: inbox.error ?? accounts.error ?? categories.error,
   };

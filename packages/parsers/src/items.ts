@@ -426,10 +426,10 @@ export type MergeCandidate = Pick<
  * Existing transactions an item may already be (SPEC §6.7): the same reference number, else the
  * same account and amount within ±2 days. Only suggested; the owner merges.
  */
-export function mergeCandidates(
+export function mergeCandidates<T extends MergeCandidate>(
   item: InboxItem,
-  transactions: readonly MergeCandidate[],
-): MergeCandidate[] {
+  transactions: readonly T[],
+): T[] {
   const d = item.draft;
   const ref = letters(d.refNo);
   const day = Date.parse(`${d.date}T00:00:00Z`);

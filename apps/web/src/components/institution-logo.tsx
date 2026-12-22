@@ -15,6 +15,8 @@ const URLS = logoUrlsByKey(
 );
 
 const SIZE = {
+  // Inline beside an account's name in a row's subtitle (UX_PLAN U8).
+  16: 'size-4 rounded-[4px] text-[0.4375rem]',
   24: 'size-6 rounded-md text-[0.625rem]',
   32: 'size-8 rounded-lg text-[0.8125rem]',
   40: 'size-10 rounded-xl text-[0.9375rem]',
@@ -73,12 +75,13 @@ export function InstitutionLogo({
           )}
           style={{ backgroundColor: look.color }}
         >
-          {look.text}
+          {/* Too small to read at 16 px: the colour alone. */}
+          {size === 16 ? null : look.text}
         </span>
       ) : (
         <TypeTile type={look.type} size={size} />
       )}
-      {card ? (
+      {card && size !== 16 ? (
         <span
           className={cn(
             'absolute -right-1 -bottom-1 flex items-center justify-center rounded-full bg-foreground text-background ring-2 ring-card',

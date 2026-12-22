@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 import { CurrencySheet } from '@/components/currency-sheet';
+import { InboxFormActions } from '@/components/inbox/form-actions';
 import { MoneyInput } from '@/components/money-input';
 import { LockedMonthBanner } from '@/components/month-lock';
 import { FieldError } from '@/components/states';
@@ -298,7 +299,9 @@ export function TransactionForm({
             </div>
           ) : null}
           {existing && sourceMessages.length > 0 ? <FromMessage messages={sourceMessages} /> : null}
-          {inbox ? (
+          {inbox && inbox.messages && inbox.messages.length > 0 ? (
+            <FromMessage messages={inbox.messages} defaultOpen />
+          ) : inbox ? (
             <blockquote
               data-testid="inbox-text"
               className="rounded-xl bg-muted p-3 text-subhead whitespace-pre-wrap text-muted-foreground"
@@ -493,9 +496,25 @@ export function TransactionForm({
               currency={amountCurrency}
             />
           ) : null}
-          <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
-            {submitLabel}
-          </Button>
+          {inbox ? (
+            // Ignore and Merge beside Confirm (UX_PLAN U8.3).
+            <div className="flex gap-2">
+              <InboxFormActions
+                inbox={inbox}
+                accounts={data.accounts}
+                categories={categories}
+                disabled={f.saving}
+                onDone={onDone}
+              />
+              <Button type="submit" size="lg" className="flex-1" disabled={f.saving || locked}>
+                {submitLabel}
+              </Button>
+            </div>
+          ) : (
+            <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
+              {submitLabel}
+            </Button>
+          )}
         </fieldset>
       </form>
 

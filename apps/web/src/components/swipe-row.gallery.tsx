@@ -18,21 +18,56 @@ export default function SwipeRowGallery() {
     },
   ];
   return (
-    <Case name="Swipe left (touch) or the ⋯ menu">
+    <>
+      <Case name="Swipe left (touch) or the ⋯ menu">
+        <div className="max-w-md">
+          <GroupedList>
+            {['Fresh Mart', 'Bean There'].map((name) => (
+              <li key={name} className={rowItemClass(false)}>
+                <SwipeRow label={name} actions={actions(name)}>
+                  <Row
+                    bare
+                    title={name}
+                    detail="HDFC Bank SMS"
+                    value={<Money minor={-245000} currency="INR" />}
+                  />
+                </SwipeRow>
+              </li>
+            ))}
+          </GroupedList>
+        </div>
+      </Case>
+      <FullSwipe />
+    </>
+  );
+}
+
+function FullSwipe() {
+  return (
+    <Case name="Full swipe: past the button runs it (the Inbox's Ignore)">
       <div className="max-w-md">
         <GroupedList>
-          {['Fresh Mart', 'Bean There'].map((name) => (
-            <li key={name} className={rowItemClass(false)}>
-              <SwipeRow label={name} actions={actions(name)}>
-                <Row
-                  bare
-                  title={name}
-                  detail="HDFC Bank SMS"
-                  value={<Money minor={-245000} currency="INR" />}
-                />
-              </SwipeRow>
-            </li>
-          ))}
+          <li className={rowItemClass(false)}>
+            <SwipeRow
+              label="Swiggy"
+              fullSwipe
+              actions={[
+                {
+                  label: 'Ignore',
+                  icon: <ArchiveIcon />,
+                  destructive: true,
+                  onAction: () => toast('Swiggy ignored'),
+                },
+              ]}
+            >
+              <Row
+                bare
+                title="Swiggy"
+                detail="HDFC ··4321"
+                value={<Money minor={-45000} currency="INR" />}
+              />
+            </SwipeRow>
+          </li>
         </GroupedList>
       </div>
     </Case>

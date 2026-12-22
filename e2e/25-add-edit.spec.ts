@@ -258,7 +258,7 @@ test('from the Inbox: Details is closed and names the merchant; the date chip ha
   await page
     .getByTestId('inbox-item')
     .filter({ hasText: 'E2E ADDEDIT' })
-    .getByRole('button', { name: 'Edit', exact: true })
+    .getByTestId('inbox-row')
     .click();
 
   await expect(page.getByRole('heading', { name: 'Review message' })).toBeVisible();
