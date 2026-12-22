@@ -170,6 +170,15 @@ More → Month close (Planning → Month close on the Mac; Home and ⌘K's "Clos
 
 No migration in this phase.
 
+### Categories, Settings, Backup & export, System status (Phase U15)
+
+- **Categories** (More → Categories): Expense or Income; each category with its icon, this month's spending and its limit ("₹8,200 this month · limit ₹10,000", "₹600 over" in red), sub-categories indented, archived ones folded. Tap a category for its sheet: **Monthly limit** (opens the limit editor for this month), name, icon, colour, **Add sub-category**, **Archive**. **Edit** reorders: **↑ / ↓** on each row or drag the grip; a category moves with its sub-categories; **Done** saves, **Cancel** discards. The order is the Add form's and Budgets'; Home keeps its own (over budget, over pace, amount) and uses it only between equal rows. Adding a sub-category suggests names used under other categories ("Fuel · Transport"); "Other" can't be a sub-category name (Food › Other already means Food itself).
+- **Settings**: Appearance (Theme for this device, Number format), Money (INR and how other currencies are converted), Inbox (the iPhone Shortcut and Mac sweep guides, Paste messages), Data (Backup & export with the last backup's age, System status with its line), About (the build's git commit and date).
+- **Backup & export**: a card with the last backup downloaded from the app on any device ("Last backup downloaded 3 days ago"); none yet or over 30 days: amber, **Overdue**. The weekly Mac backup and `pnpm db:backup` aren't counted. Each export says what it holds and leaves out; **How to restore** shows the commands below.
+- **System status**: one line ("All good", "1 problem"), problems first; each job's state in words (**OK**, **Late**: Exchange rates with no success for 30 h; **Failed**, or "Didn’t finish" when a run stays running for 15 min; **Running**; **No runs yet**). Stock prices and Fund NAVs run on demand, so they're never Late. **Capture** shows when the newest bank message arrived from the iPhone Shortcut, the Mac sweep and Paste, so a Shortcut that stopped sending shows. Recent runs are folded.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.
@@ -235,7 +244,7 @@ Ask before anything that touches production (AGENTS.md). One-time setup guides: 
 
 ### Scheduled jobs
 
-The exchange-rate job runs every day at 01:00 UTC (06:30 IST) in production. More → System status shows its last run and has **Run now**. To trigger the schedule locally:
+The exchange-rate job runs every day at 01:00 UTC (06:30 IST) in production. More → System status shows its state (Late after 30 h without a success), its last run and **Run now**. To trigger the schedule locally:
 
 ```sh
 cd apps/api && pnpm exec wrangler dev --test-scheduled      # in one terminal
@@ -258,7 +267,7 @@ Run the installer from your normal terminal (it records where Node is). The job 
 
 ### Restore from an in-app backup (Phase 6)
 
-More → Backup & export → **Download backup** saves `moneymanager-backup-<date>.sql`: every row of every table (deleted ones included), **without the schema**. It adds to the weekly backup above; it doesn't replace it. To restore it, apply the migrations to an empty database first, then run the file:
+More → Backup & export → **Download backup** (or ⌘K) saves `moneymanager-backup-<date>.sql`: every row of every table (deleted ones included), **without the schema** and without the job log; the page then shows when it was saved. It adds to the weekly backup above; it doesn't replace it. The same commands are under **How to restore** on the page (`RESTORE_STEPS` in `apps/web/src/routes/backup.tsx`: keep both in sync). To restore it, apply the migrations to an empty database first, then run the file:
 
 ```sh
 cd apps/api

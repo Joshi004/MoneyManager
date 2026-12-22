@@ -1,4 +1,4 @@
-import { ChevronRightIcon } from 'lucide-react';
+import { ArrowUpRightIcon, ChevronRightIcon } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -54,6 +54,8 @@ interface RowProps {
   chevron?: boolean;
   /** A link to a page. */
   to?: string;
+  /** A link outside the app, opened in a new tab (an arrow instead of the chevron). */
+  href?: string;
   onClick?: () => void;
   className?: string;
   'aria-label'?: string;
@@ -98,13 +100,14 @@ export function Row({
   value,
   chevron,
   to,
+  href,
   onClick,
   className,
   'aria-label': ariaLabel,
   current = false,
   bare = false,
 }: RowProps) {
-  const interactive = Boolean(to ?? onClick);
+  const interactive = Boolean(to ?? href ?? onClick);
   const showChevron = chevron ?? interactive;
   const body = (
     <>
@@ -123,7 +126,11 @@ export function Row({
         <span className="shrink-0 text-right">{value}</span>
       ) : null}
       {showChevron ? (
-        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/70" />
+        href ? (
+          <ArrowUpRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/70" />
+        ) : (
+          <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/70" />
+        )
       ) : null}
     </>
   );
@@ -143,6 +150,10 @@ export function Row({
     >
       {body}
     </Link>
+  ) : href ? (
+    <a href={href} target="_blank" rel="noreferrer" className={cls} aria-label={ariaLabel}>
+      {body}
+    </a>
   ) : onClick ? (
     <button type="button" onClick={onClick} className={cls} aria-label={ariaLabel}>
       {body}

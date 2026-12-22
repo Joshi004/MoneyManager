@@ -86,7 +86,8 @@ export function AppShell() {
           // (U9.5) the table and its pane; Accounts' (U10.3) the list and the account; Net
           // worth's (U11) the figure beside the bridge; Stats' (U13) two columns of cards and the
           // selected month's pane; Month close's (U14) the sections and the live tally; Budgets'
-          // table edits limits in place; a month's review (U14.3) puts its cards in two columns.
+          // table edits limits in place; a month's review (U14.3) puts its cards in two columns; System
+          // status (U15) puts the jobs beside Capture and the recent runs.
           pagePath === '/investments' ||
             ((pagePath === '/' ||
               fullScreen ||
@@ -98,7 +99,8 @@ export function AppShell() {
               pagePath.startsWith('/accounts/')) &&
               layout === 'desktop')
             ? 'max-w-6xl'
-            : pagePath === '/budgets' || (MONTH_PAGE.test(pagePath) && layout === 'desktop')
+            : pagePath === '/budgets' ||
+                ((MONTH_PAGE.test(pagePath) || pagePath === '/more/system') && layout === 'desktop')
               ? 'max-w-5xl'
               : 'max-w-3xl',
         )}

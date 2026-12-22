@@ -2,7 +2,8 @@
  * Phase U15 (SPEC §6.2 v0.48): the setup pages. Categories: reorder in Edit mode with ↑/↓ (Add's
  * picker and Home follow the order), Cancel discards, this month's figures and the limit from a
  * category's sheet, name suggestions and the reserved "Other". Leaves the starter order as it
- * found it and archives what it adds. Synthetic data only (R10).
+ * found it and archives what it adds. Session C: Download backup records its time (Overdue after
+ * 30 days), a job shown as Late and listed first, Capture per channel. Synthetic data only (R10).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { expectToast, showAllCategories } from './helpers';
@@ -226,4 +227,95 @@ test('a sub-category name used elsewhere is suggested, and Other is refused', as
   await page.getByRole('alertdialog').getByRole('button', { name: 'Archive' }).click();
   await expectToast(page, 'Fuel archived');
   await expect(page.getByRole('button', { name: /^Fuel/ })).toHaveCount(1);
+});
+
+// Session C: Backup & export, System status, More's lines (SPEC §6.10, §7.6 v0.48).
+
+const DAY_MS = 86_400_000;
+
+test('Download backup records the time; More shows its age', async ({ page }) => {
+  await page.goto('/more/backup');
+  const card = page.getByTestId('backup-status');
+  await expect(card).toContainText('pnpm db:backup');
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save: Download backup', exact: true }).click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^moneymanager-backup-.*\.sql$/);
+  await expectToast(page, /Backup saved/);
+  await expect(card).toContainText('Last backup downloaded just now');
+  await expect(card).toHaveAttribute('data-freshness', 'fresh');
+  await expect(card).not.toContainText('Overdue');
+
+  await page.goto('/more');
+  await expect(
+    page.getByRole('main').getByRole('link', { name: /^Backup & export/ }),
+  ).toContainText('Last backup just now');
+});
+
+test('a backup older than 30 days is overdue', async ({ page }) => {
+  await page.clock.setFixedTime(Date.now() + 31 * DAY_MS);
+  await page.goto('/more/backup');
+  const card = page.getByTestId('backup-status');
+  await expect(card).toHaveAttribute('data-freshness', 'stale');
+  await expect(card).toContainText('Overdue');
+  await expect(card).toContainText('more than 30 days ago');
+  await page.goto('/more/settings');
+  await expect(
+    page.getByRole('main').getByRole('link', { name: /^Backup & export/ }),
+  ).toContainText(/Overdue: last backup 31 days ago/);
+});
+
+test('a job shown as Late, listed first', async ({ page }) => {
+  await page.goto('/more/system');
+  const fx = page.getByRole('region', { name: 'Exchange rates job' });
+  await fx.getByRole('button', { name: 'Run now' }).click();
+  await expectToast(page, 'Exchange rates: done');
+  await expect(fx.getByTestId('job-state')).toHaveText('OK');
+  await expect(page.getByTestId('jobs-overview')).not.toContainText('problem');
+
+  // Two days on, with no run since: Late (24 h + 6 h of grace). The price jobs run on demand and
+  // are never Late.
+  await page.clock.setFixedTime(Date.now() + 2 * DAY_MS);
+  await page.reload();
+  await expect(fx.getByTestId('job-state')).toHaveText('Late');
+  await expect(fx).toContainText('Expected by');
+  await expect(page.getByTestId('jobs-overview')).toHaveText('1 problem');
+  for (const name of ['Stock prices job', 'Fund NAVs job']) {
+    await expect(page.getByRole('region', { name }).getByTestId('job-state')).not.toHaveText(
+      'Late',
+    );
+  }
+  await expect(page.getByRole('region', { name: / job$/ }).first()).toHaveAccessibleName(
+    'Exchange rates job',
+  );
+  await page.goto('/more');
+  await expect(page.getByRole('main').getByRole('link', { name: /^System status/ })).toContainText(
+    'Exchange rates is late',
+  );
+});
+
+test('Capture shows when the last message arrived per channel', async ({ page }) => {
+  const body = `E2E capture check ${Date.now()}`;
+  const posted = await page.request.post('/api/inbox', { data: { body, sender: 'E2E' } });
+  expect(posted.status()).toBe(201);
+  // Ignored at once, so the Inbox looks as it did.
+  const { messages } = (await (await page.request.get('/api/inbox')).json()) as {
+    messages: { id: string; body: string }[];
+  };
+  const id = messages.find((m) => m.body === body)?.id;
+  expect(id, 'the posted message').toBeTruthy();
+  const ignored = await page.request.post('/api/inbox/ignore', { data: { messageIds: [id] } });
+  expect(ignored.ok()).toBe(true);
+
+  await page.goto('/more/system');
+  const capture = page.getByRole('region', { name: 'Capture' });
+  const row = (name: string) => capture.getByRole('listitem').filter({ hasText: name });
+  await expect(row('iPhone Shortcut')).toContainText(/Today, \d{2}:\d{2}/);
+  await expect(row('Mac sweep')).toContainText('Never');
+  await expect(row('Paste')).toBeVisible();
+
+  // Recent runs, collapsed, open to the runs.
+  await page.getByText(/^Recent runs \(\d+\)$/).click();
+  await expect(page.getByText(/Exchange rates · /).first()).toBeVisible();
 });

@@ -12,9 +12,10 @@ import {
 } from 'lucide-react';
 import { LargeTitleHeader } from '@/components/page-header';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
-import { formatUpdatedAgo, useJobs, useMonths, useSyncStatus } from '@/data';
+import { formatUpdatedAgo, useJobs, useMonths, useSettings, useSyncStatus } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { jobsSummary } from '@/lib/more';
+import { backupShortLine, backupStatus } from '@/lib/setup-pages';
 import { cn } from '@/lib/utils';
 
 /** An icon on a tinted tile, as in iOS Settings. */
@@ -33,8 +34,10 @@ function Tile({ icon: Icon, spin = false }: { icon: LucideIcon; spin?: boolean }
 export function MorePage() {
   const months = useMonths();
   const jobs = useJobs();
+  const settings = useSettings();
   const { updatedAt, now, fetching, online, refresh } = useSyncStatus();
 
+  const backup = backupStatus(settings.data?.lastBackupAt, now);
   const last = addMonths(currentMonth(), -1);
   const toClose = months.data?.find((m) => m.month === last)?.status === 'open';
   const updated = !online
@@ -83,13 +86,13 @@ export function MorePage() {
           to="/more/categories"
           icon={<Tile icon={TagsIcon} />}
           title="Categories"
-          detail="Add, rename, icons and colours"
+          detail="Order, icons, colours and limits"
         />
         <Row
           to="/more/settings"
           icon={<Tile icon={SettingsIcon} />}
           title="Settings"
-          detail="Theme, number format, base currency"
+          detail="Theme, number format, guides, version"
         />
       </GroupedList>
 
@@ -98,7 +101,15 @@ export function MorePage() {
           to="/more/backup"
           icon={<Tile icon={ArchiveIcon} />}
           title="Backup & export"
-          detail="Download a backup, export CSV"
+          detail={
+            settings.isPlaceholderData ? (
+              'Download a backup, export CSV'
+            ) : (
+              <span className={cn(backup.overdue && 'font-medium text-warning')}>
+                {backupShortLine(backup)}
+              </span>
+            )
+          }
         />
         <Row
           to="/more/system"

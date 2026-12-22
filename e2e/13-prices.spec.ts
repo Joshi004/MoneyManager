@@ -39,5 +39,6 @@ test('Update prices fetches the latest prices, and System status lists the runs'
     const job = page.getByRole('region', { name });
     await expect(job).toContainText('On demand: Investments › Update prices');
     await expect(job.getByTestId('last-run')).toContainText('Succeeded');
+    await expect(job.getByTestId('job-state')).toHaveText('OK');
   }
 });

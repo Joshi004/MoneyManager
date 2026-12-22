@@ -89,6 +89,7 @@ test('🧪 1: System status runs the exchange-rate job on demand', async ({ page
   await expectToast(page, 'Exchange rates: done');
   await expect(job.getByTestId('last-run')).toContainText('Succeeded');
   await expect(job.getByTestId('last-run')).toContainText(/Updated .* rates from fixture/);
+  await expect(job.getByTestId('job-state')).toHaveText('OK');
 });
 
 test('an AED spend is valued at the current rate, or at a rate the owner enters', async ({

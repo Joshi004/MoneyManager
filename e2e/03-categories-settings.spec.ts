@@ -103,3 +103,26 @@ test('the number format is Indian by default and can be switched to Internationa
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,83,');
 });
+
+test('Settings are grouped: Appearance, Money, Inbox, Data, About', async ({ page }) => {
+  await page.goto('/more/settings');
+  const main = page.getByRole('main');
+  for (const group of ['Appearance', 'Money', 'Inbox', 'Data', 'About']) {
+    await expect(main.getByRole('heading', { name: group, exact: true })).toBeVisible();
+  }
+  const appearance = main.getByRole('region', { name: 'Appearance' });
+  await expect(appearance.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await expect(appearance.getByRole('radiogroup', { name: 'Number format' })).toBeVisible();
+  await expect(main.getByRole('region', { name: 'Money' })).toContainText('INR');
+  const guide = main.getByRole('link', { name: /^iPhone Shortcut/ });
+  await expect(guide).toHaveAttribute('href', /docs\/setup\/iphone-shortcut\.md$/);
+  await expect(guide).toHaveAttribute('target', '_blank');
+  await expect(main.getByRole('region', { name: 'About' })).toContainText('Version');
+
+  const data = main.getByRole('region', { name: 'Data' });
+  await data.getByRole('link', { name: /^Backup & export/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Backup & export' })).toBeVisible();
+  await page.goBack();
+  await data.getByRole('link', { name: /^System status/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'System status' })).toBeVisible();
+});

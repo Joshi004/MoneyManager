@@ -408,4 +408,21 @@ test('seed made-up data', async ({ request }) => {
     const res = await request.put('/api/category-limits', { data });
     expect(res.status(), JSON.stringify(data)).toBe(200);
   }
+
+  // System status (U15): the exchange-rate job ran (OK; the price jobs may not have), and a
+  // message came from the iPhone Shortcut (ignored), so Capture lists two channels.
+  const ran = await request.post('/api/jobs/fx-rates/run');
+  expect(ran.ok(), await ran.text()).toBe(true);
+  const shortcutBody = 'Your a/c XX4821 is credited with Rs.1.00 (made-up test message)';
+  const sent = await request.post('/api/inbox', {
+    data: { body: shortcutBody, sender: 'HDFCBK' },
+  });
+  expect(sent.status()).toBe(201);
+  const inboxNow = (await (await request.get('/api/inbox')).json()) as {
+    messages: Array<{ id: string; body: string }>;
+  };
+  const shortcutId = inboxNow.messages.find((m) => m.body === shortcutBody)?.id;
+  expect(shortcutId, 'the Shortcut message').toBeTruthy();
+  const ignored = await request.post('/api/inbox/ignore', { data: { messageIds: [shortcutId] } });
+  expect(ignored.ok()).toBe(true);
 });

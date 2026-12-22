@@ -460,9 +460,28 @@ export function screenPages(ids: {
         await expect(dialog.getByRole('button', { name: 'Fuel · Transport' })).toBeVisible();
       },
     },
+    // Settings, Backup & export and System status (U15): How to restore and Recent runs open.
     { name: 'settings', path: '/more/settings' },
     { name: 'backup', path: '/more/backup' },
+    {
+      name: 'backup-restore',
+      path: '/more/backup',
+      onPage: true,
+      act: async (page) => {
+        await page.getByText('How to restore', { exact: true }).click();
+        await page.getByText('How to restore', { exact: true }).scrollIntoViewIfNeeded();
+      },
+    },
     { name: 'system', path: '/more/system' },
+    {
+      name: 'system-runs',
+      path: '/more/system',
+      onPage: true,
+      act: async (page) => {
+        await page.getByText(/^Recent runs \(\d+\)$/).click();
+        await page.getByText(/^Recent runs/).scrollIntoViewIfNeeded();
+      },
+    },
     { name: 'palette', path: '/', press: 'ControlOrMeta+k' },
     { name: 'keys', path: '/', press: 'Shift+?' },
     { name: 'gallery', path: '/dev/gallery' },

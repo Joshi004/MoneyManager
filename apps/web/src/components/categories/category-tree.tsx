@@ -29,7 +29,16 @@ function CategoryRow({
         bare
         icon={<CategoryIcon category={category} all={all} size={sub ? 24 : 32} />}
         title={category.name}
-        detail={detail?.text}
+        // Over the limit, the line may wrap rather than cut off the limit beside "₹600 over".
+        detail={
+          detail?.over ? (
+            <span className="whitespace-normal">
+              {detail.text.replace('limit ', 'limit\u00a0')}
+            </span>
+          ) : (
+            detail?.text
+          )
+        }
         value={
           detail?.over ? (
             <span className="text-subhead font-medium text-over">{detail.over}</span>
