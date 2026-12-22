@@ -94,6 +94,29 @@ describe('newState', () => {
     expect(f.date).toBe(todayLocal());
     expect(f.accountId).toBe('hdfc');
   });
+  it('sets a transfer’s To from ?toAccountId=, and the From default skips it (v0.40)', () => {
+    const pay = newState(
+      ACCOUNTS,
+      new URLSearchParams('type=transfer&toAccountId=card'),
+      () => 'card',
+    );
+    expect(pay).toMatchObject({ type: 'transfer', counterAccountId: 'card', accountId: 'hdfc' });
+    // Named as the From too: the From moves off it.
+    const same = newState(
+      ACCOUNTS,
+      new URLSearchParams('type=transfer&accountId=card&toAccountId=card'),
+      noLast,
+    );
+    expect(same).toMatchObject({ counterAccountId: 'card', accountId: 'hdfc' });
+    // An unknown account, or a type that has no To, sets nothing.
+    expect(
+      newState(ACCOUNTS, new URLSearchParams('type=transfer&toAccountId=gone'), noLast)
+        .counterAccountId,
+    ).toBe('');
+    expect(
+      newState(ACCOUNTS, new URLSearchParams('toAccountId=card'), noLast).counterAccountId,
+    ).toBe('');
+  });
 });
 
 describe('defaultAccountId and lastAccountKind', () => {

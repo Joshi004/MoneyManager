@@ -221,7 +221,9 @@ export function useTransactionForm(
       const next = { ...f, type };
       if (!accountPicked) {
         const last = lastFor(type);
-        if (last && active.some((a) => a.id === last)) next.accountId = last;
+        // A transfer keeps its To (Pay bill's card): the last From is skipped when it's the To.
+        const isTo = type === 'transfer' && last === next.counterAccountId;
+        if (last && !isTo && active.some((a) => a.id === last)) next.accountId = last;
       }
       if (type === 'transfer') {
         if (!next.counterAccountId || next.counterAccountId === next.accountId)

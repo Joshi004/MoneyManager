@@ -1,6 +1,7 @@
-import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { ChevronDownIcon } from 'lucide-react';
+import { AccountCard, type CardAccount } from '@/components/account-card';
 import { InstitutionLogo } from '@/components/institution-logo';
-import { GroupedList, Row } from '@/components/ui/grouped-list';
+import { GroupedList } from '@/components/ui/grouped-list';
 import {
   PanelContent,
   PanelDescription,
@@ -8,25 +9,13 @@ import {
   PanelTitle,
   ResponsivePanel,
 } from '@/components/ui/responsive-panel';
-import type { AccountWithBalance } from '@/data';
+import { useSettings } from '@/data';
 import { groupAccounts } from '@/lib/accounts';
-import { useMoney } from '@/lib/format';
-import { ACCOUNT_GROUP_LABEL, ACCOUNT_TYPE_LABEL } from '@/lib/labels';
+import { ACCOUNT_GROUP_LABEL } from '@/lib/labels';
 import { accountName } from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 
-type PickAccount = Pick<
-  AccountWithBalance,
-  | 'id'
-  | 'name'
-  | 'type'
-  | 'currency'
-  | 'status'
-  | 'hideBalance'
-  | 'institution'
-  | 'last4'
-  | 'balance'
->;
+type PickAccount = CardAccount;
 
 /**
  * The account a transaction uses, as a chip: its logo and name (UX_PLAN U7). Its accessible name
@@ -79,8 +68,9 @@ export function AccountChip({
 
 /**
  * Pick an account (UX_PLAN U7.2): the last one used first, then every account grouped by type
- * (SPEC §6.1, v0.24) with its logo, last 4 digits and balance. A sheet on phones, a dialog
- * elsewhere. U10 swaps the rows for its account cards.
+ * (SPEC §6.1, v0.24), each an `AccountCard` row (U10.5): logo, institution and last 4 digits,
+ * the balance ("Outstanding" on cards, "≈ ₹…" under a foreign one). A sheet on phones, a dialog
+ * elsewhere.
  */
 export function AccountSheet({
   open,
@@ -104,7 +94,7 @@ export function AccountSheet({
   /** Once it has closed (the Transactions list applies its filter then, U9.3). */
   onClosed?: () => void;
 }) {
-  const money = useMoney();
+  const base = useSettings().data?.baseCurrency ?? 'INR';
   const last = accounts.find((a) => a.id === lastUsedId);
   const groups = groupAccounts(accounts.filter((a) => a.id !== last?.id));
 
@@ -113,34 +103,15 @@ export function AccountSheet({
     onOpenChange(false);
   }
 
-  const row = (a: PickAccount) => (
-    <Row
+  // The account cards of U10, with a check on the chosen one.
+  const row = (a: PickAccount, showType = false) => (
+    <AccountCard
       key={a.id}
-      icon={<InstitutionLogo account={a} size={32} />}
-      title={a.name}
-      detail={[
-        a.last4 ? `··${a.last4}` : null,
-        a.status === 'closed' ? 'Closed' : ACCOUNT_TYPE_LABEL[a.type],
-        a.currency,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      chevron={false}
+      account={a}
+      base={base}
+      showType={showType}
+      selected={a.id === value}
       onClick={() => pick(a.id)}
-      value={
-        <span className="flex items-center gap-2">
-          {a.hideBalance ? null : (
-            <span className="text-subhead text-muted-foreground tabular-nums">
-              {money(a.balance, a.currency)}
-            </span>
-          )}
-          {a.id === value ? (
-            <CheckIcon aria-label="Selected" className="size-5 text-primary" />
-          ) : (
-            <span aria-hidden className="size-5" />
-          )}
-        </span>
-      }
     />
   );
 
@@ -159,10 +130,10 @@ export function AccountSheet({
         {accounts.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">No other account.</p>
         ) : null}
-        {last ? <GroupedList title="Last used">{row(last)}</GroupedList> : null}
+        {last ? <GroupedList title="Last used">{row(last, true)}</GroupedList> : null}
         {groups.map((g) => (
           <GroupedList key={g.type} title={ACCOUNT_GROUP_LABEL[g.type]}>
-            {g.accounts.map(row)}
+            {g.accounts.map((a) => row(a))}
           </GroupedList>
         ))}
       </PanelContent>

@@ -13,6 +13,7 @@ import {
   crossRate,
   currentMonth,
   lastDayOfMonth,
+  monthEndBalances,
   monthEndQuotes,
   monthsBetween,
   nowIso,
@@ -164,8 +165,8 @@ export async function report(
 }
 
 /**
- * An account's month-end balances from its snapshots, and today's balance (SPEC §6.9). None for
- * an account whose balance is hidden ("Imported expenses").
+ * An account's month-end balances from its snapshots and from its ledger (v0.40), and today's
+ * balance (SPEC §6.9). None for an account whose balance is hidden ("Imported expenses").
  */
 async function accountBalance(
   d1: D1Database,
@@ -209,7 +210,11 @@ async function accountBalance(
       ),
   ]);
   const today = balancesFor([account], txns).get(account.id) ?? account.openingBalance;
-  return { accountId, name: account.name, currency: account.currency, points, today };
+  // The ledger's month-ends (v0.40): one more pass over the rows already loaded.
+  const ledger = monthEndBalances(account, txns, monthsBetween(from, to)).flatMap((m) =>
+    m.balance === null ? [] : [{ month: m.month, balance: m.balance }],
+  );
+  return { accountId, name: account.name, currency: account.currency, points, ledger, today };
 }
 
 /**

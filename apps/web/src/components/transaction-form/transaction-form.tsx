@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Chip, ChipScroller } from '@/components/ui/chip';
 import { Confirm } from '@/components/ui/confirm';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
+import { MENU_ITEM, MENU_POPUP } from '@/components/ui/menu';
 import { PanelHeader, PanelTitle } from '@/components/ui/responsive-panel';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { getLastAccountId } from '@/data';
@@ -72,11 +73,6 @@ const FORM_FOOTER =
 // In the page (the Inbox's and the Transactions list's panes on the Mac, U8.7, U9.5): a plain
 // heading, and Close when the page passes `onClose`.
 export const INLINE_HEADER = 'flex items-center gap-2 px-6 pt-5 pb-3';
-
-const MENU_POPUP =
-  'min-w-48 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0';
-const MENU_ITEM =
-  'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-body outline-none select-none data-highlighted:bg-accent pointer-fine:min-h-8 [&_svg]:size-4';
 
 const LINK_BUTTON =
   'inline-flex min-h-11 cursor-pointer items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline pointer-fine:min-h-6';

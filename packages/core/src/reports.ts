@@ -108,6 +108,11 @@ export interface ReportBalance {
   currency: string;
   /** Month-end balances from the account's snapshots, in its own currency. */
   points: { month: string; balance: number }[];
+  /**
+   * The ledger's month-end balances (v0.40, U10): opening balance + confirmed transactions up to
+   * each month's last day, for the months of the period from the opening date on.
+   */
+  ledger: { month: string; balance: number }[];
   /** Today's balance, in its own currency. */
   today: number;
 }

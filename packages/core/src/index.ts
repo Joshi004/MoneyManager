@@ -1,3 +1,4 @@
+export * from './account-trend';
 export * from './account-value';
 export * from './amount-expr';
 export * from './backup';

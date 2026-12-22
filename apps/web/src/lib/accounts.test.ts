@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cardCount, groupAccounts } from './accounts';
+import {
+  accountAmount,
+  accountDetail,
+  cardCount,
+  groupAccounts,
+  groupTotal,
+  latestMonth,
+  nextId,
+} from './accounts';
 
 type T = Parameters<typeof groupAccounts>[0][number];
 const a = (
@@ -69,5 +77,83 @@ describe('cardCount', () => {
       }),
     ).toBe('1 card');
     expect(cardCount({ cards: [{ last4: '3164', name: null, closed: true }] })).toBeNull();
+  });
+});
+
+describe('accountAmount and groupTotal (SPEC v0.40)', () => {
+  it('reads a credit card as Outstanding, or In credit when overpaid', () => {
+    expect(accountAmount({ type: 'credit_card', balance: -38_500_00 })).toEqual({
+      label: 'Outstanding',
+      minor: 38_500_00,
+    });
+    expect(accountAmount({ type: 'credit_card', balance: 0 })).toEqual({
+      label: 'Outstanding',
+      minor: 0,
+    });
+    expect(Object.is(accountAmount({ type: 'credit_card', balance: 0 }).minor, 0)).toBe(true);
+    expect(accountAmount({ type: 'credit_card', balance: 250_00 })).toEqual({
+      label: 'In credit',
+      minor: 250_00,
+    });
+    expect(accountAmount({ type: 'bank', balance: -5_00 })).toEqual({ label: null, minor: -5_00 });
+  });
+
+  it('reads the card group’s subtotal the same way; none without a rate', () => {
+    expect(groupTotal({ type: 'credit_card', totalBase: -40_00 })).toEqual({
+      label: 'Outstanding',
+      minor: 40_00,
+    });
+    expect(groupTotal({ type: 'bank', totalBase: 60_00 })).toEqual({ label: null, minor: 60_00 });
+    expect(groupTotal({ type: 'bank', totalBase: null })).toBeNull();
+  });
+});
+
+describe('accountDetail', () => {
+  const base = {
+    type: 'bank' as const,
+    institution: 'HDFC Bank',
+    last4: '4321',
+    status: 'active' as const,
+  };
+
+  it('joins the institution, the digits and the open cards', () => {
+    expect(
+      accountDetail({
+        ...base,
+        cards: [
+          { last4: '1111', name: null, closed: false },
+          { last4: '2222', name: null, closed: false },
+          { last4: '3333', name: null, closed: true },
+        ],
+      }),
+    ).toBe('HDFC Bank · ··4321 · 2 cards');
+    expect(accountDetail({ ...base, institution: null, last4: null })).toBe('');
+  });
+
+  it('puts the type first when asked, and says when it closed', () => {
+    expect(accountDetail(base, { type: true })).toBe('Bank · HDFC Bank · ··4321');
+    expect(accountDetail({ ...base, status: 'closed', closedOn: '2026-12-03' })).toBe(
+      'HDFC Bank · ··4321 · Closed 3 Dec 2026',
+    );
+    expect(accountDetail({ ...base, status: 'closed' })).toBe('HDFC Bank · ··4321 · Closed');
+  });
+});
+
+describe('latestMonth and nextId', () => {
+  it('finds the latest transaction’s month', () => {
+    expect(
+      latestMonth([{ date: '2026-10-31' }, { date: '2026-11-02' }, { date: '2026-09-01' }]),
+    ).toBe('2026-11');
+    expect(latestMonth([])).toBeNull();
+  });
+
+  it('moves through a list and stops at its ends', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(nextId(ids, 'b', 1)).toBe('c');
+    expect(nextId(ids, 'c', 1)).toBe('c');
+    expect(nextId(ids, 'a', -1)).toBe('a');
+    expect(nextId(ids, null, 1)).toBe('a');
+    expect(nextId(ids, 'gone', -1)).toBe('a');
+    expect(nextId([], null, 1)).toBeNull();
   });
 });

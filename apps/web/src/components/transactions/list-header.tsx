@@ -11,15 +11,11 @@ import { MonthPicker } from '@/components/month-picker';
 import { LargeTitleHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MENU_ITEM, MENU_POPUP } from '@/components/ui/menu';
 import { FOCUS_SEARCH_EVENT } from '@/lib/hotkeys';
 import type { Layout } from '@/lib/layout';
 import type { ListSort } from '@/lib/transactions-list';
 import { cn } from '@/lib/utils';
-
-const MENU_POPUP =
-  'min-w-48 rounded-xl bg-popover p-1 text-popover-foreground shadow-popover outline-none transition-[opacity,scale] duration-fast data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0';
-const MENU_ITEM =
-  'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-body outline-none select-none data-highlighted:bg-accent data-disabled:cursor-default data-disabled:opacity-50 pointer-fine:min-h-8 [&_svg]:size-4';
 
 /** The search field: merchant or note, debounced into `?q=` by the page. */
 function SearchField({

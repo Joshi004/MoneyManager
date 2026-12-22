@@ -175,10 +175,16 @@ export function newState(
     ? (typeParam as TxnType)
     : 'expense';
   const dateParam = params.get('date');
+  // A transfer's To (v0.40, Pay bill on a card's page): the From default then skips it.
+  const to =
+    type === 'transfer' ? active.find((a) => a.id === params.get('toAccountId')) : undefined;
   return {
     type,
-    accountId: defaultAccountId(active, params.get('accountId') ?? lastAccountId(type)),
-    counterAccountId: '',
+    accountId: defaultAccountId(
+      to ? active.filter((a) => a.id !== to.id) : active,
+      params.get('accountId') ?? lastAccountId(type),
+    ),
+    counterAccountId: to?.id ?? '',
     amount: '',
     counterAmount: '',
     categoryId: params.get('categoryId'),

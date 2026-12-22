@@ -83,3 +83,21 @@ export function logoUrlsByKey(files: Readonly<Record<string, string>>): Record<s
     ]),
   );
 }
+
+/**
+ * The colour of an account's hero card (UX_PLAN U10): the institution's registry colour, or the
+ * monogram's fallback colour, for bank, card and wallet accounts (all dark enough for white text);
+ * a plain card for cash, lent and other assets and for a hidden balance.
+ */
+export type HeroLook = { kind: 'brand'; color: string } | { kind: 'plain' };
+
+export function heroLook(account: {
+  type: string;
+  institution: string | null;
+  name: string;
+  hideBalance: boolean;
+}): HeroLook {
+  if (account.hideBalance) return { kind: 'plain' };
+  const look = accountLogo(account, {});
+  return look.kind === 'monogram' ? { kind: 'brand', color: look.color } : { kind: 'plain' };
+}

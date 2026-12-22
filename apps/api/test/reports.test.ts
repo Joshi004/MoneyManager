@@ -263,6 +263,11 @@ describe('GET /api/reports: filters, merchants, labels, balances', () => {
       name: 'Bank',
       currency: 'INR',
       points: [{ month: '2019-04', balance: 1_000_000_00 }],
+      // The ledger's own month-ends (v0.40): the snapshot is the sheet's figure, not the ledger's.
+      ledger: [
+        { month: '2019-04', balance: -1_000_00 },
+        { month: '2019-05', balance: -1_490_00 },
+      ],
       today: -1_490_00,
     });
     expect((await report(`from=2019-04&to=2019-05&accountId=${ledger.id}`)).balance).toBeNull();
@@ -278,6 +283,44 @@ describe('GET /api/reports: filters, merchants, labels, balances', () => {
       { key: 'kiosk', name: 'Kiosk', amount: 90_00, count: 1 },
     ]);
     expect(food.noMerchant).toEqual({ amount: 2_000_00, count: 2 });
+  });
+
+  it('an account’s ledger month-ends from its opening date (v0.40, U10)', async () => {
+    const opened = `${PREV}-10`;
+    const bank = await createAccount({
+      name: 'Trend',
+      openingBalance: 5_000_00,
+      openingDate: opened,
+    });
+    const other = await createAccount({ name: 'Other', openingBalance: 0, openingDate: opened });
+    await spend(bank.id, `${PREV}-20`, 1_000_00, 'Food');
+    await createTxn({
+      type: 'income',
+      accountId: bank.id,
+      amount: 3_000_00,
+      categoryId: categoryId('Salary'),
+      date: `${LAST}-01`,
+    });
+    await createTxn({
+      type: 'transfer',
+      accountId: other.id,
+      counterAccountId: bank.id,
+      amount: 200_00,
+      date: `${LAST}-15`,
+    });
+    // Pending rows don't count.
+    await spend(bank.id, `${LAST}-16`, 9_00, 'Food', { status: 'pending' });
+    await spend(bank.id, `${CURRENT}-01`, 50_00, 'Food');
+    const r = await report(`from=${addMonths(CURRENT, -3)}&to=${CURRENT}&accountId=${bank.id}`);
+    expect(r.balance).toMatchObject({
+      points: [],
+      ledger: [
+        { month: PREV, balance: 4_000_00 },
+        { month: LAST, balance: 7_200_00 },
+        { month: CURRENT, balance: 7_150_00 },
+      ],
+      today: 7_150_00,
+    });
   });
 
   it('spending by label, and the label filter', async () => {

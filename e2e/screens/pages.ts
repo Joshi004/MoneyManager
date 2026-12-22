@@ -193,6 +193,8 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
     { name: 'gallery-currency', path: '/dev/gallery?only=money-input&open=currency' },
     { name: 'gallery-category-icon', path: '/dev/gallery?only=category-icon' },
     { name: 'gallery-institution-logo', path: '/dev/gallery?only=institution-logo' },
+    // The account card (U10): rows, tiles, heroes and the month-end trend.
+    { name: 'gallery-account-card', path: '/dev/gallery?only=account-card' },
     // The Inbox's cards (U8): one per chip state; the swipe row's full swipe.
     { name: 'gallery-inbox-cards', path: '/dev/gallery?only=inbox-cards' },
     { name: 'gallery-swipe-row', path: '/dev/gallery?only=swipe-row' },

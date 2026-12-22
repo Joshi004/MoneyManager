@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { accountLogo, initials, institutionLogo, logoUrlsByKey } from './institution-logo';
+import {
+  accountLogo,
+  heroLook,
+  initials,
+  institutionLogo,
+  logoUrlsByKey,
+} from './institution-logo';
 
 const urls = logoUrlsByKey({ '/src/assets/institutions/hdfc.svg': '/assets/hdfc-abc.svg' });
 
@@ -40,5 +46,32 @@ describe('institution logos', () => {
     expect(initials('Emirates Islamic')).toBe('EI');
     expect(initials('the co-op bank')).toBe('CO');
     expect(initials('  ')).toBe('?');
+  });
+});
+
+describe('heroLook (UX_PLAN U10)', () => {
+  const account = (type: string, institution: string | null, hideBalance = false) => ({
+    type,
+    institution,
+    name: 'Savings',
+    hideBalance,
+  });
+
+  it('uses the registry colour, or the fallback colour, for banks, cards and wallets', () => {
+    const hdfc = heroLook(account('bank', 'HDFC Bank'));
+    expect(hdfc.kind).toBe('brand');
+    expect(hdfc).toEqual(heroLook(account('credit_card', 'HDFC')));
+    const unknown = heroLook(account('wallet', 'Bank of Nowhere'));
+    expect(unknown).toMatchObject({
+      kind: 'brand',
+      color: expect.stringMatching(/^#[0-9A-F]{6}$/i),
+    });
+  });
+
+  it('is plain for cash, lent and other assets, and for a hidden balance', () => {
+    for (const type of ['cash', 'lent', 'other']) {
+      expect(heroLook(account(type, null))).toEqual({ kind: 'plain' });
+    }
+    expect(heroLook(account('bank', 'HDFC Bank', true))).toEqual({ kind: 'plain' });
   });
 });

@@ -38,7 +38,7 @@
 | U7 | Add and edit a transaction | L | U4 | 🔍 | |
 | U8 | Inbox: see what will be recorded | M | U2, U7 | 🔍 | |
 | U9 | Transactions list | M | U7 | 🔍 | |
-| U10 | Accounts | M | U4 | ⬜ | |
+| U10 | Accounts | M | U4 | 🟨 | |
 | U11 | Net worth | M | U10 | ⬜ | |
 | U12 | Investments (was Portfolio) | M | U4 | ⬜ | |
 | U13 | Stats (was Reports) | L | U11 | ⬜ | |
@@ -1571,7 +1571,7 @@ YESTERDAY                                   −₹3,200
 
 ## Phase U10: Accounts
 
-**Status:** ⬜ · **Size:** M · **Depends on:** U4 · **Feedback:** FB9 · **Research:** [04 §1–2](docs/ux/research/04-accounts-networth-investments.md#2-account-cards-and-the-accounts-list) · **Parallel-safe with:** U12
+**Status:** 🟨 · **Size:** M · **Depends on:** U4 · **Feedback:** FB9 · **Research:** [04 §1–2](docs/ux/research/04-accounts-networth-investments.md#2-account-cards-and-the-accounts-list) · **Parallel-safe with:** U12
 
 ### In plain words
 Every account becomes a card: its bank's logo, its name, the last four digits, its balance, and its rupee value when it's in another currency. Accounts are grouped (bank accounts, credit cards, wallets, cash, lent, other assets), each group with its subtotal; credit cards show what's outstanding as a positive amount. Each account gets its own page: the card at the top, its balance month by month, its latest transactions, the debit cards linked to it, and its actions (add, transfer, update value, edit, close). The same card appears wherever you pick an account.
@@ -1627,11 +1627,11 @@ RECENT   … 10 rows · See all ›
 **Out:** statements on the account page (Phases 11–12 add them here); credit limits and utilisation (no data); hiding amounts (§8).
 
 ### 🤖 Agent checklist
-- [ ] U10.1 `AccountCard` in three densities: logo, last 4 digits, type badge, native and base amounts, "Outstanding" for credit cards, the closed state.
+- [x] U10.1 `AccountCard` in three densities: logo, last 4 digits, type badge, native and base amounts, "Outstanding" for credit cards, the closed state.
 - [ ] U10.2 The accounts list: groups in the order above with base subtotals, the summary line, Closed collapsed, Add account.
 - [ ] U10.3 `/accounts/:id`: hero; actions (Add with the account, Transfer from it, Update value, Edit, Close or Reopen with confirmation); the month-end trend (lazy chart, reports data); linked cards; recent transactions with See all.
 - [ ] U10.4 The add/edit form as a sheet (phone) or panel (Mac), same fields and rules.
-- [ ] U10.5 Every account picker shows `AccountCard` rows grouped by type (SPEC v0.24).
+- [ ] U10.5 Every account picker shows `AccountCard` rows grouped by type (SPEC v0.24). *(Session A: `AccountSheet`, so Add's Account/From/To, the Inbox quick fix and the Transactions Account filter; Session C sweeps the rest.)*
 - [ ] U10.6 Tests: `17-account-groups-cards`, `15-net-worth`, `06-multi-currency` and the helpers; new E2E for the account page (the trend, prefilled actions, closing a card).
 - [ ] U10.7 Screenshots reviewed; DESIGN.md §7; completion record; 🙋 deploy with approval.
 
@@ -1643,12 +1643,36 @@ RECENT   … 10 rows · See all ›
 5. In Add, the account picker shows the same cards.
 
 ### Completion record
+- Built in three sessions (plan of 2026-12-22): **Session A** the data and the card (SPEC v0.40, the ledger's month-ends in reports, `AccountCard`, the trend chart, the pickers; the Accounts page itself unchanged); **Session B** the Accounts list, the account page and the form; **Session C** the Mac's two panes, Net worth's rows, the new E2E, screens and docs.
 - Completed on:
 - What was built (key files):
-- New dependencies:
+  - Session A (2026-12-22):
+    - SPEC v0.40: §6.1 "Account card and page" (how a card reads: "··4321", "Outstanding"/"In credit", "≈" in the base currency; the list's summary Cash · Card debt and subtotals; the page's actions with Pay bill, Close card with Undo, the closed banner; the month-end trend: closed figure, else the ledger, today; the Mac's two panes); §6.2 `?toAccountId=`; §6.9 the ledger month-ends in reports; decision log and changelog.
+    - `packages/core/src/account-trend.ts`: `monthEndBalances(account, txns, months)` (one sort, one pass; null before the opening date) and `balanceTrend({ points, ledger, today }, months, currentMonth)` → `{ month, balance, source: 'closed' | 'ledger' | 'today' | null }`. `net-worth.ts`: `accountWealthClass(type)` (cash, debt, lent, other) and `accountsSummary(accounts, base)` → `{ cash, cardDebt, unconverted, approximate }`. `ReportBalance.ledger`. 8 new tests.
+    - `apps/api/src/lib/reports.ts` `accountBalance()` returns `ledger` (the months of the period from the opening date on), from the transactions it already loaded. 1 new API test (an account opened two months back: a transfer in, a pending row ignored, the current month) and the existing balance test checks `ledger` beside the snapshot.
+    - `apps/web/src/data/accounts.ts` `useAccountTrend(id, enabled)` (`GET /api/reports?accountId=` for the last 12 months under `['reports']`, mapped through `balanceTrend`; no placeholder data, so switching accounts never shows the previous one's bars) and `TREND_MONTHS`.
+    - `lib/accounts.ts`: `accountAmount`, `cardAmount`, `groupTotal`, `accountDetail` ("HDFC Bank · ··4321 · 2 cards", the type first on request, "Closed 3 Dec 2026"), `latestMonth`, `nextId`; `lib/institution-logo.ts` `heroLook`. 8 new tests. `lib/transaction-form.ts` `newState` reads `?toAccountId=` for a transfer (the From default skips it; 1 test); `use-transaction-form.ts` keeps that To when the type changes before an account is picked.
+    - `components/account-card.tsx` `AccountCard` (`row` on `Row`, `tile`, `hero`) and `AccountAmount`; `Row` gained `current` (`aria-current="page"`, highlighted) for Session C's list. `components/account-trend-chart.tsx` (default export for `React.lazy`): bars in `ChartCard` "Balance at month-end" / "Outstanding at month-end", a fixed readout ("Nov 2026 · ₹5,40,000 · closed", "· not closed yet", "Today · …"), bars picked by click and ←/→, the Table view (Month, Balance, Source).
+    - `components/ui/menu.ts`: `MENU_POPUP`/`MENU_ITEM`, shared by the transaction form and the Transactions list header (the list header's version, with the disabled state).
+    - Pickers (U10.5): `AccountSheet`'s rows are `AccountCard` rows (the check on the chosen one, the type on the "Last used" row); the Add form, the Inbox quick fix and the Transactions Account filter all use it.
+    - Gallery `components/account-card.gallery.tsx` (every density and state, the trend chart with made-up points); `e2e/screens/pages.ts` gained `gallery-account-card`. DESIGN.md §6 notes `balance.ledger`.
+- New dependencies: none.
 - Deviations from this plan (and SPEC updates):
+  - Session A: the row density uses a 32 px logo (the plan said 40, 32 with a fine pointer): `Row`'s icon slot and its inset separators are built for 32 px, and the pickers had 32 px already. The tile and hero use 40.
+  - Session A: the picker rows lost the account's currency code and type from their second line (the type stays on "Last used" and in the group headings; the currency shows in the amount's symbol). A closed account's line ends "Closed 3 Dec 2026" instead of "Closed".
+  - Session A: `ReportBalance.ledger` leaves out the months before the opening date rather than carrying nulls (the plan's `{ month, balance }[]` type); `balanceTrend` treats a missing month as empty.
+  - Session A: `useAccountTrend` is its own `useQuery` on the report's key (not `useReport`, whose `keepPreviousData` would show the previous account's bars while the next loads).
+  - Session A: a transfer's From skips a `?toAccountId=` account in `newState`, and `changeType` doesn't move the From onto it (the risk in the plan's §4); a `toAccountId` on another type is ignored.
+- Decided by the agent for the owner (2026-12-22, to review): the plan's decisions 1–14 (U10 has no 🙋 decision of its own), recorded in SPEC v0.40; Session A built 1 (trend from reports with ledger month-ends), 2 ("··4321"), 3 (Outstanding / In credit), 4 (the summary's figures, `accountsSummary`), 6 (the `?toAccountId=` prefill for Pay bill) and 10 (the hero's colour: the registry or fallback colour with white text; plain for cash, lent, other and hidden balances; card-shaped for credit cards).
 - Known issues / follow-ups:
+  - The account page's report reads all of an account's confirmed transactions per visit (as the balance points already did); measure with `wrangler tail` after the deploy (Phase 14 Worker CPU).
+  - `cn()` (tailwind-merge) takes the app's text-size tokens (`text-caption`, `text-footnote`, `text-title`…) for colours, so `cn('text-footnote text-muted-foreground')` drops the size. `AccountCard` uses `clsx` where a size meets a colour; the same loss exists today in `components/transactions/ledger-table.tsx`'s column header (`text-footnote` dropped). The one-place fix is `extendTailwindMerge` with the size tokens in `lib/utils.ts`; left for U16, since it changes sizes on screens already reviewed.
+  - The Add form gallery's made-up accounts now carry institution names ("HDFC Bank") rather than registry keys, as the account form stores them.
+  - 🙋 Owner actions left open: approve the deploy; run 🧪 1–5 (after Session C).
+- Checks (Session A): `pnpm format:check`, `typecheck`, `lint` clean; `pnpm test` all green (core 465, parsers 88, sms-sweep 27, API 235, import 24, web 211); `pnpm build` (main chunk 1,018.84 kB, gzip 322.54; Recharts and `@mm/parsers` not in it; the trend chart is only imported by the dev gallery until Session B lazy-loads it); `pnpm test:e2e` 159 passed (full suite, unchanged specs: `selectAccount`, 17's picker regions, 01's and 02's sheets); `pnpm screens` for `gallery-account-card` (new) and `gallery-add-account` axe-clean at phone, tablet and desktop, light and dark, images reviewed (rows with Outstanding/In credit captions, ≈ lines and No rate yet; tiles; heroes in brand colours with white text and the card shape; the chart's gaps, faded bars and readout; the picker sheet with its check).
 - Notes for the next phase:
+  - Session B: the list's rows are `<AccountCard account={a} to={`/accounts/${a.id}`} />` inside a `GroupedList` (title with the count, subtotal from `groupTotal`); the summary from `accountsSummary(active, base)`; the page's hero `<AccountCard density="hero" />`, the chart `React.lazy(() => import('@/components/account-trend-chart'))` fed with `useAccountTrend(id)` → `{ currency, points }` (null for a hidden balance) and `isCard`; See all from `latestMonth`; Pay bill → `/add?type=transfer&toAccountId=<id>`; the ⋯ menu with `MENU_POPUP`/`MENU_ITEM` from `components/ui/menu.ts`.
+  - Session C: `nextId` for ↑/↓, `Row`'s (and `AccountCard`'s) `current` for the selected row; `accountWealthClass` and `accountsSummary` for U11.
 - Owner verified on:
 
 ---

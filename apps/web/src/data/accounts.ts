@@ -1,9 +1,16 @@
-import type {
-  Account,
-  AccountCreate,
-  AccountUpdate,
-  Transaction,
-  UpdateValueInput,
+import {
+  addMonths,
+  balanceTrend,
+  currentMonth,
+  monthsBetween,
+  type Account,
+  type AccountCreate,
+  type AccountUpdate,
+  type ReportQuery,
+  type ReportResponse,
+  type Transaction,
+  type TrendPoint,
+  type UpdateValueInput,
 } from '@mm/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from './api';
@@ -77,5 +84,36 @@ export function useUpdateValue() {
       request<Transaction>('POST', `/accounts/${id}/value`, { body: input }),
     onSuccess: () =>
       Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['transactions'] })]),
+  });
+}
+
+/** How many months the account page's trend shows, the current one included. */
+export const TREND_MONTHS = 12;
+
+export interface AccountTrend {
+  currency: string;
+  points: TrendPoint[];
+}
+
+/**
+ * An account's balance at each month-end of the last 12 months, the current month at today's
+ * balance (SPEC §6.1, v0.40): the closed figure when the month has one, else the ledger's. From
+ * `GET /api/reports?accountId=`, under the `['reports']` key, so every ledger change refreshes it.
+ * `null` for an account whose balance is hidden.
+ */
+export function useAccountTrend(accountId: string, enabled = true) {
+  const to = currentMonth();
+  const query: ReportQuery = { from: addMonths(to, -(TREND_MONTHS - 1)), to, accountId };
+  return useQuery({
+    queryKey: keys.report(query),
+    queryFn: () => request<ReportResponse>('GET', '/reports', { query: { ...query } }),
+    enabled: enabled && accountId !== '',
+    select: (r): AccountTrend | null =>
+      r.balance
+        ? {
+            currency: r.balance.currency,
+            points: balanceTrend(r.balance, monthsBetween(query.from!, to), to),
+          }
+        : null,
   });
 }

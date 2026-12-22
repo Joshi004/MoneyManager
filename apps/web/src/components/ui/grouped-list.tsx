@@ -61,6 +61,8 @@ interface RowProps {
   onClick?: () => void;
   className?: string;
   'aria-label'?: string;
+  /** The page it links to is the one shown beside the list (`aria-current="page"`, highlighted). */
+  current?: boolean;
   /** Without its list item, inside a wrapper that is one (e.g. a `SwipeRow`). */
   bare?: boolean;
 }
@@ -76,6 +78,7 @@ export function Row({
   onClick,
   className,
   'aria-label': ariaLabel,
+  current = false,
   bare = false,
 }: RowProps) {
   const interactive = Boolean(to ?? onClick);
@@ -105,10 +108,16 @@ export function Row({
     'flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-body pointer-fine:min-h-9 pointer-fine:px-3 pointer-fine:py-1.5',
     interactive &&
       'cursor-pointer outline-none transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent active:bg-accent',
+    current && 'bg-accent hover:bg-accent',
     className,
   );
   const content = to ? (
-    <Link to={to} className={cls} aria-label={ariaLabel}>
+    <Link
+      to={to}
+      className={cls}
+      aria-label={ariaLabel}
+      aria-current={current ? 'page' : undefined}
+    >
       {body}
     </Link>
   ) : onClick ? (
