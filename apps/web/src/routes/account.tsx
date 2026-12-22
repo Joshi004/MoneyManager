@@ -1,0 +1,259 @@
+/**
+ * One account's page, `/accounts/:id` (SPEC §6.1 v0.40, UX_PLAN U10.3): its card, its actions
+ * (Add, Transfer or Pay bill, Update value; ⋯ Edit and Close, or the closed banner with Reopen),
+ * its balance at each month-end, its cards and its latest transactions. Edit (`?edit=1`) and
+ * Update value (`?value=1`) open over it, as Add on the list (`?new=1`).
+ */
+import { todayLocal } from '@mm/core';
+import { WalletIcon } from 'lucide-react';
+import { lazy, Suspense, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { toast } from 'sonner';
+import { AccountCard } from '@/components/account-card';
+import { AccountActions, AccountMenu } from '@/components/accounts/account-actions';
+import { AccountForm } from '@/components/accounts/account-form';
+import { LinkedCards } from '@/components/accounts/linked-cards';
+import { UpdateValueSheet } from '@/components/accounts/update-value-sheet';
+import { LargeTitleHeader } from '@/components/page-header';
+import { CardSkeleton, EmptyState, ErrorState, LoadingList } from '@/components/states';
+import { TransactionRow } from '@/components/transaction-row';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Confirm } from '@/components/ui/confirm';
+import { GroupHeading } from '@/components/ui/grouped-list';
+import { Card } from '@/components/ui/misc';
+import {
+  useAccounts,
+  useAccountTrend,
+  useCategories,
+  useSetAccountClosed,
+  useTransactions,
+  type AccountWithBalance,
+} from '@/data';
+import { accountLinks, latestMonth } from '@/lib/accounts';
+import { shortDate } from '@/lib/dates';
+import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
+
+const AccountTrendChart = lazy(() => import('@/components/account-trend-chart'));
+
+/** How many of the account's latest transactions the page lists. */
+const RECENT = 10;
+
+export function AccountPage() {
+  const { id = '' } = useParams();
+  const accounts = useAccounts();
+  const account = accounts.data?.find((a) => a.id === id);
+
+  if (accounts.isPending)
+    return (
+      <div>
+        <LargeTitleHeader title="Account" back="/accounts" />
+        <LoadingList rows={5} />
+      </div>
+    );
+  if (accounts.isLoadingError)
+    return (
+      <div>
+        <LargeTitleHeader title="Account" back="/accounts" />
+        <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
+      </div>
+    );
+  if (!account)
+    return (
+      <div>
+        <LargeTitleHeader title="Account" back="/accounts" />
+        <EmptyState
+          icon={<WalletIcon className="size-6" />}
+          title="Account not found"
+          action={
+            <Link to="/accounts" className={buttonVariants({ variant: 'outline' })}>
+              Back to Accounts
+            </Link>
+          }
+        >
+          It may have been removed, or the link is wrong.
+        </EmptyState>
+      </div>
+    );
+  return <AccountView key={account.id} account={account} />;
+}
+
+function AccountView({ account }: { account: AccountWithBalance }) {
+  const [params, update] = useUrlParams();
+  const setClosed = useSetAccountClosed();
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Edit and Update value mount afresh for each opening (their `dirty` compares with that).
+  const [opening, setOpening] = useState(0);
+  const editing = params.get('edit') === '1';
+  const valuing =
+    params.get('value') === '1' && !account.hideBalance && account.status === 'active';
+  const setParam = (key: 'edit' | 'value', open: boolean) => {
+    if (open) setOpening((n) => n + 1);
+    update((p) => setOrDelete(p, key, open ? '1' : null));
+  };
+  const active = account.status === 'active';
+
+  async function toggleClosed(closed: boolean) {
+    try {
+      await setClosed.mutateAsync({ id: account.id, closed, closedOn: todayLocal() });
+      toast.success(closed ? `${account.name} closed` : `${account.name} reopened`);
+      setConfirmClose(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the account');
+    }
+  }
+
+  return (
+    <div>
+      <LargeTitleHeader
+        title={account.name}
+        back="/accounts"
+        actions={
+          <AccountMenu
+            active={active}
+            onEdit={() => setParam('edit', true)}
+            onClose={() => setConfirmClose(true)}
+          />
+        }
+      />
+
+      <div className="flex flex-col gap-6 pb-4">
+        <div className="flex flex-col gap-3">
+          <AccountCard account={account} density="hero" />
+          {active ? (
+            account.hideBalance ? null : (
+              <AccountActions account={account} onUpdateValue={() => setParam('value', true)} />
+            )
+          ) : (
+            <div
+              role="status"
+              data-testid="account-closed"
+              className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">
+                  {account.closedOn ? `Closed on ${shortDate(account.closedOn)}` : 'Closed'}
+                </span>
+                <span className="block text-subhead text-muted-foreground">
+                  Its transactions stay in your history.
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                disabled={setClosed.isPending}
+                onClick={() => void toggleClosed(false)}
+              >
+                Reopen account
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {account.hideBalance ? null : <Trend account={account} />}
+
+        {account.cards.length > 0 ? (
+          <LinkedCards account={account} onEdit={() => setParam('edit', true)} />
+        ) : null}
+
+        <Recent account={account} />
+      </div>
+
+      <AccountForm
+        key={`edit-${opening}`}
+        account={account}
+        open={editing}
+        onOpenChange={(open) => setParam('edit', open)}
+      />
+      {account.hideBalance ? null : (
+        <UpdateValueSheet
+          key={`value-${opening}`}
+          account={account}
+          open={valuing}
+          onOpenChange={(open) => setParam('value', open)}
+        />
+      )}
+      <Confirm
+        open={confirmClose}
+        onOpenChange={setConfirmClose}
+        title={`Close ${account.name}?`}
+        description="It will be hidden from your active accounts and from Add. Its history stays, and you can reopen it at any time."
+        confirmLabel="Close account"
+        destructive
+        pending={setClosed.isPending}
+        onConfirm={() => void toggleClosed(true)}
+      />
+    </div>
+  );
+}
+
+/** Balance at month-end: the last 12 months, the chart loaded on its own (Recharts). */
+function Trend({ account }: { account: AccountWithBalance }) {
+  const trend = useAccountTrend(account.id);
+  if (trend.isPending) return <CardSkeleton className="h-64" />;
+  if (trend.isLoadingError)
+    return <ErrorState error={trend.error} onRetry={() => trend.refetch()} />;
+  if (!trend.data) return null;
+  return (
+    <Suspense fallback={<CardSkeleton className="h-64" />}>
+      <AccountTrendChart
+        points={trend.data.points}
+        currency={trend.data.currency}
+        isCard={account.type === 'credit_card'}
+      />
+    </Suspense>
+  );
+}
+
+/** The account's latest transactions, any month; See all opens the list on its latest month. */
+function Recent({ account }: { account: AccountWithBalance }) {
+  const recent = useTransactions({ accountId: account.id, limit: RECENT });
+  const accounts = useAccounts();
+  const categories = useCategories();
+  const links = accountLinks(account);
+  const rows = recent.data ?? [];
+  return (
+    <section aria-labelledby="account-recent" className="flex flex-col gap-1.5">
+      <GroupHeading
+        id="account-recent"
+        title="Recent"
+        action={
+          rows.length > 0 ? (
+            <Link
+              to={links.all(latestMonth(rows))}
+              className="flex min-h-11 items-center text-subhead text-primary pointer-fine:min-h-8"
+            >
+              See all
+            </Link>
+          ) : null
+        }
+      />
+      {recent.isPending ? (
+        <LoadingList rows={3} />
+      ) : recent.isLoadingError ? (
+        <ErrorState error={recent.error} onRetry={() => recent.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="No transactions yet"
+          action={
+            account.status === 'active' && !account.hideBalance ? (
+              <Link to={links.add} className={buttonVariants({ variant: 'outline' })}>
+                Add a transaction
+              </Link>
+            ) : null
+          }
+        />
+      ) : (
+        <Card className="p-1">
+          {rows.map((t) => (
+            <TransactionRow
+              key={t.id}
+              txn={t}
+              accounts={accounts.data ?? []}
+              categories={categories.data ?? []}
+              showDate
+            />
+          ))}
+        </Card>
+      )}
+    </section>
+  );
+}

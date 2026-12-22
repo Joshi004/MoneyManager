@@ -3,6 +3,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/app-shell';
 import { RedirectPrefix } from '@/components/redirect-prefix';
 import { isOverlay } from '@/lib/nav';
+import { AccountPage } from '@/routes/account';
 import { AccountsPage } from '@/routes/accounts';
 import { HomePage } from '@/routes/home';
 import { MorePage } from '@/routes/more';
@@ -12,8 +13,8 @@ import { TransactionsPage } from '@/routes/transactions';
 
 /**
  * A route whose page loads in its own chunk the first time it opens (UX_PLAN U4.9). Only the
- * daily pages (Home, Transactions, Add and Edit, Accounts, More) are in the main chunk; the
- * service worker precaches the rest, so they open offline too.
+ * daily pages (Home, Transactions, Add and Edit, Accounts and an account's page, More) are in
+ * the main chunk; the service worker precaches the rest, so they open offline too.
  */
 function lazyPage<M>(
   load: () => Promise<M>,
@@ -55,6 +56,7 @@ const routes: RouteObject[] = [
         ),
       },
       { path: 'accounts', element: <AccountsPage /> },
+      { path: 'accounts/:id', element: <AccountPage /> },
       {
         path: 'investments',
         ...lazyPage(

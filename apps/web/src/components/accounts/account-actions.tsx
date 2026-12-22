@@ -1,0 +1,140 @@
+import { Menu } from '@base-ui/react/menu';
+import { clsx } from 'clsx';
+import {
+  ArrowLeftRightIcon,
+  ArchiveIcon,
+  CreditCardIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PencilLineIcon,
+  PlusIcon,
+} from 'lucide-react';
+import type * as React from 'react';
+import { Link } from 'react-router';
+import { buttonVariants } from '@/components/ui/button';
+import { MENU_ITEM, MENU_POPUP } from '@/components/ui/menu';
+import type { AccountWithBalance } from '@/data';
+import { accountLinks } from '@/lib/accounts';
+import { useLayout } from '@/lib/layout';
+
+/** A phone's action: icon over label in one of three equal columns, ≥ 44 px (UX_PLAN U10.3). */
+const TILE =
+  'flex min-h-16 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-card px-2 py-2 text-footnote font-medium text-primary outline-none transition-[background-color,transform] duration-fast select-none hover:bg-accent/60 active:scale-[0.97] active:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:active:scale-100 [&_svg]:size-5';
+
+/**
+ * The account page's actions (SPEC §6.1, v0.40): **Add** (a transaction on the account),
+ * **Transfer** (from it) or **Pay bill** on a credit card (a transfer to it), and **Update value**
+ * (not for an account whose balance is hidden). Add and Transfer open the form over the page,
+ * prefilled. Three equal columns on phones and tablets, a row of buttons on the desktop.
+ */
+export function AccountActions({
+  account,
+  onUpdateValue,
+}: {
+  account: Pick<AccountWithBalance, 'id' | 'type' | 'hideBalance'>;
+  onUpdateValue: () => void;
+}) {
+  const { layout } = useLayout();
+  const links = accountLinks(account);
+  const isCard = account.type === 'credit_card';
+  const items: {
+    label: string;
+    icon: React.ReactNode;
+    to?: string;
+    onClick?: () => void;
+  }[] = [
+    { label: 'Add', icon: <PlusIcon aria-hidden />, to: links.add },
+    {
+      label: links.transfer.label,
+      icon: isCard ? <CreditCardIcon aria-hidden /> : <ArrowLeftRightIcon aria-hidden />,
+      to: links.transfer.href,
+    },
+    ...(account.hideBalance
+      ? []
+      : [
+          {
+            label: 'Update value',
+            icon: <PencilLineIcon aria-hidden />,
+            onClick: onUpdateValue,
+          },
+        ]),
+  ];
+  const desktop = layout === 'desktop';
+  const cls = desktop ? buttonVariants({ variant: 'outline' }) : TILE;
+  return (
+    <div
+      role="group"
+      aria-label="Account actions"
+      data-testid="account-actions"
+      className={clsx(desktop ? 'flex flex-wrap gap-2' : 'grid grid-cols-3 gap-2')}
+    >
+      {items.map((item) =>
+        item.to ? (
+          <Link key={item.label} to={item.to} className={cls}>
+            {item.icon}
+            <span className="truncate">{item.label}</span>
+          </Link>
+        ) : (
+          <button key={item.label} type="button" onClick={item.onClick} className={cls}>
+            {item.icon}
+            <span className="truncate">{item.label}</span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * The page's ⋯ "More actions" menu (SPEC §6.1, v0.40): **Edit account**, and **Close account**
+ * while it is open (the page asks first).
+ */
+export function AccountMenu({
+  active,
+  onEdit,
+  onClose,
+}: {
+  active: boolean;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const items = [
+    { label: 'Edit account', icon: <PencilIcon aria-hidden />, run: onEdit, destructive: false },
+    ...(active
+      ? [
+          {
+            label: 'Close account',
+            icon: <ArchiveIcon aria-hidden />,
+            run: onClose,
+            destructive: true,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        aria-label="More actions"
+        className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-popup-open:bg-accent pointer-fine:size-9 pointer-fine:text-muted-foreground"
+      >
+        <EllipsisIcon aria-hidden className="size-5" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[60]">
+          <Menu.Popup className={MENU_POPUP}>
+            {items.map((a) => (
+              <Menu.Item
+                key={a.label}
+                onClick={a.run}
+                className={clsx(MENU_ITEM, a.destructive && 'text-destructive')}
+              >
+                {a.icon}
+                {a.label}
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}

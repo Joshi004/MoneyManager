@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { expectToast, filterBy } from './helpers';
+import { accountRow, expectToast, filterBy } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -89,7 +89,7 @@ test('the imported-expenses ledger shows no balance and isn’t offered for new 
 }) => {
   await page.goto('/accounts');
   await page.getByText(/^Closed accounts/).click();
-  const ledger = page.getByRole('button').filter({ hasText: 'Imported expenses' });
+  const ledger = accountRow(page, 'Imported expenses');
   await expect(ledger).toBeVisible();
   await expect(ledger).not.toContainText('₹');
 

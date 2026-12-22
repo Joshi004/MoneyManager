@@ -20,11 +20,21 @@ export interface ScreenPage {
   before?: (page: Page) => Promise<void>;
 }
 
+/** For a page whose URL opens a panel: wait for it (the runner waits for its entrance). */
+const panelOpen = async () => {};
+
 /**
  * Every page `pnpm screens` photographs: a file name, a path, and a key or steps to take once it
  * has loaded. Add new routes here.
  */
-export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPage[] {
+export function screenPages(ids: {
+  txn: string;
+  messageTxn: string;
+  /** Accounts made by seed.setup.ts: Everyday Savings, Rewards Card, Dubai Current. */
+  savings: string;
+  card: string;
+  dubai: string;
+}): ScreenPage[] {
   return [
     { name: 'home', path: '/' },
     { name: 'transactions', path: '/transactions' },
@@ -172,6 +182,14 @@ export function screenPages(ids: { txn: string; messageTxn: string }): ScreenPag
     },
     { name: 'net-worth', path: '/net-worth' },
     { name: 'accounts', path: '/accounts' },
+    // An account's page (U10.3): a bank account with its trend and a debit card, a credit card,
+    // a foreign account; its Edit form and Update value.
+    { name: 'account', path: `/accounts/${ids.savings}` },
+    { name: 'account-card', path: `/accounts/${ids.card}` },
+    { name: 'account-foreign', path: `/accounts/${ids.dubai}` },
+    { name: 'account-edit', path: `/accounts/${ids.savings}?edit=1`, act: panelOpen },
+    { name: 'account-value', path: `/accounts/${ids.savings}?value=1`, act: panelOpen },
+    { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
     { name: 'investments', path: '/investments' },
     { name: 'budgets', path: '/budgets' },
     { name: 'stats', path: '/stats' },

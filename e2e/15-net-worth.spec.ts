@@ -4,7 +4,7 @@
  * worth but not income or spending. Home's Net worth card adds cash, investments and other assets.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { accountRow, addAccount, expectToast, statsTotals } from './helpers';
+import { addAccount, expectBalance, expectToast, openAccount, statsTotals } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -26,9 +26,9 @@ const income = async (page: Page) => {
 };
 
 async function updateValue(page: Page, account: string, balance: string, reason: string) {
-  await page.goto('/accounts');
-  await accountRow(page, account).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Update value' }).click();
+  // From the account's page (UX_PLAN U10.3).
+  await openAccount(page, account);
+  await page.getByTestId('account-actions').getByRole('button', { name: 'Update value' }).click();
   const dialog = page.getByRole('dialog', { name: `Update value: ${account}` });
   await dialog.getByLabel('Balance').fill(balance);
   await dialog.getByLabel('Reason').fill(reason);
@@ -50,7 +50,9 @@ test('Update value: Unaccounted on a bank account, a value change on an other ac
   );
   await dialog.getByRole('button', { name: 'Update value' }).click();
   await expectToast(page, 'NW Bank updated');
-  await expect(accountRow(page, 'NW Bank')).toContainText('₹9,000');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('account-hero')).toContainText('₹9,000');
+  await expectBalance(page, 'NW Bank', '₹9,000');
   await page.goto('/transactions?q=Cash%20withdrawn');
   const row = page.getByRole('link').filter({ hasText: 'Cash withdrawn, not recorded' });
   await expect(row).toContainText('Unaccounted');
@@ -62,7 +64,7 @@ test('Update value: Unaccounted on a bank account, a value change on an other ac
   );
   await dialog.getByRole('button', { name: 'Update value' }).click();
   await expectToast(page, 'NW Gold updated');
-  await expect(accountRow(page, 'NW Gold')).toContainText('₹55,000');
+  await expectBalance(page, 'NW Gold', '₹55,000');
 
   // Net worth moved by both; income didn't.
   expect(await netWorth(page)).toBeCloseTo(before - 1_000 + 5_000, 2);

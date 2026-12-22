@@ -21,14 +21,24 @@ async function account(request: APIRequestContext, data: Record<string, unknown>
   return ((await res.json()) as { id: string }).id;
 }
 
+/** `YYYY-MM` moved by `n` months. */
+function addMonth(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 test('seed made-up data', async ({ request }) => {
   const month = thisMonth();
+  // Opened eight months ago, with a debit card, so its page has a trend and a card (U10).
   const savings = await account(request, {
     name: 'Everyday Savings',
     type: 'bank',
     institution: 'HDFC Bank',
     last4: '4821',
-    openingBalance: 12_45_000_00,
+    cards: [{ last4: '8891', name: 'Platinum Debit' }],
+    openingBalance: 3_20_000_00,
+    openingDate: `${addMonth(month, -8)}-01`,
   });
   const card = await account(request, {
     name: 'Rewards Card',
@@ -96,6 +106,40 @@ test('seed made-up data', async ({ request }) => {
       date: day(5),
     },
   ];
+  // The months before this one on Everyday Savings: salary, rent and a varying spend.
+  const salary = await categoryId(request, 'Salary');
+  const rent = await categoryId(request, 'Rent');
+  const shopping = await categoryId(request, 'Shopping');
+  const spends = [38_400_00, 1_92_150_00, 29_900_00, 65_300_00, 41_700_00, 2_37_800_00, 33_450_00];
+  spends.forEach((spend, i) => {
+    const m = addMonth(month, i - spends.length);
+    rows.push(
+      {
+        type: 'income',
+        accountId: savings,
+        amount: 1_10_000_00,
+        categoryId: salary,
+        date: `${m}-01`,
+        merchant: 'Acme Corp',
+      },
+      {
+        type: 'expense',
+        accountId: savings,
+        amount: 45_000_00,
+        categoryId: rent,
+        date: `${m}-01`,
+        merchant: 'Landlord',
+      },
+      {
+        type: 'expense',
+        accountId: savings,
+        amount: spend,
+        categoryId: shopping,
+        date: `${m}-12`,
+        merchant: 'City Mall',
+      },
+    );
+  });
   for (const data of rows) {
     const res = await request.post('/api/transactions', { data });
     expect(res.status(), JSON.stringify(data)).toBe(201);

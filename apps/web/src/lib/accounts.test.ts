@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   accountAmount,
   accountDetail,
+  accountLinks,
   cardCount,
+  cardLabel,
   groupAccounts,
   groupTotal,
   latestMonth,
   nextId,
+  withCardClosed,
 } from './accounts';
 
 type T = Parameters<typeof groupAccounts>[0][number];
@@ -155,5 +158,46 @@ describe('latestMonth and nextId', () => {
     expect(nextId(ids, null, 1)).toBe('a');
     expect(nextId(ids, 'gone', -1)).toBe('a');
     expect(nextId([], null, 1)).toBeNull();
+  });
+});
+
+describe('the account page (SPEC v0.40)', () => {
+  it('names a linked card by the account type', () => {
+    expect(cardLabel('bank', '8891')).toBe('Debit ··8891');
+    expect(cardLabel('credit_card', '1234')).toBe('Card ··1234');
+  });
+
+  it('closes or reopens one card and keeps the others', () => {
+    const cards = [
+      { last4: '1111', name: 'Main', closed: false },
+      { last4: '2222', name: null },
+    ];
+    const closed = withCardClosed(cards, 1, true);
+    expect(closed).toEqual([
+      { last4: '1111', name: 'Main', closed: false },
+      { last4: '2222', name: null, closed: true },
+    ]);
+    expect(withCardClosed(closed, 1, false)[1]).toEqual({
+      last4: '2222',
+      name: null,
+      closed: false,
+    });
+    // The input is left as it was (Undo sends it back).
+    expect(cards[1]).toEqual({ last4: '2222', name: null });
+  });
+
+  it('prefills Add, Transfer and Pay bill, and opens the latest month', () => {
+    const bank = accountLinks({ id: 'acc1', type: 'bank' });
+    expect(bank.add).toBe('/add?accountId=acc1');
+    expect(bank.transfer).toEqual({
+      label: 'Transfer',
+      href: '/add?type=transfer&accountId=acc1',
+    });
+    expect(bank.all('2026-11')).toBe('/transactions?accountId=acc1&month=2026-11');
+    expect(bank.all(null)).toBe('/transactions?accountId=acc1');
+    expect(accountLinks({ id: 'cc', type: 'credit_card' }).transfer).toEqual({
+      label: 'Pay bill',
+      href: '/add?type=transfer&toAccountId=cc',
+    });
   });
 });

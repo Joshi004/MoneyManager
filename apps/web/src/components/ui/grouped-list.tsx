@@ -10,12 +10,15 @@ import { cn } from '@/lib/utils';
  */
 export function GroupedList({
   title,
+  action,
   footer,
   className,
   children,
   ...props
 }: Omit<React.ComponentProps<'section'>, 'title'> & {
   title?: React.ReactNode;
+  /** Trailing the heading, outside it: a subtotal or a "See all" link. */
+  action?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   const id = React.useId();
@@ -25,14 +28,7 @@ export function GroupedList({
       className={cn('flex flex-col gap-1.5', className)}
       {...props}
     >
-      {title ? (
-        <h2
-          id={id}
-          className="px-4 text-footnote font-medium text-muted-foreground uppercase pointer-fine:px-3"
-        >
-          {title}
-        </h2>
-      ) : null}
+      {title ? <GroupHeading id={id} title={title} action={action} /> : null}
       <ul
         role="list"
         className="overflow-hidden rounded-2xl bg-card text-card-foreground in-data-panel:border pointer-fine:rounded-xl pointer-fine:border"
@@ -65,6 +61,33 @@ interface RowProps {
   current?: boolean;
   /** Without its list item, inside a wrapper that is one (e.g. a `SwipeRow`). */
   bare?: boolean;
+}
+
+/** A group's heading (small caps, muted) with an optional trailing action outside the `h2`. */
+export function GroupHeading({
+  id,
+  title,
+  action,
+}: {
+  id?: string;
+  title: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  const heading = (
+    <h2
+      id={id}
+      className="min-w-0 truncate px-4 text-footnote font-medium text-muted-foreground uppercase pointer-fine:px-3"
+    >
+      {title}
+    </h2>
+  );
+  if (action === undefined || action === null) return heading;
+  return (
+    <div className="flex min-h-6 items-end justify-between gap-3">
+      {heading}
+      <div className="shrink-0 px-4 pointer-fine:px-3">{action}</div>
+    </div>
+  );
 }
 
 /** A row of a `GroupedList`: ≥ 44 px with touch, 36 px with a fine pointer. */

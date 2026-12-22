@@ -4,7 +4,7 @@
  * digits; accounts are grouped by type on Accounts, Home and the account pickers.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { accountChip, accountRow, expectToast } from './helpers';
+import { accountChip, accountRow, editAccount, expectToast } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -41,7 +41,7 @@ test('a bank account with two debit cards and its names; a credit card in its ow
   await dialog.getByLabel('Name 1', { exact: true }).fill('E2E Owner');
   await dialog.getByRole('button', { name: 'Add account' }).click();
   await expectToast(page, `${BANK} added`);
-  await expect(accountRow(page, BANK)).toContainText('·· 0301 · 2 cards');
+  await expect(accountRow(page, BANK)).toContainText('··0301 · 2 cards');
 
   // A wallet has no cards section.
   dialog = await openNewAccount(page, 'E2E Wallet', 'Wallet');
@@ -105,33 +105,31 @@ test('the account picker on Add is grouped by type', async ({ page }) => {
 });
 
 test('removing a card keeps the rest, and the names stay', async ({ page }) => {
-  await page.goto('/accounts');
-  await accountRow(page, BANK).click();
-  let dialog = page.getByRole('dialog');
+  let dialog = await editAccount(page, BANK);
   await expect(dialog.getByLabel('Name 1', { exact: true })).toHaveValue('E2E Owner');
   await dialog.getByRole('button', { name: 'Remove card 1' }).click();
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expectToast(page, 'Account saved');
+  await expect(dialog).toBeHidden();
+  await page.goto('/accounts');
   await expect(accountRow(page, BANK)).toContainText('1 card');
 
-  await accountRow(page, BANK).click();
-  dialog = page.getByRole('dialog');
+  dialog = await editAccount(page, BANK);
   await expect(dialog.getByLabel('Card 1: last 4 digits')).toHaveValue('2136');
   await expect(dialog.getByLabel('Name 1', { exact: true })).toHaveValue('E2E Owner');
 });
 
 test('a closed card stays on the account but is not counted (SPEC v0.26)', async ({ page }) => {
-  await page.goto('/accounts');
-  await accountRow(page, BANK).click();
-  let dialog = page.getByRole('dialog');
+  let dialog = await editAccount(page, BANK);
   await dialog.getByLabel('Card 1: closed').check();
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expectToast(page, 'Account saved');
-  await expect(accountRow(page, BANK)).toContainText('·· 0301');
+  await expect(dialog).toBeHidden();
+  await page.goto('/accounts');
+  await expect(accountRow(page, BANK)).toContainText('··0301');
   await expect(accountRow(page, BANK)).not.toContainText('card');
 
-  await accountRow(page, BANK).click();
-  dialog = page.getByRole('dialog');
+  dialog = await editAccount(page, BANK);
   await expect(dialog.getByLabel('Card 1: last 4 digits')).toHaveValue('2136');
   await expect(dialog.getByLabel('Card 1: closed')).toBeChecked();
 });

@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   accountChip,
+  accountRow,
   addTxn,
   expectToast,
   fillTxn,
@@ -160,7 +161,5 @@ test('Get repaid moves money back from Lent', async ({ page }) => {
   await page.getByRole('button', { name: 'Add transfer' }).click();
   await expectToast(page, 'Added');
   await page.goto('/accounts');
-  await expect(
-    page.getByRole('button').filter({ has: page.getByText('Lent', { exact: true }) }),
-  ).toContainText('₹600');
+  await expect(accountRow(page, 'Lent')).toContainText('₹600');
 });

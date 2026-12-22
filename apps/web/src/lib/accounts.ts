@@ -1,4 +1,4 @@
-import { ACCOUNT_TYPES, monthOf, type Account, type AccountType } from '@mm/core';
+import { ACCOUNT_TYPES, monthOf, type Account, type AccountCard, type AccountType } from '@mm/core';
 import { shortDate } from '@/lib/dates';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 
@@ -119,4 +119,46 @@ export function nextId(
   const i = current === null ? -1 : ids.indexOf(current);
   if (i === -1) return ids[0] ?? null;
   return ids[Math.min(ids.length - 1, Math.max(0, i + delta))] ?? null;
+}
+
+/**
+ * A linked card's name on the account page (SPEC §6.1, v0.40): "Debit ··8891" on a bank account,
+ * "Card ··1234" on a credit card (an add-on or a replaced card).
+ */
+export function cardLabel(type: AccountType, last4: string): string {
+  return `${type === 'bank' ? 'Debit' : 'Card'} ··${last4}`;
+}
+
+/**
+ * The account's cards with the one at `index` closed or reopened, the rest as they are (SPEC
+ * v0.26: a blocked or replaced card is closed, never removed). The array to PATCH.
+ */
+export function withCardClosed(
+  cards: readonly AccountCard[],
+  index: number,
+  closed: boolean,
+): AccountCard[] {
+  return cards.map((c, i) => (i === index ? { ...c, closed } : { ...c }));
+}
+
+export interface AccountLinks {
+  /** A transaction on the account (an expense by default; on a card, a spend on it). */
+  add: string;
+  /** A transfer from it, or on a credit card "Pay bill": a transfer to it. */
+  transfer: { label: 'Transfer' | 'Pay bill'; href: string };
+  /** Its transactions in the month of the latest one (the list is month-based). */
+  all: (latest: string | null) => string;
+}
+
+/** Where the account page's actions lead (SPEC §6.1 and §6.2, v0.40). */
+export function accountLinks(a: Pick<Account, 'id' | 'type'>): AccountLinks {
+  const id = encodeURIComponent(a.id);
+  return {
+    add: `/add?accountId=${id}`,
+    transfer:
+      a.type === 'credit_card'
+        ? { label: 'Pay bill', href: `/add?type=transfer&toAccountId=${id}` }
+        : { label: 'Transfer', href: `/add?type=transfer&accountId=${id}` },
+    all: (latest) => `/transactions?accountId=${id}${latest ? `&month=${latest}` : ''}`,
+  };
 }

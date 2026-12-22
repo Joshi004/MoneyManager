@@ -25,12 +25,41 @@ export async function addAccount(page: Page, a: NewAccount) {
   await expect(dialog).toBeHidden();
 }
 
-/** The row for an account on the Accounts screen (matched by its exact name). */
+/**
+ * The row for an account on the Accounts screen (matched by its exact name): a link to the
+ * account's page (UX_PLAN U10.2).
+ */
 export function accountRow(page: Page, name: string): Locator {
-  return page.getByRole('button').filter({ has: page.getByText(name, { exact: true }) });
+  return page
+    .getByRole('link')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first();
 }
 
-export async function expectBalance(page: Page, name: string, formatted: string) {
+/** Open an account's page from the Accounts list (UX_PLAN U10.3). */
+export async function openAccount(page: Page, name: string) {
+  await page.goto('/accounts');
+  await accountRow(page, name).click();
+  await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/accounts\/[^/?]+/);
+}
+
+/** An item of the account page's ⋯ "More actions" menu: "Edit account" or "Close account". */
+export async function accountAction(page: Page, item: 'Edit account' | 'Close account') {
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+/** Open an account's Edit form from its page; returns the panel ("Edit account"). */
+export async function editAccount(page: Page, name: string): Promise<Locator> {
+  await openAccount(page, name);
+  await accountAction(page, 'Edit account');
+  const dialog = page.getByRole('dialog', { name: 'Edit account' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+export async function expectBalance(page: Page, name: string, formatted: string | RegExp) {
   await page.goto('/accounts');
   await expect(accountRow(page, name)).toContainText(formatted);
 }

@@ -1,6 +1,6 @@
 /** The same app at iPhone size: the tab bar and add button (D1), Wealth, More, an account sheet. */
 import { expect, test } from '@playwright/test';
-import { expectToast, homeSpending, homeSpent, pickCategory } from './helpers';
+import { accountRow, expectToast, homeSpending, homeSpent, pickCategory } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -100,7 +100,5 @@ test('the account form opens and works on a phone', async ({ page }) => {
   await dialog.getByLabel('Opening balance').fill('250');
   await dialog.getByRole('button', { name: 'Add account' }).click();
   await expectToast(page, 'Paytm added');
-  await expect(
-    page.getByRole('button').filter({ has: page.getByText('Paytm', { exact: true }) }),
-  ).toContainText('₹250');
+  await expect(accountRow(page, 'Paytm')).toContainText('₹250');
 });

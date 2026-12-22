@@ -3,6 +3,7 @@
  */
 import { expect, test } from '@playwright/test';
 import {
+  accountAction,
   accountChip,
   accountRow,
   addAccount,
@@ -10,6 +11,7 @@ import {
   expectBalance,
   expectToast,
   homeSpending,
+  openAccount,
   statsTotals,
 } from './helpers';
 
@@ -28,14 +30,15 @@ test('step 2: add the four accounts', async ({ page }) => {
 
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,00,000');
-  await expect(accountRow(page, 'HDFC Card')).toContainText('-₹5,000');
+  // A credit card reads what it owes as a positive amount (SPEC v0.40).
+  await expect(accountRow(page, 'HDFC Card')).toContainText(/Outstanding\s*₹5,000/);
   await expect(accountRow(page, 'Mashreq')).toContainText(/AED\s?2,000/);
   await expect(accountRow(page, 'Lent')).toContainText('₹0');
 });
 
 test('step 3: a ₹450 Food expense on the card', async ({ page }) => {
   await addTxn(page, { type: 'Expense', amount: '450', category: 'Food', account: 'HDFC Card' });
-  await expectBalance(page, 'HDFC Card', '-₹5,450');
+  await expectBalance(page, 'HDFC Card', /Outstanding\s*₹5,450/);
   await page.goto('/');
   await expect(homeSpending(page)).toHaveText('₹450');
 });
@@ -66,7 +69,7 @@ test('step 5: Pay card bill does not count as spending again', async ({ page }) 
   await expectToast(page, 'Added');
 
   await page.goto('/accounts');
-  await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
+  await expect(accountRow(page, 'HDFC Card')).toContainText(/Outstanding\s*₹0/);
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,84,550');
   await page.goto('/');
   await expect(homeSpending(page)).toHaveText('₹450');
@@ -111,11 +114,13 @@ test('step 7: an AED expense counts in the INR totals and in its own currency', 
 test('step 8: closing Mashreq hides it from Add but keeps its history; reopening brings it back', async ({
   page,
 }) => {
-  await page.goto('/accounts');
-  await accountRow(page, 'Mashreq').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Close account' }).click();
+  await openAccount(page, 'Mashreq');
+  await accountAction(page, 'Close account');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Close account' }).click();
   await expectToast(page, 'Mashreq closed');
+  // The page stays, in its closed state (UX_PLAN U10.3).
+  await expect(page.getByTestId('account-closed')).toContainText('Closed on');
+  await expect(page.getByTestId('account-actions')).toHaveCount(0);
 
   await page.goto('/add');
   await accountChip(page, 'Account').click();
@@ -129,8 +134,10 @@ test('step 8: closing Mashreq hides it from Add but keeps its history; reopening
   await page.goto('/accounts');
   await page.getByText(/Closed accounts \(1\)/).click();
   await accountRow(page, 'Mashreq').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Reopen account' }).click();
+  await page.getByRole('button', { name: 'Reopen account' }).click();
   await expectToast(page, 'Mashreq reopened');
+  await expect(page.getByTestId('account-closed')).toHaveCount(0);
+  await expect(page.getByTestId('account-actions')).toBeVisible();
 
   await page.goto('/add');
   await accountChip(page, 'Account').click();
@@ -145,16 +152,17 @@ test('step 9: data is still there after a reload', async ({ page }) => {
   await page.goto('/accounts');
   await page.reload();
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,83,550');
-  await expect(accountRow(page, 'HDFC Card')).toContainText('₹0');
+  await expect(accountRow(page, 'HDFC Card')).toContainText(/Outstanding\s*₹0/);
   await expect(accountRow(page, 'Lent')).toContainText('₹1,000');
 });
 
 test('closing an account asks for confirmation and can be cancelled', async ({ page }) => {
-  await page.goto('/accounts');
-  await accountRow(page, 'Lent').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Close account' }).click();
+  await openAccount(page, 'Lent');
+  await accountAction(page, 'Close account');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  await expect(page.getByTestId('account-closed')).toHaveCount(0);
+  await page.goto('/accounts');
   await expect(accountRow(page, 'Lent')).toBeVisible();
   await expect(page.getByText(/Closed accounts/)).toHaveCount(0);
 });

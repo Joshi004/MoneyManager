@@ -4,7 +4,7 @@
  * logos.
  */
 import { expect, test } from '@playwright/test';
-import { accountRow, addAccount, expectToast } from './helpers';
+import { addAccount, expectToast } from './helpers';
 
 test.use({ colorScheme: 'light' });
 
@@ -96,26 +96,63 @@ test.describe('panels on a phone', () => {
     await expect(sheet).toBeHidden();
   });
 
+  // The account form no longer holds a confirm (UX_PLAN U10): the transaction Edit sheet's
+  // ⋯ menu → Delete transaction does.
   test('a confirm opened inside a sheet leaves the sheet open', async ({ page }) => {
     await addAccount(page, { name: 'Sheet Wallet', type: 'Wallet', currency: 'INR', opening: '0' });
-    await accountRow(page, 'Sheet Wallet').click();
-    const sheet = page.getByRole('dialog');
-    await sheet.getByRole('button', { name: 'Close account' }).click();
+    const accounts = (await (await page.request.get('/api/accounts')).json()) as Array<{
+      id: string;
+      name: string;
+    }>;
+    const categories = (await (await page.request.get('/api/categories')).json()) as Array<{
+      id: string;
+      name: string;
+    }>;
+    const res = await page.request.post('/api/transactions', {
+      data: {
+        date: new Date().toLocaleDateString('en-CA'),
+        type: 'expense',
+        accountId: accounts.find((a) => a.name === 'Sheet Wallet')!.id,
+        amount: 12_00,
+        categoryId: categories.find((c) => c.name === 'Food')!.id,
+        merchant: 'E2E Sheet Cafe',
+      },
+    });
+    expect(res.status()).toBe(201);
+
+    await page.goto('/transactions?q=E2E%20Sheet%20Cafe');
+    await page.getByRole('link').filter({ hasText: 'E2E Sheet Cafe' }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'Edit expense' });
+    await expect(sheet).toHaveAttribute('data-panel', 'sheet');
+    await sheet.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete transaction' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('alertdialog')).toBeHidden();
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
   });
 });
 
 test('on the desktop a dialog is centred, and Back closes it', async ({ page }) => {
-  await page.goto('/accounts');
+  await page.goto('/more/categories');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toHaveAttribute('data-panel', 'dialog');
   await page.goBack();
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/more\/categories$/);
+});
+
+test('on the desktop the account form is a side panel, and Back closes it (U10.4)', async ({
+  page,
+}) => {
+  await page.goto('/accounts');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Add account' });
+  await expect(panel).toHaveAttribute('data-panel', 'side');
+  await page.goBack();
+  await expect(panel).toBeHidden();
   await expect(page).toHaveURL(/\/accounts$/);
 });
 
