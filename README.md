@@ -43,7 +43,7 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm test` | Unit and API tests: core logic, API (in the Workers runtime) and web helpers |
 | `pnpm test:e2e` | End-to-end tests: drives the real app in your installed Google Chrome (about 30 s). Uses its own ports (5199, 8799) and its own throwaway database, so your data is untouched; it can run while `pnpm dev` does |
 | `pnpm test:e2e:report` | Open the HTML report of the last end-to-end run (screenshots and traces of failures) |
-| `pnpm screens` | Screenshots of every page and gallery entry on a phone (430 × 932), a tablet (834 × 1194) and a Mac (1440 × 900), light and dark, into `test-results/screens/`, with an accessibility check (axe, WCAG 2.2 AA) on each. Uses the end-to-end database and ports |
+| `pnpm screens` | Screenshots of every page and gallery entry on a phone (430 × 932), a tablet (834 × 1194) and a Mac (1440 × 900), light and dark, into `test-results/screens/`, with an accessibility check on each: axe (WCAG 2.2 AA), one main landmark and one h1, and 44 px touch targets on the phone and tablet (DESIGN.md §24). Times in IST. Uses the end-to-end database and ports |
 | `pnpm --filter @mm/web assets` | Regenerate the iPhone launch images in `apps/web/public/splash/` (light and dark) from `public/splash/logo.svg`; paste any new `apple-touch-startup-image` links it prints into `index.html` |
 | `pnpm typecheck` | TypeScript checks in every package |
 | `pnpm lint` | ESLint |
@@ -110,7 +110,7 @@ Home shows how this month's spending is going, in INR:
 - **Details:** merchant, note and labels, collapsed; its line says what's filled in.
 - **May already be recorded** (U7b): when the ledger already has a transaction with the same amount on the same account within 2 days (say, one confirmed from the Inbox), a line above the save button names it ("Swiggy · ₹450 · Yesterday"). Tap it to open that one, or save anyway: nothing is blocked. Not shown on Edit or for an Inbox message, which has Merge.
 - **Edit** (tap a transaction): the same form, with **⋯** for **Record refund** (expenses) and **Delete transaction**, and the bank message under **From message** when it came from the Inbox.
-- **Keys on the Mac:** Enter saves, ⌘Enter saves and starts the next one, Esc closes. Leaving with unsaved changes (Esc, ✕ or Back) asks first.
+- **Keys on the Mac:** Enter saves, ⌘Enter saves and starts the next one (from any field), Esc closes; once closed, focus goes back to what opened it. Leaving with unsaved changes (Esc, ✕ or Back) asks first.
 
 No migration in this phase.
 
@@ -122,7 +122,7 @@ The list reads like a banking app: transactions grouped by day, newest first, ea
 - **Search:** 🔍 on the iPhone (the field is always there on the Mac); it matches the merchant or the note. ⌘K's "Search transactions for …" lands here too.
 - **Sort and export:** ⋯ (on the Mac, the **Date** and **Amount** column headers) sorts by amount, largest first, as one list with each row's date; ⋯ or the **Export CSV** button exports what the filters show.
 - **Edit:** on the iPhone a tap opens the form as a sheet. On the Mac the list is a table and a click opens the form beside it, so the list stays where it was; Save, Delete or Esc closes the form and Back does too.
-- **Keys on the Mac:** `j`/`k` (or ↓/↑) move between rows, and switch the open form to the next one; Enter opens; Esc closes; `/` searches (on other pages it opens ⌘K); **N** adds. With unsaved changes in the form, switching, closing or leaving the page (Back, the sidebar, ⌘K) asks first; the Inbox's form does the same.
+- **Keys on the Mac:** `j`/`k` (or ↓/↑) move between rows, and switch the open form to the next one; Enter opens; Esc closes; `/` searches (Esc leaves the search and keeps it; on other pages `/` opens ⌘K); **N** adds. With unsaved changes in the form, switching, closing or leaving the page (Back, the sidebar, ⌘K) asks first; the Inbox's form does the same.
 
 No migration in this phase.
 

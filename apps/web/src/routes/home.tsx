@@ -139,7 +139,7 @@ export function HomePage() {
                   compact
                 />
               ) : null
-            ) : (
+            ) : error ? null : (
               <LoadingList rows={6} />
             )}
           </div>
@@ -167,7 +167,8 @@ export function HomePage() {
             lines.length > 0 ? (
               <CategoryList lines={lines} all={all} base={baseCurrency} onOpen={setOpen} />
             ) : null
-          ) : (
+          ) : error ? null : (
+            // The summary's place shows the error; no list skeleton under it.
             <LoadingList rows={6} />
           )}
           {recent}

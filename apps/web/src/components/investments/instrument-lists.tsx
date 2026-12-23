@@ -221,7 +221,7 @@ function TradeRow({
           <Button
             variant="link"
             size="sm"
-            className="h-9 px-0 text-destructive"
+            className="h-9 px-0 text-destructive pointer-coarse:min-w-11"
             onClick={() => setConfirm(true)}
           >
             Delete

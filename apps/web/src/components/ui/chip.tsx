@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 // 36 px chips whose tap area reaches 44 px with touch (R21) through an invisible extension.
 const CHIP =
-  "relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-subhead whitespace-nowrap outline-none transition-colors duration-fast select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0 pointer-coarse:after:content-[''] pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0";
+  'relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-subhead whitespace-nowrap outline-none transition-colors duration-fast select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0';
 
 const CHIP_OFF = 'bg-card text-foreground hover:bg-accent active:bg-accent';
 const CHIP_ON = 'border-primary bg-primary text-primary-foreground';

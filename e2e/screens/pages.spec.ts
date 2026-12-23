@@ -1,10 +1,14 @@
 /**
- * One screenshot and one axe check per page, per project (phone or desktop × light or dark).
- * Fails on serious or critical accessibility issues (WCAG 2.2 AA tags); the JSON is attached.
+ * One screenshot and one axe check per page, per project (phone, tablet or desktop × light or
+ * dark). Fails on serious or critical accessibility issues (WCAG 2.2 AA tags), on a page without
+ * exactly one `main` and one `h1`, and on touch screens on a control under 44 × 44 px (U16.1).
+ * Axe's JSON and the moderate and minor issues are attached; the moderate ones are printed.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { screenPages, thisMonth } from './pages';
+import { smallTargets, structure } from './structure';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -98,6 +102,31 @@ for (const { name } of screenPages(ids)) {
             .slice(0, 5)
             .join(' | ')}`,
       );
+    const minor = result.violations
+      .filter((v) => v.impact === 'moderate' || v.impact === 'minor')
+      .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+    if (minor.length > 0) console.log(`[${info.project.name}] ${name}: ${minor.join('; ')}`);
+
+    // One main landmark and one h1 (the large title's), whatever is open over the page.
+    const { mains, h1s } = await structure(page);
+    // Touch screens only: the desktop's pointer is fine-grained. Not the gallery: it shows parts
+    // at sizes their pages don't use (the Mac's holdings table), and its own index of links.
+    const touch = !info.project.name.startsWith('desktop') && !name.startsWith('gallery');
+    const small = touch ? await smallTargets(page) : [];
+    const report = { mains, h1s, small, minor };
+    await info.attach('structure.json', {
+      body: JSON.stringify(report, null, 2),
+      contentType: 'application/json',
+    });
+    mkdirSync(`test-results/screens-report/${info.project.name}`, { recursive: true });
+    writeFileSync(
+      `test-results/screens-report/${info.project.name}/${name}.json`,
+      JSON.stringify({ path, ...report }, null, 2),
+    );
+
     expect(serious, `axe on ${path}`).toEqual([]);
+    expect(mains, `main landmarks on ${path}`).toBe(1);
+    expect(h1s, `h1 on ${path}`).toHaveLength(1);
+    expect(small, `controls under 44 × 44 px on ${path}`).toEqual([]);
   });
 }

@@ -23,7 +23,7 @@ type Filter = 'accountId' | 'categoryId' | 'type' | 'label';
 const CHIP_SET =
   'inline-flex h-9 shrink-0 items-center rounded-full border border-primary bg-primary pl-3.5 text-subhead whitespace-nowrap text-primary-foreground pointer-fine:h-7 pointer-fine:pl-2.5';
 const CHIP_X =
-  "relative inline-flex h-full cursor-pointer items-center rounded-full px-2 outline-none hover:bg-black/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0 pointer-coarse:after:content-[''] pointer-fine:px-1.5 [&_svg]:size-4";
+  'relative inline-flex h-full cursor-pointer items-center rounded-full px-2 outline-none hover:bg-black/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:px-1.5 [&_svg]:size-4';
 
 /**
  * The list's filters as chips (UX_PLAN U9.3) over the same URL parameters as before, so every
@@ -117,7 +117,7 @@ export function FilterBar({
         {params.filtered ? (
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-subhead whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4"
+            className="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-subhead whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4"
             onClick={() =>
               update((p) => {
                 for (const key of FILTER_KEYS) p.delete(key);

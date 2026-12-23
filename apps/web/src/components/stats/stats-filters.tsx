@@ -95,7 +95,7 @@ export function StatsFilters({
         {filtered ? (
           <button
             type="button"
-            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-subhead whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4"
+            className="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-subhead whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:h-7 pointer-fine:px-2.5 [&_svg]:size-4"
             onClick={onClear}
           >
             <XIcon aria-hidden /> Clear filters

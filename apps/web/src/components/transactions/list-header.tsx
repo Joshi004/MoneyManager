@@ -43,6 +43,14 @@ function SearchField({
         className="pl-9"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          // Esc leaves the field with the search kept (U16.1), so j/k and Enter work on the rows;
+          // the browser's own Esc would clear it.
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
       />
     </div>
   );
@@ -52,7 +60,8 @@ function SearchField({
  * The list's header (UX_PLAN U9.4): the title with Search and ⋯ List options (sort, Export CSV)
  * on the phone and tablet, or the search field and Export CSV on the Mac (where the table's
  * column headers sort); under it the month switcher (or the label's line; a range shows as a chip
- * in the filters), and the summary of the filtered list. `/` focuses the search (U9.5).
+ * in the filters), and the summary of the filtered list. `/` focuses the search (U9.5), Esc leaves
+ * it.
  */
 export function ListHeader({
   layout,

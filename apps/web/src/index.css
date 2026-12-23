@@ -324,6 +324,22 @@
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
 }
+/* A tap area of at least 44 × 44 px with touch (R21, U16.1) around a smaller control: an
+   invisible ::after, centred on it, takes its taps. The control must be positioned (`relative`,
+   or `absolute`/`fixed` already) and use no other ::after. */
+@utility tap-target {
+  @media (pointer: coarse) {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
 /* Durations from the motion tokens (zero with reduced motion). */
 @utility duration-fast {
   transition-duration: var(--motion-fast);

@@ -199,7 +199,7 @@ function Body({
           <button
             type="button"
             onClick={() => go(listUrl)}
-            className="flex min-h-11 cursor-pointer items-center text-sm text-primary"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center text-sm text-primary"
           >
             See all
           </button>

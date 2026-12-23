@@ -157,7 +157,10 @@ export function BudgetsCard({
       ) : b === null ? (
         <>
           <Note>No limits were set for {name}.</Note>
-          <Link className="self-start text-subhead font-medium text-primary" to="/budgets">
+          <Link
+            className="relative self-start text-subhead font-medium text-primary tap-target"
+            to="/budgets"
+          >
             Set limits ›
           </Link>
         </>

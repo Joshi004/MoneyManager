@@ -70,7 +70,8 @@ export function IgnoreButton({
               size={size}
               variant={primary ? 'default' : 'outline'}
               className={cn(
-                'rounded-l-none px-2',
+                // 44 px wide with touch (R21), beside Ignore.
+                'rounded-l-none px-2 pointer-coarse:min-w-11',
                 primary && 'border-l border-primary-foreground/25',
               )}
             />

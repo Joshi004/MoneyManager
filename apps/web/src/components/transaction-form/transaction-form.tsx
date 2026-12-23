@@ -162,8 +162,11 @@ export function TransactionForm({
   async function save(another: boolean) {
     const ok = await f.submit(another);
     if (ok && another) {
-      setCategoriesOpen(false);
-      amountRef.current?.focus();
+      // The next one starts as Add does: on the Mac with the category search showing.
+      setCategoriesOpen(!coarse);
+      // After the cleared form has rendered: the amount's focus handler reads its value, and
+      // focusing now (from the category search, say) would put the old amount back.
+      requestAnimationFrame(() => amountRef.current?.focus());
       setAmountActive(pad);
     }
   }
@@ -311,10 +314,12 @@ export function TransactionForm({
           e.preventDefault();
           void save(false);
         }}
-        onKeyDown={(e) => {
-          // ⌘Enter (Ctrl+Enter): save and add another.
+        onKeyDownCapture={(e) => {
+          // ⌘Enter (Ctrl+Enter): save and add another, from any field. Caught before the field
+          // (the category search takes Enter for itself, and the browser would submit).
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
             e.preventDefault();
+            e.stopPropagation();
             if (!locked && !f.saving) void save(isNew);
           }
         }}

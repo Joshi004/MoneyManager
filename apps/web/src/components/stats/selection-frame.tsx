@@ -32,7 +32,7 @@ export function Breadcrumbs({
             <button
               type="button"
               onClick={() => onStep(c)}
-              className="inline-flex h-11 max-w-40 cursor-pointer items-center truncate rounded px-1 text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7"
+              className="inline-flex h-11 max-w-40 cursor-pointer items-center truncate rounded px-1 text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-w-11 pointer-coarse:justify-center pointer-fine:h-7"
             >
               {c.label}
             </button>

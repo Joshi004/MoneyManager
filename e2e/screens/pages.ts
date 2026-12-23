@@ -54,6 +54,52 @@ export function screenPages(ids: {
 }): ScreenPage[] {
   return [
     { name: 'home', path: '/' },
+    // U16 (Session C): a category's sheet from Home, offline with the cached page under the
+    // banner, and Home's spending failing (the error with Retry).
+    {
+      name: 'home-category',
+      path: '/',
+      onPage: true,
+      act: async (page) => {
+        // The row's button on a phone; the table's Open button on the desktop.
+        await page
+          .locator('[data-testid="budget-row"][data-category="Food"]')
+          .getByRole('button')
+          .last()
+          .click();
+        await expect(page.getByTestId('category-sheet')).toBeVisible();
+      },
+    },
+    {
+      name: 'offline',
+      path: '/',
+      onPage: true,
+      act: async (page) => {
+        await page.context().setOffline(true);
+        await expect(page.getByTestId('sync-status')).toBeVisible();
+      },
+    },
+    {
+      name: 'error-home',
+      path: '/',
+      onPage: true,
+      before: async (page) => {
+        await page.route('**/api/spending?**', (route) =>
+          route.request().method() === 'GET'
+            ? route.fulfill({
+                status: 500,
+                json: {
+                  error: { code: 'internal', message: 'Something went wrong on the server' },
+                },
+              })
+            : route.fallback(),
+        );
+      },
+      act: (page) =>
+        expect(page.getByRole('alert').getByRole('button', { name: 'Retry' }).first()).toBeVisible({
+          timeout: 15_000,
+        }),
+    },
     { name: 'transactions', path: '/transactions' },
     // The list (U9): a filter set through its sheet, the Category sheet, sorted by amount, and a
     // Stats drill-down's range.
@@ -73,6 +119,17 @@ export function screenPages(ids: {
       },
     },
     { name: 'transactions-sorted', path: '/transactions?sort=amount' },
+    {
+      name: 'transactions-search',
+      path: '/transactions',
+      onPage: true,
+      act: async (page) => {
+        const search = page.getByLabel('Search merchant or note');
+        if (!(await search.isVisible()))
+          await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click();
+        await search.fill('Fresh');
+      },
+    },
     // The Mac's pane beside the table (U9.5); on a phone or tablet the same URL opens a sheet.
     { name: 'transactions-pane', path: `/transactions?txn=${ids.txn}` },
     {
@@ -109,6 +166,14 @@ export function screenPages(ids: {
       },
     },
     { name: 'add-transfer', path: '/add?type=transfer' },
+    {
+      name: 'add-more-types',
+      path: '/add',
+      act: async (page) => {
+        await page.getByRole('button', { name: 'More types' }).click();
+        await expect(page.getByRole('menu')).toBeVisible();
+      },
+    },
     // U7b: Add points out Fresh Mart's ₹4,820.50 on the card (the 2nd), typed again for the 3rd.
     {
       name: 'add-maybe-duplicate',
@@ -131,6 +196,19 @@ export function screenPages(ids: {
     // item's form (a sheet on the phone, the next item in the pane on the Mac), All caught up,
     // and Paste as a sheet over it.
     { name: 'inbox-list', path: '/inbox' },
+    {
+      name: 'inbox-ignore-reasons',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        await page
+          .getByTestId('inbox-item')
+          .first()
+          .getByRole('button', { name: 'Ignore with a reason' })
+          .click();
+        await expect(page.getByRole('menu')).toBeVisible();
+      },
+    },
     {
       name: 'inbox-quick-fix',
       path: '/inbox',
@@ -262,6 +340,16 @@ export function screenPages(ids: {
     { name: 'account-foreign', path: `/accounts/${ids.dubai}` },
     // A closed account: the banner with Reopen; on the Mac, selected under Closed accounts.
     { name: 'account-closed', path: `/accounts/${ids.closed}` },
+    {
+      name: 'account-close-confirm',
+      path: `/accounts/${ids.savings}`,
+      onPage: true,
+      act: async (page) => {
+        await page.getByRole('button', { name: 'More actions' }).click();
+        await page.getByRole('menuitem', { name: 'Close account', exact: true }).click();
+        await expect(page.getByRole('alertdialog')).toBeVisible();
+      },
+    },
     { name: 'account-edit', path: `/accounts/${ids.savings}?edit=1`, act: panelOpen },
     { name: 'account-value', path: `/accounts/${ids.savings}?value=1`, act: panelOpen },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
@@ -303,6 +391,20 @@ export function screenPages(ids: {
     },
     { name: 'kite-check', path: '/investments/kite' },
     { name: 'budgets', path: '/budgets' },
+    {
+      name: 'budget-limit',
+      path: '/budgets',
+      onPage: true,
+      act: async (page) => {
+        // The row's button on a phone; the table's Edit button on the desktop.
+        await page
+          .locator('[data-testid="budget-row"][data-category="Food"]')
+          .getByRole('button')
+          .last()
+          .click();
+        await expect(page.getByRole('dialog', { name: 'Food' })).toBeVisible();
+      },
+    },
     { name: 'stats', path: '/stats' },
     // Stats (U13): the savings-rate view, last month's pane or sheet, the Custom period and the
     // Category filter's sheet.
@@ -407,6 +509,52 @@ export function screenPages(ids: {
       },
     },
     { name: 'months', path: '/months' },
+    // The list's folded groups (the seed has neither): two months of last year beyond the recent
+    // twelve and three imported months, both groups open. Then the /months/close entry.
+    {
+      name: 'months-years',
+      path: '/months',
+      onPage: true,
+      before: async (page) => {
+        await page.route('**/api/months', async (route) => {
+          if (route.request().method() !== 'GET') return route.fallback();
+          const items = (await (await route.fetch()).json()) as {
+            month: string;
+            status: string;
+            kind: string;
+            headline: { cashAssetEq: number } | null;
+          }[];
+          const model = items.find((i) => i.status === 'locked' && i.headline) ?? items[0]!;
+          const at = (month: string, kind: string, cash: number) => ({
+            ...model,
+            month,
+            kind,
+            status: 'locked',
+            headline: model.headline ? { ...model.headline, cashAssetEq: cash } : null,
+          });
+          const cash = model.headline?.cashAssetEq ?? 0;
+          await route.fulfill({
+            json: [
+              ...items,
+              at(monthsAgo(14), 'full', Math.round(cash * 0.9)),
+              at(monthsAgo(15), 'full', Math.round(cash * 0.88)),
+              at('2019-06', 'snapshot_only', 4_20_000_00),
+              at('2019-05', 'snapshot_only', 4_05_000_00),
+              at('2019-04', 'snapshot_only', 3_98_000_00),
+            ],
+          });
+        });
+      },
+      act: async (page) => {
+        for (const group of await page
+          .locator('[data-testid="month-year"], [data-testid="months-imported"]')
+          .all()) {
+          await group.locator('summary').click();
+        }
+        await expect(page.getByTestId('months-imported')).toHaveAttribute('open', '');
+      },
+    },
+    { name: 'months-close-entry', path: '/months/close' },
     { name: 'month', path: `/months/${thisMonth()}` },
     // A month's page (U14.3): the review of a locked month (M−2: M−3 is its opening, a ₹1,200
     // gap left unexplained), its Details open, and the half-done month four back.
@@ -428,6 +576,7 @@ export function screenPages(ids: {
     },
     { name: 'month-open', path: `/months/${monthsAgo(4)}` },
     { name: 'more', path: '/more' },
+    { name: 'not-found', path: '/nope' },
     // Categories (U15): the tree with this month's figures, Income, Edit mode, a category's sheet
     // (a side panel on the desktop) and Add with the name suggestions.
     { name: 'categories', path: '/more/categories' },

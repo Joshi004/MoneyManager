@@ -72,7 +72,8 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => move(e, i)}
             className={cn(
-              'h-10 cursor-pointer rounded-[0.625rem] px-3 text-subhead whitespace-nowrap outline-none transition-[background-color,color,box-shadow] duration-fast focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7',
+              // 40 px inside the 44 px track; the tap area takes the track's edge too.
+              'relative h-10 cursor-pointer rounded-[0.625rem] px-3 text-subhead whitespace-nowrap outline-none transition-[background-color,color,box-shadow] duration-fast focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:h-7',
               checked
                 ? 'bg-card font-medium text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',

@@ -70,12 +70,27 @@ export function TransactionFormPage() {
   // Over a page, back to it (it stayed mounted with its state, e.g. the month-close checklist
   // after Find it, UX_PLAN U14). Opened directly (a reload), ?returnTo= says where to go.
   const returnTo = params.get('returnTo');
+  // What had focus when the form opened (New, a row in a list): it gets focus
+  // back once the form has closed and the page underneath is back, so the keyboard keeps its
+  // place (U16.1). Nothing when the page itself had it.
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement
+      : null,
+  );
   function goBack() {
     leaving.current = true;
-    if (inbox) void navigate('/inbox', { replace: true });
-    else if (overPage) void navigate(-1);
-    else if (returnTo?.startsWith('/')) void navigate(returnTo, { replace: true });
-    else void navigate('/');
+    const done = inbox
+      ? navigate('/inbox', { replace: true })
+      : overPage
+        ? navigate(-1)
+        : returnTo?.startsWith('/')
+          ? navigate(returnTo, { replace: true })
+          : navigate('/');
+    void Promise.resolve(done).then(() => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+    });
   }
   function close() {
     leaving.current = true;

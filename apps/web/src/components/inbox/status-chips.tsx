@@ -92,7 +92,7 @@ export function StatusChips({
             className={cn(
               PILL,
               TONE.warn,
-              'cursor-pointer outline-none hover:bg-warning-fill/25 focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              'cursor-pointer outline-none hover:bg-warning-fill/25 focus-visible:ring-[3px] focus-visible:ring-ring/50 relative tap-target',
             )}
           >
             <CopyIcon aria-hidden />
@@ -148,7 +148,7 @@ export function StatusChips({
             className={cn(
               PILL,
               TONE.warn,
-              'cursor-pointer border border-warning-fill/40 outline-none hover:bg-warning-fill/25 focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              'cursor-pointer border border-warning-fill/40 outline-none hover:bg-warning-fill/25 focus-visible:ring-[3px] focus-visible:ring-ring/50 relative tap-target',
             )}
           >
             {MISSING_LABEL[m]}

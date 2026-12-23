@@ -78,7 +78,7 @@ export function PeriodControl({
             type="button"
             aria-label="Clear custom period"
             onClick={() => onPeriod('12m')}
-            className="inline-flex h-9 cursor-pointer items-center rounded-full px-2 outline-none hover:bg-black/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-fine:h-7 pointer-fine:px-1.5 [&_svg]:size-4"
+            className="relative inline-flex h-9 cursor-pointer items-center rounded-full px-2 outline-none hover:bg-black/10 focus-visible:ring-[3px] focus-visible:ring-ring/50 tap-target pointer-fine:h-7 pointer-fine:px-1.5 [&_svg]:size-4"
           >
             <XIcon aria-hidden />
           </button>

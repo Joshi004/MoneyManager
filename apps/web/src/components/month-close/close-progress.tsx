@@ -30,7 +30,7 @@ export function CloseProgressBar({
             className={clsx(
               'relative inline-flex h-9 items-center gap-1.5 rounded-full border bg-card px-3.5 text-subhead whitespace-nowrap outline-none',
               'transition-colors duration-fast hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-accent',
-              "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0 pointer-coarse:after:content-['']",
+              'tap-target',
               item.done && 'text-muted-foreground',
             )}
           >

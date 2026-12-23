@@ -243,7 +243,7 @@ function BalanceRow({
             replace
             preventScrollReset
             onClick={() => scrollToSection('gaps')}
-            className="text-destructive underline-offset-4 hover:underline"
+            className="relative text-destructive underline-offset-4 tap-target hover:underline"
           >
             {differenceText(row, row.actual!, money)} · see Gaps
           </Link>
