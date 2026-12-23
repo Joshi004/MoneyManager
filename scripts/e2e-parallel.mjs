@@ -5,7 +5,14 @@
  * Every spec must be in exactly one group; a new one that isn't stops the run.
  */
 import { spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, readdirSync } from 'node:fs';
+import {
+  createWriteStream,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 
 const GROUPS = {
   // The owner's first steps and the specs that use those accounts; Stats imports its own history.
@@ -29,6 +36,31 @@ if (problems.length > 0) {
 }
 
 mkdirSync('test-results/logs', { recursive: true });
+
+// The ports are fixed, so a second run waits for the first. A lock left by a killed run is taken over.
+const LOCK = 'test-results/e2e.lock';
+const holder = () => {
+  try {
+    const pid = Number(readFileSync(LOCK, 'utf8'));
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return null;
+  }
+};
+for (let told = false; ; await new Promise((r) => setTimeout(r, 1000))) {
+  try {
+    writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+    break;
+  } catch {
+    const pid = holder();
+    if (pid === null) rmSync(LOCK, { force: true });
+    else if (!told) console.log(`Another end-to-end run is going (process ${pid}); waiting…`);
+    told ||= pid !== null;
+  }
+}
+process.on('exit', () => rmSync(LOCK, { force: true }));
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
 
 /** Up once its API answers: wrangler picks some ports itself, and two starting together can clash. */
 async function untilUp(port, isOver) {
