@@ -197,6 +197,9 @@ importers:
       '@mm/core':
         specifier: workspace:*
         version: link:../core
+      xlsx:
+        specifier: file:vendor/xlsx-0.20.3.tgz
+        version: file:packages/parsers/vendor/xlsx-0.20.3.tgz
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
@@ -5114,6 +5117,12 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  xlsx@file:packages/parsers/vendor/xlsx-0.20.3.tgz:
+    resolution: {integrity: sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA==, tarball: file:packages/parsers/vendor/xlsx-0.20.3.tgz}
+    version: 0.20.3
+    engines: {node: '>=0.8'}
+    hasBin: true
 
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
@@ -10064,6 +10073,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.23.1: {}
+
+  xlsx@file:packages/parsers/vendor/xlsx-0.20.3.tgz: {}
 
   xmlchars@2.2.0: {}
 

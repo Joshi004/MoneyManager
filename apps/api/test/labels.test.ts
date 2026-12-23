@@ -89,6 +89,57 @@ describe('labels', () => {
     expect(res.body.error).toMatchObject({ message: 'Unknown label', field: 'labelIds' });
   });
 
+  it('writes nothing when a new or edited transaction has an unknown label', async () => {
+    const goa = await createLabel('Goa trip');
+    const gone = '0194f000-0000-7000-8000-00000000ffff';
+    const { account, txn } = await spend({ labelIds: [goa.id] });
+    const created = await createTxn({
+      type: 'expense',
+      accountId: account.id,
+      amount: 100_00,
+      categoryId: categoryId('Food'),
+      date: `${LAST}-11`,
+      labelIds: [goa.id, gone],
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.error).toMatchObject({ message: 'Unknown label', field: 'labelIds' });
+    const edited = await api<Err>('PATCH', `/transactions/${txn.id}`, {
+      amount: 1_00,
+      labelIds: [gone],
+    });
+    expect(edited.status).toBe(400);
+
+    const all = (await api<Transaction[]>('GET', '/transactions')).body;
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ amount: 450_00, labels: [{ id: goa.id, name: 'Goa trip' }] });
+    const links = await env.DB.prepare('SELECT COUNT(*) AS n FROM transaction_labels').first();
+    expect(links).toEqual({ n: 1 });
+  });
+
+  it('writes the labels in the batch of the transaction: if they fail, neither is stored', async () => {
+    const goa = await createLabel('Goa trip');
+    const account = await createAccount({ openingDate: `${LAST}-01` });
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_labels BEFORE INSERT ON transaction_labels
+       BEGIN SELECT RAISE(ABORT, 'label write failed'); END`,
+    ).run();
+    try {
+      const res = await createTxn({
+        type: 'expense',
+        accountId: account.id,
+        amount: 100_00,
+        categoryId: categoryId('Food'),
+        date: `${LAST}-11`,
+        labelIds: [goa.id],
+      });
+      expect(res.status).toBe(500);
+    } finally {
+      await env.DB.prepare('DROP TRIGGER fail_labels').run();
+    }
+    const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM transactions').first();
+    expect(stored).toEqual({ n: 0 });
+  });
+
   it('filters transactions by label', async () => {
     const goa = await createLabel('Goa trip');
     const { account, txn } = await spend({ labelIds: [goa.id] });

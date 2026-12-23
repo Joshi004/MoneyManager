@@ -247,6 +247,75 @@ export const messageEvents = sqliteTable(
 );
 
 /**
+ * One import of a bank or card statement (SPEC §6.8, v0.54; Phase 11): one row per press of Add.
+ * The file is read in the browser; neither it nor its name is stored (names hold account
+ * numbers). Balances are in the account's currency, signed like the app's (card debt < 0). Undo
+ * soft-deletes it with its lines.
+ */
+export const statementImports = sqliteTable(
+  'statement_imports',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    /** The parser's id, e.g. `hdfc-bank` (no CHECK, so a new parser needs no migration). */
+    parser: text('parser').notNull(),
+    parserVersion: integer('parser_version').notNull(),
+    /** SHA-256 of the file. */
+    fileHash: text('file_hash').notNull(),
+    periodFrom: text('period_from').notNull(),
+    periodTo: text('period_to').notNull(),
+    openingBalance: integer('opening_balance').notNull(),
+    closingBalance: integer('closing_balance').notNull(),
+    /** Every row of the statement, stored as a line or not. */
+    rowCount: integer('row_count').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('statement_imports_account_idx').on(t.accountId)],
+);
+
+/**
+ * A statement row that was added, or linked to a transaction already in the app: the raw record
+ * behind it (SPEC §6.8, v0.54). Rows left alone and rows in closed months aren't stored. One row
+ * per account and fingerprint, updated in place when it is handled again after an Undo or after
+ * its transaction was deleted (so the unique index covers soft-deleted rows too).
+ */
+export const statementLines = sqliteTable(
+  'statement_lines',
+  {
+    id: text('id').primaryKey(),
+    /** The import that handled it last. */
+    importId: text('import_id')
+      .notNull()
+      .references(() => statementImports.id),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    fingerprint: text('fingerprint').notNull(),
+    /** The booking date. */
+    date: text('date').notNull(),
+    /** The signed effect on the account. */
+    amount: integer('amount').notNull(),
+    /** The running balance after the row; null when the statement prints none (cards). */
+    balance: integer('balance'),
+    description: text('description').notNull(),
+    refNo: text('ref_no'),
+    status: text('status', { enum: ['added', 'matched'] }).notNull(),
+    transactionId: text('transaction_id')
+      .notNull()
+      .references(() => transactions.id),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('statement_lines_account_fingerprint_idx').on(t.accountId, t.fingerprint),
+    index('statement_lines_import_idx').on(t.importId),
+    index('statement_lines_transaction_idx').on(t.transactionId),
+    check('statement_lines_status_check', sql`${t.status} IN ('added','matched')`),
+  ],
+);
+
+/**
  * Current exchange rates, one row per currency (no history; SPEC v0.5): units of `currency` per
  * 1 USD × 10¹⁰ (packages/core fx.ts), as published on `rate_date`. Updated in place by the daily
  * job. USD is implicit and never stored.
@@ -694,6 +763,8 @@ export type CategoryRow = typeof categories.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type RawMessageRow = typeof rawMessages.$inferSelect;
 export type MessageEventRow = typeof messageEvents.$inferSelect;
+export type StatementImportRecord = typeof statementImports.$inferSelect;
+export type StatementLineRecord = typeof statementLines.$inferSelect;
 export type SettingRow = typeof settings.$inferSelect;
 export type FxRateRow = typeof fxRates.$inferSelect;
 export type JobRunRow = typeof jobRuns.$inferSelect;

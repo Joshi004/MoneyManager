@@ -3,6 +3,7 @@
  * inbox list, and confirm, merge, ignore and restore; Confirm all ready and Undo of Confirm (v0.38).
  */
 import {
+  newId,
   tableObjects,
   type ExportPage,
   type InboxResponse,
@@ -14,7 +15,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { DAY, api, categoryId, createAccount, createTxn } from './helpers';
 
-type Err = { error: { code: string; message: string } };
+type Err = { error: { code: string; message: string; field?: string } };
 const SPEND = 'Spent Rs.450 On HDFC Bank Card 1111 At SWIGGY On 2026-12-10:13:05:00';
 
 async function paste(bodies: string[], over: Record<string, unknown> = {}) {
@@ -678,6 +679,60 @@ describe('POST /api/inbox/confirm-many (Confirm all ready, v0.38)', () => {
     const res = await api<Err>('POST', '/inbox/confirm-many', { items });
     expect(res.status).toBe(400);
     expect(res.body.error.message).toMatch(/one at a time/);
+  });
+});
+
+describe('labels and repeats on Confirm (v0.53)', () => {
+  it('a confirm sent twice leaves one transaction and one event', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const [item] = await readyItems(card.id, [551]);
+    const body = { ...item, transaction: { ...item!.transaction, id: newId() } };
+    const first = await api<Transaction>('POST', '/inbox/confirm', body);
+    expect(first.status).toBe(201);
+    const again = await api<Transaction>('POST', '/inbox/confirm', body);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(await liveOf('SHOP 551')).toHaveLength(1);
+    expect((await eventsFor(item!.messageIds)).map((e) => e.kind)).toEqual(['confirmed']);
+    expect(await messageOf(item!.messageIds[0]!)).toMatchObject({
+      status: 'confirmed',
+      transactionId: first.body.id,
+    });
+
+    // Sent again after Undo: the deleted transaction, and the message stays pending.
+    await api('POST', '/inbox/unconfirm', { transactionIds: [first.body.id] });
+    const late = await api<Transaction>('POST', '/inbox/confirm', body);
+    expect(late.status).toBe(200);
+    expect(late.body.deletedAt).not.toBeNull();
+    expect(await liveOf('SHOP 551')).toEqual([]);
+    expect(await messageOf(item!.messageIds[0]!)).toMatchObject({ status: 'pending' });
+  });
+
+  it('writes labels with each transaction, and nothing when one is unknown', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const label = (await api<{ id: string }>('POST', '/labels', { name: 'Inbox trip' })).body;
+    const items = await readyItems(card.id, [561, 562]);
+    items[0]!.transaction.labelIds = [label.id];
+    items[1]!.transaction.labelIds = [newId()];
+    const refused = await api<Err>('POST', '/inbox/confirm-many', { items });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatchObject({
+      message: 'SHOP 562: Unknown label',
+      field: 'labelIds',
+    });
+    expect(await liveOf('SHOP 561', 'SHOP 562')).toEqual([]);
+
+    const single = await api<Err>('POST', '/inbox/confirm', items[1]);
+    expect(single.status).toBe(400);
+    expect(await messageOf(items[1]!.messageIds[0]!)).toMatchObject({ status: 'pending' });
+
+    items[1]!.transaction.labelIds = [label.id];
+    expect((await api('POST', '/inbox/confirm-many', { items })).status).toBe(201);
+    const live = await liveOf('SHOP 561', 'SHOP 562');
+    expect(live.map((t) => t.labels)).toEqual([
+      [{ id: label.id, name: 'Inbox trip' }],
+      [{ id: label.id, name: 'Inbox trip' }],
+    ]);
   });
 });
 

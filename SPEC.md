@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.52 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
+| **Status** | Draft v0.54 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
 | **Last updated** | 2026-12-23 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -99,15 +99,17 @@ Phases named U0–U16 are in [UX_PLAN.md](UX_PLAN.md) (Milestone F, v0.30).
 - **Grouping** (v0.24): accounts are listed in groups by type, in the order Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets, each group with its total in the base currency. The account pickers use the same groups.
 - **Credit cards are liabilities.** Their balance is negative (amount owed).
 - **Opening balance and date:** an account's balance is its opening balance plus the effect of every confirmed transaction dated **on or after** the opening date. A transaction dated **before** the opening date is rejected with a clear error.
-- **Update value** (v0.21, Phase 8.7): when the app's balance is wrong, the owner sets the right balance on a date (today by default) with a **reason**, which is required. The app records the difference as one adjustment dated that day, with the reason as its note, so the balance is right from then on:
-  - on a bank, card, wallet, cash or lent account, an `expense` (balance too high) or `income` (too low) in **"Unaccounted"**, exactly as a month-end gap (§6.4), so it shows in reports;
-  - on an `other` account, the change of its value, in the system category **"Value change"**: never income or spending (§6.9). It reaches net worth, and the month's market gain through Asset Value (§6.4).
-  - It follows the locked-month rule for transactions, and can be edited or deleted like any transaction. Closed accounts and accounts whose balance is hidden have none.
+- **Reset balance** (v0.54; until then **Update value**, v0.21, a label `other` accounts keep): when the app's balance is wrong, the owner sets the right balance on a date (today by default) with a **reason**, which is required. The app shows in words what it will record before saving ("Starting balance corrected by ₹A. ₹B recorded as unaccounted spending."), and Undo in the toast takes it back (refused if either part changed since). In the account's currency, the difference has up to two parts:
+  - **The starting balance is off.** The month tally opens from the previous month's actual balance when there is one (§6.4), while the present balance is the opening balance plus every transaction. Where the two disagree at that month's end, the account's **opening balance** is corrected by that amount. The present balance becomes right, and no month, tally, spending or stats figure changes. Without an actual balance for the previous month this part is zero.
+  - **The rest** is one adjustment dated that day, with the reason as its note: on a bank, card, wallet, cash or lent account an `expense` (balance too high) or `income` (too low) in **"Unaccounted"**, exactly as a month-end gap (§6.4), so it shows in reports and the month then closes without it; on an `other` account the change of its value, in the system category **"Value change"**: never income or spending (§6.9). It reaches net worth, and the month's market gain through Asset Value (§6.4).
+  - **An account never checked before** (no actual balance, no adjustment, no locked live month): the owner chooses **Correct the starting balance** (preselected) or **Record as unaccounted**, so that a new card's existing debt doesn't become this month's spending.
+  - **Months:** a date in a locked live month is refused, naming the month. In an imported month only the starting balance can be corrected; its actual balance is never changed. Imported months never block a corrected start (v0.43); a locked live month blocks it only when the account has no actual balance for the month before it, since only then would its opening be recomputed.
+  - A credit card is typed and shown as outstanding, as in the month close. The adjustment can be edited or deleted like any transaction. It isn't an actual (month-end) balance: those are recorded in the month close only. Closed accounts and accounts whose balance is hidden have no Reset balance.
 - **Logo** (v0.30, D7): an account's institution decides its logo. Logo files are downloaded once from public-domain or CC0 sources (Wikimedia Commons, Simple Icons) or the institution's own site icon, or **provided by the owner** (v0.52), and bundled with the app as small images (128 px, at most 20 kB each), each listed with its source; a fund house or card issuer without its own file uses its parent bank's; an institution without a file gets a coloured monogram, and cash, lent and other assets a type icon. The device keeps them after the first visit. Logos are never fetched while the app runs, so the app works offline and no third party learns which banks are used.
-- **Account card and page** (v0.30, U10): an account is shown as a card (logo, name, last 4 digits, balance, and the base-currency value when its currency differs) wherever accounts appear, pickers included. Credit cards show what's outstanding as a positive amount. Each account has its own page (`/accounts/:id`): its card, its balance month by month, its latest transactions, its debit cards, and its actions (add, transfer, Update value, edit, close).
+- **Account card and page** (v0.30, U10): an account is shown as a card (logo, name, last 4 digits, balance, and the base-currency value when its currency differs) wherever accounts appear, pickers included. Credit cards show what's outstanding as a positive amount. Each account has its own page (`/accounts/:id`): its card, its balance month by month, its latest transactions, its debit cards, and its actions (add, transfer, Reset balance, Statement, edit, close).
   - **How it reads** (v0.40): the institution as typed, the last 4 digits as "··4321" (as in the Add form and the transaction rows) and the number of open cards. A credit card reads **"Outstanding ₹X"** while it owes (₹0 when paid off) and **"In credit ₹X"** when overpaid; totals still subtract what it owes. A foreign account shows "≈ ₹…" in the base currency at the current rate under its own balance ("No rate yet" without one).
   - **The list** (v0.40): a summary line **"Cash ₹A · Card debt ₹B"** over the open accounts whose balance is shown: Cash is the bank, wallet and cash accounts, Card debt what the credit cards owe (a card in credit lowers it), both in the base currency at current rates, "≈" when a foreign account is in them; accounts without a rate are left out with a note. Lent money and other assets stay in their groups (Net worth has the full picture). Each group shows its subtotal, the card group as "Outstanding".
-  - **The page's actions** (v0.40): **Add** (a transaction on this account), **Transfer** (from it) or, on a credit card, **Pay bill** (a transfer to it, from the last account used for transfers), and **Update value**; a ⋯ menu holds **Edit account** and **Close account** (confirmed). A closed account shows "Closed on ‹date›" with **Reopen account** instead of the actions. Each open debit card has **Close card**, which acts at once with Undo (a closed card is kept, so nothing is lost); reopening a card is done in Edit. The edit form no longer holds Update value, Close or Reopen.
+  - **The page's actions** (v0.40): **Add** (a transaction on this account), **Transfer** (from it) or, on a credit card, **Pay bill** (a transfer to it, from the last account used for transfers), **Reset balance** (**Update value** on an `other` account) and, on a bank or card account, **Statement** (v0.54, opens Import statement for it, §6.8); a ⋯ menu holds **Edit account** and **Close account** (confirmed). A closed account shows "Closed on ‹date›" with **Reopen account** instead of the actions. Each open debit card has **Close card**, which acts at once with Undo (a closed card is kept, so nothing is lost); reopening a card is done in Edit. The edit form no longer holds Reset balance, Close or Reopen.
   - **Balance at month-end** (v0.40): the last 12 months; each month shows its closed figure (the month close's snapshot) when there is one, else the ledger's balance at the month's last day (opening balance plus confirmed transactions up to that day); the current month shows today's balance; months before the account opened are empty. None for an account whose balance is hidden.
   - **A closed account's card** (v0.49, U16) is neutral at the top of its page: the card colour instead of the institution's, its logo as it is, name and balance muted, with the **Closed** badge and the "Closed on ‹date›" banner.
   - **On the Mac** (v0.40): the grouped list on the left and the selected account's page on the right; ↑/↓ and `j`/`k` move through the list (one Back leaves that walk); a newly added account is selected. Phones and tablets open the account's page on its own. Net worth's balances are the same account cards and open the account's page.
@@ -128,7 +130,7 @@ Every money movement is a transaction of one of these kinds:
 | `redemption` | Selling shares or MF units into a bank | ❌ No | Moves a holding back into cash and records the sell (§6.6) |
 | lend / repay | A friend borrows ₹25,000 / pays it back | ❌ No | Moves value to or from the `lent` account |
 | `refund` | Amazon return | Reduces spending | Reverses (part of) an expense |
-| adjustment | A month-end gap that can't be explained, or a balance set with Update value (§6.1) | ✅ Yes, as "Unaccounted"; on an `other` account ❌ No, as "Value change" | Recorded during month-end close (§6.4) or with Update value |
+| adjustment | A month-end gap that can't be explained, or a balance set with Reset balance (§6.1) | ✅ Yes, as "Unaccounted"; on an `other` account ❌ No, as "Value change" | Recorded during month-end close (§6.4) or with Reset balance |
 
 > **Implementation note:** card payments, lending and repayments are stored as `transfer`s between own accounts. The UI offers them as shortcuts and labels them by the account types involved. An adjustment is stored as an `expense` (or `income`, if the gap is the other way) in the system category **"Unaccounted"**, flagged as an adjustment, so gaps stay visible in reports.
 
@@ -195,7 +197,7 @@ Every money movement is a transaction of one of these kinds:
 The core feature. Once a month the owner runs **Close Month**:
 
 1. The app shows each active account's **expected closing balance** (opening + all confirmed transactions).
-2. The owner enters the **actual closing balance** for each account (or accepts one filled from an imported statement).
+2. The owner enters the **actual closing balance** for each account (or accepts one from an imported statement, v0.54: **Import statement** below).
 3. The app computes the tally and flags gaps. The owner adds missing transactions, or records what remains as an adjustment in the "Unaccounted" category.
 4. The owner **locks** the month. Locked months reject silent edits; changing one requires explicitly unlocking it (with a reason).
 
@@ -204,6 +206,7 @@ The core feature. Once a month the owner runs **Close Month**:
 **The checklist in detail** (v0.45, UX_PLAN U14):
 - *Sections*: **Balances** (one row per account in M that is open at its end or already has an actual balance), **Exchange rates** (only with foreign-currency accounts), **Prices** (only with holdings at M's end) and **Gaps** (always; "Nothing to explain" when there are none). A link `?section=balances|rates|prices|gaps` opens the page at that section; the old `?step=balances` opens Balances, `?step=review` and `?step=lock` open Gaps. On a phone the checklist is full screen (no tab bar, a ✕ to leave, Lock in a bar at the bottom); on the Mac the progress, the live tally and Lock sit in a column beside the sections (§6.12).
 - *Saved as you go*: **Matches** saves the expected balance as the actual one at once; a typed balance is saved when Enter is pressed or the field is left; **All remaining match** saves every row still without an actual balance in one request; rates and prices also save per row. A saved row can be changed until the month is locked. While a balance is typed, its difference shows as "₹450 unaccounted" or "₹300 more than expected" (an `other` account: "value up ₹12,000" / "value down …").
+- *Import statement* (v0.54): a bank or card row offers **Import statement**, which opens the review (§6.8) for that account and month. When the statement covers the last day of M, and M has ended and is an open live month, the review's last step offers "Use ₹X as ‹Month›'s closing balance", saved as the actual balance with source `statement`. The balance on a day inside the statement's period is the one after the last row booked by that day. It is an offer: a month closes without a statement as before.
 - *Credit cards* are asked for the **outstanding** amount, as a positive figure ("Expected outstanding ₹38,500"), and saved as the negative balance; a typed minus means the card is in credit. Other accounts take the balance as it is.
 - *A gap* on a Total Cash account offers **Find it** first (Add, prefilled with the account and M's last day, opened over the checklist and back to it on save) and **Record as unaccounted** second, which asks for a **reason** (1–200 characters) kept in the adjustment's note ("Month-end gap, November 2026: ‹reason›"). A gap on an `other` account is its change in value: **Record value change** in one tap, no reason (it is neither income nor spending).
 - *Lock* in the checklist is enabled once every balance, rate and price is in, no gap is left open and no foreign transaction lacks a base amount; it opens a small sheet with **Notes (optional)**. The API's lock rule (below) is unchanged and still allows a gap to stay open; only the checklist asks for every gap to be resolved, since one is always resolvable in one step.
@@ -243,7 +246,7 @@ Unaccounted spend = Implied spend − Counted expense                      → t
 **Gaps and locking**
 - *Record gap as Unaccounted* creates an `expense` (expected > actual) or `income` (expected < actual) for the gap on that account, in the "Unaccounted" category, flagged as an adjustment, dated M's last day and valued at M's month-end rate. An optional reason (v0.45, up to 200 characters) is appended to its note: "Month-end gap, ‹Month›: ‹reason›". On an `other` account the gap is the change of its value, so it is recorded the same way in "Value change" instead (v0.21), and counts as neither income nor spending.
 - Only a month that has ended can be locked. Locking needs an actual balance for every account in M that is still open at month end, a month-end rate for every foreign currency, a month-end price for every instrument held at M's end (v0.21), and no foreign transaction without a base amount. Locking stores the tally's figures, so later rate changes never alter them.
-- A locked month rejects creating, editing or deleting any transaction dated in it (an edit checks both the old and the new date), changes to its actual balances and rates, and changes to an account's opening balance or opening date that would alter it (imported months don't block these: v0.43, §6.5). Unlocking requires a reason; every unlock is kept in a log, and the stored figures are recomputed at the next lock. Labels are the exception: they can change in a locked month (§6.2). Imported months follow their own rule (§6.5).
+- A locked month rejects creating, editing or deleting any transaction dated in it (an edit checks both the old and the new date), changes to its actual balances and rates, and changes to an account's opening balance or opening date that would alter it (imported months don't block these: v0.43, §6.5; Reset balance has a narrower rule: §6.1). Unlocking requires a reason; every unlock is kept in a log, and the stored figures are recomputed at the next lock. Labels are the exception: they can change in a locked month (§6.2). Imported months follow their own rule (§6.5).
 
 **Legacy metrics** are still computed, so the history since June 2020 stays continuous with the old sheet. The formulas below were checked against every row of the sheet and confirmed by the owner (v0.7, Q4):
 
@@ -412,7 +415,7 @@ Rewritten in v0.23 from the owner's SMS history: 4,611 messages received since M
 | 1 | **iPhone Shortcut automation** | Automation "When I receive a message containing" a **single space**, set to run immediately: iOS has no "any message" trigger and allows only one text condition, and the space only misses one-word messages. The **phone filter** (below) sends only messages with a money word, and holds back one-time codes, future debits and mandate messages. The rest are sent with its sender, the time the Shortcut ran (ISO 8601 with the phone's UTC offset), and the phone's latitude and longitude. | Live capture |
 | 2 | **Mac Messages sweep** | SMS reach the Mac (Text Message Forwarding or Messages in iCloud). The owner runs a terminal console (`pnpm sms:sweep`) when they choose, e.g. daily, weekly or monthly (v0.29). It asks how many days back to scan, reads the received SMS of those days from `~/Library/Messages/chat.db` (not group chats), applies the same filter, shows the counts with an optional list, and sends them after the owner confirms. The server drops the ones already stored (raw deduplication, below). Nothing runs on a schedule and no position is saved. The terminal app needs Full Disk Access. | Catch-all for missed Shortcut runs (phone locked, Focus mode, automation not firing) |
 | 3 | **Manual share / bulk paste** | Share sheet on a message, or paste many messages into the app. | Ad-hoc |
-| 4 | **Statements (F8)** | Month-end import. | Final safety net |
+| 4 | **Statements (F8)** | Import a bank or card statement at any time, for any period (§6.8). Optional. | Final safety net: adds only what the other channels missed |
 
 **What a channel sends** (v0.28). `POST /api/inbox` takes either **one message** as a flat JSON object, or `{ "messages": [ … ] }` with up to 100 of them. Both shapes are stored the same way.
 - **One message** is what the iPhone Shortcut sends. Its "Get Contents of URL" form then has one row per field, with nothing nested:
@@ -513,23 +516,62 @@ The 57 built-in templates (`packages/parsers`, measured by `pnpm sms:report` on 
 
 ### 6.8 F8: Statement import
 
-- **One parser per bank and per credit-card statement format**, written for the owner's accounts. Banks: PNB, HDFC, Axis, SBI, Mashreq. Cards: to be listed.
-- **Formats:** PDF (parsed with pdf.js) and CSV/XLS wherever the bank offers an export. Exports are preferred because they are more robust.
+Rewritten in v0.54 (Phases 11 and 12). Statements are the last layer of capture: they add what manual entry, SMS and paste missed, and never duplicate what those recorded. They are **optional**: the app never requires one and never reminds the owner of one. A statement can be imported at any time, for any period: part of a month, overlapping an earlier one, or up to today.
+
+**Reading the file**
+- **Excel only** (`.xls` and `.xlsx`), as the owner's banks export it. PDF, password-protected Excel, Apple Numbers and unknown files are refused with a sentence that says what to do instead. At most 5 MB and 2,000 rows.
+- **On the device:** the file is read in the browser. It isn't uploaded, and neither it nor its name is kept (Q7). Only the rows the owner adds, and the ones linked to a transaction already in the app, are sent.
+- **One parser per bank and per card format**, written for the owner's accounts and recognised from the file's content: HDFC bank, HDFC credit card, Mashreq (personal and business) and SBI. PNB, Axis bank and the Axis Flipkart card follow when the owner provides statements. There is no generic column picker.
 - **Shared parser interface:**
   ```
-  detect(file)  → true/false (from bank name and account/card number pattern in the text)
-  parse(file)   → { account, period, openingBalance, closingBalance, transactions[] }
+  detect(table) → true/false (bank name or layout markers, and the exact header row)
+  parse(table)  → { account digits, kind, currency, period, opening, closing, rows[] }
   ```
-- **Self-check:** opening + Σ transactions must equal closing. If not, the import is rejected and the parser flagged as broken, rather than importing bad data.
-- **Password-protected PDFs** are opened in the browser. The password is typed each time and never stored.
-- **Privacy:** parsing happens in the browser by default, so the file never leaves the device unless the owner chooses to keep a copy (optional, in R2).
-- **Reconciliation view** after parsing:
-  - *Matched*: already in the ledger (e.g. captured by SMS) → linked
-  - *New*: not yet in the ledger → added as `pending`
-  - *Missing from statement*: in the ledger but not on the statement → flagged for review
-  - The statement's closing balance fills the month-end actual balance (§6.4).
-- Parsers live in a shared TypeScript package, so the same code runs in the browser, in the Worker and in local bulk-import scripts. If a format is too messy for pdf.js (or for the CAS statement), a **local Python script** run on the Mac may parse it and post the results to the API. Nothing Python is hosted.
-- Each parser has **tests that run against real sample files** (kept locally, never committed), so a format change by the bank is caught immediately.
+  Amounts are the signed effect on the statement's account, and balances are signed as in the app (card debt is negative). Rows are found by content, never by position.
+- **Self-check**, which can't be overridden: each running balance must equal the previous one plus the row's amount, and the printed opening, closing, totals and counts must agree. Mashreq prints no totals, so only the running balances are checked, and the screen says so. A card's credits and debits must equal its printed totals, and the total due must be within ₹1 (it is printed rounded). If anything disagrees, nothing is imported and the message names the row or total. Reset balance (§6.1) is the fallback.
+- **The account** is found by its digits, bank, kind and currency. If none matches, the owner picks one of the same kind and currency.
+
+**Matching.** Every row and every transaction is compared as its **signed effect on the statement's account**, so a transfer recorded from the other account matches by itself. Adjustments never match. Each row pairs with at most one transaction and the reverse, in this order:
+1. a row handled by an earlier import (each has a fingerprint) whose transaction still exists;
+2. the same bank reference and the same effect, up to 10 days apart;
+3. the same effect, dated within 2 days of the row's booking, value or purchase date;
+4. by the same rules, an item waiting in the Inbox;
+5. a foreign spend whose amount was estimated, within 6 % of the row;
+6. the same effect 3 to 7 days apart: only *possible*.
+
+| State | What the review offers |
+|---|---|
+| **New** | Add, after changing its type, category, other account, merchant, date or note if needed |
+| **In the Inbox** | Add confirms the Inbox item itself, with its SMS, time and place, and the bank's amount |
+| **Amount differs** (an estimate) | **Use the bank's amount** |
+| **Possible** | **Same transaction** or **Add as new** |
+| **Other side recorded alone** | **Make it a transfer**: the other own account's half (e.g. income on it) becomes a transfer between the two |
+| **In the app, not on the statement** | Open. Dated in the statement's last 4 days: "May post later" |
+| **Matched** | Open |
+| **Closed month**, or before the account starts | Nothing (below) |
+
+These are the only edits offered, never applied by themselves. **Removing a transaction is never suggested.**
+
+**A new row's suggestion**
+- Date: the purchase date when the bank prints one, else the booking date. When the purchase date falls in a closed month, or before the account's opening date, and the booking date doesn't, the booking date.
+- Type: a transfer when the row names an own account (digits, card, or bank and holder name), an ATM withdrawal to the only cash account, or a card payment received. Otherwise a debit is an expense and a credit is income; a card credit that isn't a payment is a refund, or income for cashback. A transfer whose other account isn't known asks for it; it is never guessed.
+- **Salary paid from the owner's business account into the personal one is a transfer** between own accounts, neither income nor spending. Client payments into the business account are income, and its costs are expenses.
+- Category: the payee's last confirmed one, then the keyword rules of §6.7. Investments and redemptions need their holding and are added one at a time through Add.
+- The bank's reference and text are kept on the transaction, so an SMS that arrives later is flagged as a possible duplicate.
+
+**Closed months.** Rows in an **imported** month, locked or not, are never offered: its spending is already in "Imported expenses" (§6.5), so adding them would count it twice. In a **locked live** month rows are matched for information, and an unmatched one reads "Not recorded; ‹Month› is locked". Nothing about them is stored. A statement entirely in closed months says that there is nothing to add.
+
+**The review** (`/statements`)
+1. **Pick** a file (on the Mac, also drop one).
+2. **Review** everything that would be added, before anything is saved: *To add*, *To check*, *In the app, not on the statement*, and collapsed *Already in the app* and *Closed months*. A row is ticked when it is complete; one without a category or other account isn't. The amount is the bank's and can't be changed. Unticked rows are left alone and appear again next time.
+3. **Add** records the ticked rows **straight in the ledger**, not in the Inbox: the review is the confirmation. They are saved in groups of up to 25, each all or nothing; if one fails, the earlier ones stay and Add continues with the rest.
+4. **Done**, with **Undo**: it deletes exactly the transactions this import added and returns Inbox items to the Inbox. It is refused for one edited since, or in a month locked since.
+
+Importing a statement again, or one that overlaps, adds only what is new. The review opens from the account's page, the Inbox menu, More › Data, the sidebar, ⌘K and the month close. No badge, reminder or nudge points to it. It needs a connection, and entries waiting to be sent go first (§7.4).
+
+**Balance.** The review compares the bank's balance with the app's on the statement's last day, or on a later day whose balance the bank prints. Transactions after that day stay on top. The difference is explained line by line: rows to add, amounts to correct, transactions not on the statement (they may post later), a starting balance that is off, and what stays **unexplained**. If something does, the owner can use **Reset balance** (§6.1), prefilled with "Balance per statement, ‹date›".
+
+**Tests:** each parser runs against the owner's real files, kept locally and skipped when absent, and against synthetic statements.
 
 ### 6.9 F9: Stats (was Reports and trends)
 
@@ -650,11 +692,11 @@ Added in v0.30 (D1, D2, D11, D12, D13; UX_PLAN.md §5, U3, U4). The detailed tar
 | Desktop | 1024 px and wider (the Mac) | Grouped sidebar, keyboard shortcuts, ⌘K | Side panels beside the list; pickers as popovers |
 
 - The month, the filters, the selection and the open sheet or panel are kept in the URL: Back closes a sheet, a reload keeps the view.
-- **Phone tabs** (D1): Home · Transactions · Inbox (badge) · Wealth · More, and a round **Add transaction** button at the trailing end of the tab bar. **Wealth** has three segments: Net worth, Accounts, Investments. **More** lists Budgets, Stats and Month close (planning), Categories and Settings (setup), Backup & export and System status (data). Each tab keeps its scroll position.
-- **Mac sidebar:** **New** (`N`) and **Go to…** (⌘K), then Home, Transactions, Inbox; *Wealth*: Net worth, Accounts, Investments; *Planning*: Budgets, Stats, Month close; *Setup*: Categories, Settings, Backup & export, System status. Keys: `N` new transaction, `/` search (on Transactions it focuses the search field; elsewhere it opens ⌘K, which offers "Search transactions for …"; v0.39), ⌘K go to a page or run an action, `j`/`k` move in a list, Enter open or save, Esc close, `?` list the keys. Pages use the width (two columns, tables, list and detail side by side).
+- **Phone tabs** (D1): Home · Transactions · Inbox (badge) · Wealth · More, and a round **Add transaction** button at the trailing end of the tab bar. **Wealth** has three segments: Net worth, Accounts, Investments. **More** lists Budgets, Stats and Month close (planning), Categories and Settings (setup), Backup & export, Import statement (v0.54) and System status (data). Each tab keeps its scroll position.
+- **Mac sidebar:** **New** (`N`) and **Go to…** (⌘K), then Home, Transactions, Inbox; *Wealth*: Net worth, Accounts, Investments; *Planning*: Budgets, Stats, Month close; *Setup*: Categories, Settings, Backup & export, Import statement (v0.54), System status. Keys: `N` new transaction, `/` search (on Transactions it focuses the search field; elsewhere it opens ⌘K, which offers "Search transactions for …"; v0.39), ⌘K go to a page or run an action, `j`/`k` move in a list, Enter open or save, Esc close, `?` list the keys. Pages use the width (two columns, tables, list and detail side by side).
 - **One job per screen.** **Home** is this month's spending: spent against the total budget with the expected-by-today mark, every category with its spent, limit and pace (§6.11), a card when the Inbox has items, and the latest transactions. Account balances, net worth and investments are not on Home: they move to the Wealth area.
 - **Home's figures** (v0.34, UX_PLAN U6): in the base currency only; income is on Stats and in Transactions. No screen adds up spending by original currency any more (v0.35): transactions show their own currency, and Stats' currency view converts the totals into one currency. The categories listed are those with a limit or spending in the month, Uncategorized and Unaccounted included, ordered over budget, then over pace, then by amount; the first 8 show, and **All categories** expands the rest in place. A category's sheet shows its sub-categories (the category's own rows as "Other", D4) and latest transactions, with **Edit limit** (categories that can have one, §6.11) and **Add expense** (the form with the category set).
-- **Pages:** `/` Home · `/transactions` · `/add`, `/transactions/:id` · `/inbox` · `/net-worth` · `/accounts`, `/accounts/:id` · `/investments` (was `/portfolio`) · `/budgets` · `/stats` (was `/reports`) · `/months` · `/more` and its setup pages. `/reports…` and `/portfolio…` redirect for good, query kept.
+- **Pages:** `/` Home · `/transactions` · `/add`, `/transactions/:id` · `/inbox` · `/net-worth` · `/accounts`, `/accounts/:id` · `/investments` (was `/portfolio`) · `/budgets` · `/stats` (was `/reports`) · `/months` · `/statements` (v0.54, §6.8) · `/more` and its setup pages. `/reports…` and `/portfolio…` redirect for good, query kept.
 - **Nothing disappears:** every feature that exists stays reachable; UX_PLAN.md §5.5 lists what moved where. "Updated just now" and refresh leave the page headers: a banner shows only when offline or a refresh failed, and **Refresh** is in More and ⌘K.
 - **Number format** (D2): Indian digit grouping by default for every currency (₹12,34,567.89); International stays as a setting. Exact amounts (paise only when not whole) in lists, balances, month-close figures and prices; whole units in totals, budgets, net worth, P&L and summary tiles; compact (₹50K, ₹1.2L, ₹3.4Cr) only on chart axes and small tiles, never in lists. Never "−₹0": an amount that rounds to zero carries no sign (v0.49). A long amount never wraps. Percentages have one format (v0.49): whole ("34 %") in rows and summaries, one decimal ("34.5 %") where it matters (savings rate, P&L, allocation weights, net worth's change), "<1 %" (or "<0.1 %") for a sliver that would round to zero. Months are written "December 2026", "Dec 2026" or "December" alone, and short month names are the same everywhere ("Sep", not "Sept").
 - **Look** (D12): iOS-style surfaces on the phone (grouped lists, large titles, sheets, a floating tab bar), a calm desktop app on the Mac (flat panes, tables, side panels); the system font; the teal accent. Every category has an icon and a colour, every account its logo (§6.1, §6.2).
@@ -683,7 +725,7 @@ Added in v0.30 (D1, D2, D11, D12, D13; UX_PLAN.md §5, U3, U4). The detailed tar
                               └─ cron        FX rates (prices: on demand)
                                              │  Drizzle ORM
                                              ▼
-                                     D1 (SQLite)        R2 (optional statement archive)
+                                     D1 (SQLite)
 ```
 
 ### 7.2 Technology stack
@@ -691,7 +733,7 @@ Added in v0.30 (D1, D2, D11, D12, D13; UX_PLAN.md §5, U3, U4). The detailed tar
 | Layer | Choice | Notes |
 |---|---|---|
 | Frontend | **React + Vite + TypeScript**, **Tailwind CSS + shadcn/ui** | Installable **PWA** (vite-plugin-pwa); mobile-first |
-| Data in the UI | **TanStack Query** with its cache persisted to IndexedDB; **Dexie** local database from Phase 13 | See §7.4 |
+| Data in the UI | **TanStack Query** with its cache persisted to IndexedDB; entries not yet sent wait in a separate **outbox** on the device (Phase 13, v0.53) | See §7.4 |
 | Charts | **Recharts** (shadcn/ui charts) | |
 | Backend | **Hono** on **Cloudflare Workers** | Small Express-like framework; the same code can run on Node if we ever leave Cloudflare |
 | Database | **Cloudflare D1** (SQLite) | Managed, always on, free tier far beyond our needs |
@@ -700,8 +742,8 @@ Added in v0.30 (D1, D2, D11, D12, D13; UX_PLAN.md §5, U3, U4). The detailed tar
 | Auth | **Cloudflare Access** + Google login | No auth code in the app; free for up to 50 users |
 | Scheduled jobs | Workers **Cron Triggers** | FX (prices are fetched on demand, v0.16) |
 | Backups | `wrangler d1 export`, run weekly on the Mac by `launchd`; D1 Time Travel | See §6.10 |
-| File storage | **R2** (optional) | Only if statements are archived (§14 Q7) |
-| Scripts | Node + `tsx`; Python only if needed for messy PDFs | Run locally on the Mac |
+| Excel files | **SheetJS CE** 0.20.3, vendored in the repository (v0.54) | Reads `.xls` and `.xlsx` statements in the browser, loaded only when a file is picked. The npm registry's version is old and has known vulnerabilities |
+| Scripts | Node + `tsx` | Run locally on the Mac |
 | Tests | **Vitest** (with the Workers test pool for API tests) | Parser tests against local sample files |
 | Package manager | **pnpm** workspaces | |
 | Hosting URL | `*.workers.dev` to start | A custom domain can be added later (config change only) |
@@ -728,9 +770,10 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 ### 7.4 Data sync model
 
 - **Phase 2 (first step):** the app's query cache (TanStack Query) is saved to IndexedDB, so screens show the last-known data instantly on open and refresh in the background. Saving needs a connection.
-- **Phase 13 (full offline):** a local database (Dexie) mirrors the server. `GET /api/sync?since=<timestamp>` returns only the changed rows (including soft-deleted ones). Entries made offline are queued and sent when the device is back online. IDs are generated on the device (UUIDv7), so nothing needs remapping.
-- Throughout: the server is the source of truth. With a single user, the last write wins; no CRDTs or multi-device conflict resolution.
-- iOS can evict PWA storage; that's harmless, because the cache is rebuilt from the server.
+- **Phase 13 (offline entry, v0.53):** adding, editing and deleting a transaction, and confirming or ignoring an Inbox item, work without a connection. The entry is saved in an **outbox** on the device and sent when the app is open and connected (iOS has no Background Sync); until then it shows in lists, balances and the month's spending, marked as waiting. IDs are generated on the device (UUIDv7) and the server records an id once, so sending again never adds twice. The last three months of transactions are kept on the device for browsing. Reports, Net worth, Investments and Month close show the last figures from the server. Everything else needs a connection and says so.
+- A rejected entry (locked month, closed account, deleted elsewhere) stays on the device with its reason until the owner fixes, retries or discards it. Importing a statement, resetting a balance and locking a month wait until the outbox is empty, because they work from the server's balances.
+- Throughout: the server is the source of truth. With a single user, the last write wins (an edit sends only the fields that changed, so edits of different fields on two devices both survive); no CRDTs or multi-device conflict resolution.
+- iOS can evict PWA storage. The cache is rebuilt from the server; unsent entries can't be, so the app asks the browser for persistent storage when the first one is saved.
 
 ### 7.5 Authentication and access
 
@@ -773,7 +816,6 @@ The weekly backup runs on the Mac (§6.10), not as a Worker cron. Every job run 
 | Workers | 100,000 requests / day (reset 00:00 UTC); 10 ms CPU per request or cron run (time spent waiting on the network doesn't count); 50 subrequests per request; 5 Cron Triggers per account (re-checked 2026-12-18). Static-asset requests are free and unlimited (only `/api` requests count) | ~100 requests / day; light work only; 1 Cron Trigger (FX rates; prices are fetched on demand, v0.16) |
 | D1 | 500 MB per database (5 GB total, 10 databases); 5M rows read and 100k rows written / day; Time Travel 7 days | A few MB |
 | Cloudflare Access | Free up to 50 users. Cloudflare's setup docs say activating the Zero Trust Free plan asks for payment details, which aren't charged | 1 user + service tokens |
-| R2 (optional) | 10 GB-month storage, 1M write and 10M read operations / month, free egress (activation may ask for a payment method) | Only if statements are archived |
 | Google OAuth client | Free | Login only |
 
 Free-tier terms change. Re-check them in Phase 2 and whenever a provider announces changes.
@@ -793,7 +835,8 @@ The detailed schema goes in `DESIGN.md`. Main entities:
 | `raw_message` | Every captured SMS, as received | channel, sender, body, received_at and the phone's UTC offset, latitude/longitude, text hash, status (pending / confirmed / merged / ignored, v0.27), transaction_id. Parsed in the app, not stored parsed |
 | `message_event` | One decision on an Inbox item, append-only (v0.30, §6.7, U2) | kind (confirmed / merged / ignored / restored / unconfirmed), message ids, how they were grouped, template ids and parser version, the proposal with the text spans of each field, the result, the changed fields, confirmed from the form or the card, ignore reason, transaction |
 | `sms_template` | The owner's own regex parsing rules (Phase 9c); the built-in ones ship with the app | institution, pattern, field mapping, the bank's time zone, twin templates, active |
-| `statement_import` | One imported statement | account, period, opening, closing, parser, file hash, result counts |
+| `statement_import` | One import of a statement (v0.54): one per press of Add; neither the file nor its name | account, parser and version, file hash, period, opening, closing, number of rows |
+| `statement_line` | One statement row that was added, or linked to a transaction already in the app (v0.54): the raw record behind the transaction. Rows left alone and rows in closed months aren't stored | import, account, fingerprint (unique per account), booking date, signed amount, running balance, bank text, reference, status (added / matched), transaction |
 | `label` | Free-text label for trips and events (v0.7) | name; linked to transactions many-to-many |
 | `month_close` | One month's close | month, status (open / locked), kind (full / snapshot-only), combined with the next month (imported months), totals, legacy metrics (including the sheet's Invested, Extracted and Counted Expense for imported months), notes |
 | `account_snapshot` | Actual balance of an account at month end | month, account, balance, source (manual / statement / import) |
@@ -818,8 +861,7 @@ All money is stored as **integers in minor units, with a currency code**. All us
 - All data lives in the owner's Cloudflare account, on the owner's devices and in the owner's backup folder; nothing goes to third parties except price and FX lookups (which carry no personal data).
 - Access is gated by Cloudflare Access (Google login) plus JWT verification in the Worker.
 - No model, hosted or on-device, reads the owner's messages (v0.23): regex templates on the owner's Worker parse them.
-- Statement passwords are never stored or sent to the server.
-- Statements are parsed in the browser by default; storing the original file is opt-in.
+- Statements are read in the browser. The file and its name are never uploaded or stored; only the rows the owner adds or links are (v0.54). Password-protected files aren't opened, so no password is ever asked for.
 - The `data/` and `backups/` folders, `.dev.vars`, `.env` files and secrets are excluded from git.
 - Service tokens have the smallest possible scope and can be rotated.
 
@@ -852,7 +894,7 @@ Placed in `data/` (never committed):
 | 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 (received 2026-12-18, in `data/import/`) |
 | 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 (received 2026-12-20: the whole message history, exported from the Mac into `data/sms/`, plus pasted Mashreq samples in `data/samples/sms/`) |
 | 6 | The list of **credit cards** in use | Phase 9 |
-| 7 | **Recent statements per bank and per credit card** (PDF and/or CSV/XLS) | Phases 11–12 |
+| 7 | **Recent statements per bank and per credit card**, as the Excel file the bank gives, in `data/Statements/` | Phases 11–12 (received 2026-12-23: HDFC bank, HDFC card, Mashreq personal and business, SBI; PNB, Axis bank and the Axis Flipkart card still to come) |
 
 ## 12. Risks and mitigations
 
@@ -890,7 +932,7 @@ Placed in `data/` (never committed):
 | Q4 | Exact formulas for *Extracted Money*, *Counted Expense* and *Deficit*, and which month each sheet row describes | Phase 5 | Resolved 2026-12-18: see the legacy table (§6.4) and §6.5 |
 | Q5 | Is SMS forwarding to the Mac (Text Message Forwarding) enabled? | Phase 10 | Open |
 | Q6 | Which banks and cards send email alerts to Gmail? | Phase 10 | Resolved 2026-12-19 (v0.22): none sends one for every debit, so there is no email channel |
-| Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Default: discard |
+| Q7 | Keep copies of statements in R2, or parse and discard? | Phase 11 | Resolved 2026-12-23 (v0.54): parse and discard; neither the file nor its name is stored (decided by the agent for the owner, to review) |
 | Q8 | Are split or shared expenses needed (e.g. a bill shared with a friend)? | Phase 14 | Open |
 | Q9 | Is capital-gains or tax tracking wanted? | — | Out of scope for now |
 | Q10 | Initial category list | Phase 1 | Resolved 2026-12-17: two-level starter set (see DESIGN.md) |
@@ -1019,6 +1061,15 @@ Placed in `data/` (never committed):
 | 2026-12-19 | **Prices are fetched on demand with an Update prices button on the Portfolio page, not by Cron Triggers; the month close fetches the month's last-day prices itself** (v0.16; supersedes the scheduled price jobs of v0.14) | Owner's choice before the first deploy: an account has only 5 Cron Triggers on the free plan, and the price jobs would have taken 2. Month-end values stay exact because Yahoo (`range=1mo`) and mfapi.in (`?startDate&endDate`) serve past dates. Trade-off: current values are as fresh as the last press, with the 8.5 warning when they're old |
 | 2026-12-19 | **`other` accounts count in net worth, at a value the owner provides** (v0.15) | Owner's choice (Phase 8.7): assets outside the portfolio are part of net worth, and the app has no way to value them by itself. In the local data no `other` account is open (the closed "Imported expenses" account belongs to the expense-app import), so nothing is counted twice |
 | 2026-12-18 | **The Kite check stays minimal**: quantities are compared, averages are shown for information, and the owner fixes differences by hand, including by setting a holding to a quantity and average price | Owner's choice: the app isn't meant to be a full stock-management system. Zerodha's average is FIFO and the app's is the weighted average cost, so averages legitimately differ after a partial sell. Setting a holding by hand is how the sheet handled splits and bonuses |
+| 2026-12-23 | **Offline entry through an outbox over the cached data, instead of a Dexie copy of every table with a delta endpoint** (v0.53, §7.4; Phase 13; replaces the second step of "Caching in two steps"; decided by the agent for the owner, to review) | A full copy would repeat about 3,600 lines of server calculations in the browser and use the last of the size budget. An outbox leaves working pages as they are, needs no migration or new library, and covers what is needed offline: entering, editing, deleting and browsing recent transactions. Trade-off: offline, reports show their last figures and older months open only if they were viewed before |
+| 2026-12-23 | **Statements: parsers for HDFC bank, HDFC card, Mashreq and SBI now; PNB, Axis bank and the Axis Flipkart card when their statements arrive; no generic column picker** (v0.54, §6.8) | Owner's answer: he will provide the other statements later. A parser written and tested on a real file is reliable; one written without a sample isn't |
+| 2026-12-23 | **SBI is read from the plain Excel file the bank gives** (v0.54, §6.8) | Owner's answer: the bank's file is Excel without a password, and the Numbers file came from opening it. So there is no Numbers reader and no password prompt |
+| 2026-12-23 | **Salary from the business account into the personal one is a transfer** (v0.54, §6.8) | Owner's answer: both accounts are his. Client payments into the business account are the income and its costs are expenses; counting the salary too would count the same money twice |
+| 2026-12-23 | **The owner imports the real statements into production himself** (v0.54, §6.8) | Owner's answer. Agents test with synthetic statements only |
+| 2026-12-23 | **Statement rows go straight to the ledger, not to the Inbox** (v0.54, §6.8; decided by the agent for the owner, to review) | The review shows exactly what will be added and the owner ticks it, so sending the rows on as `pending` would mean confirming everything twice. Undo takes an import back |
+| 2026-12-23 | **Excel only, read with a vendored SheetJS 0.20.3; no PDF and no CSV** (v0.54, §6.8, §7.2; decided by the agent for the owner, to review) | Every statement provided is Excel. A PDF reader is large and there is nothing to test it on; one can be added in front of the same parsers. SheetJS is the only maintained library that reads both `.xls` and `.xlsx`; its fixes for two known vulnerabilities were never published to npm, so the official file is kept in the repository, checked by its hash |
+| 2026-12-23 | **Reset balance replaces Update value and splits the difference: a wrong start corrects the opening balance, the rest is Unaccounted** (v0.54, §6.1; decided by the agent for the owner, to review) | Imported accounts start at opening balance 0, while their months open from the sheet's balances. Recording the whole difference as Unaccounted would put years of starting error into December's spending and show an opposite gap at its close. A corrected start changes no month, tally or stats figure |
+| 2026-12-23 | **Rows in imported months are never offered, and the review never suggests removing a transaction** (v0.54, §6.8; decided by the agent for the owner, to review) | An imported month's spending is already recorded as one total, so its rows would count twice. A transaction that isn't on a statement has often just not posted yet, so the owner opens it and decides |
 
 ## 16. Glossary
 
@@ -1047,6 +1098,8 @@ Placed in `data/` (never committed):
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-23 | v0.54 | Phases 11 and 12 planned: §6.8 rewritten (Excel only, read on the device and discarded; self-check; one-to-one matching; closed months; the review adds straight to the ledger, with Undo; the balance compared and explained). §6.1: Update value becomes Reset balance, which corrects a wrong starting balance separately from what is unaccounted; the account page gains Statement. §6.4: Import statement on the balance rows. §6.7 channel table, §7.1, §7.2 and §7.7 (SheetJS in, R2 out), §8 (`statement_import`, `statement_line`), §9, §11, Q7 resolved, decision log. |
+| 2026-12-23 | v0.53 | Phase 13 planned as offline entry with an outbox (§7.2, §7.4, decision log): no Dexie, no delta endpoint, no migration. |
 | 2026-12-17 | v0.1 | First draft, summarising the initial brainstorm |
 | 2026-12-17 | v0.2 | Roadmap replaced by milestones A–E and phases 1–14, detailed in IMPLEMENTATION_PLAN.md. Backups moved to the Mac. Free-tier figures corrected (D1 per-database size, Time Travel ~7 days, Workers CPU limit). Implied-spend formula sign fixed and precise tally definitions added. Adjustments and card payments clarified. UI libraries chosen. MF price source order swapped. Inputs and open questions mapped to phases. |
 | 2026-12-17 | v0.3 | Opening-date rule for account balances (§6.1). Q10 resolved: two-level starter categories. |

@@ -28,6 +28,8 @@ const report = async (query: string) => (await api<Report>('GET', `/reports?${qu
 
 beforeEach(async () => {
   for (const table of [
+    'statement_lines',
+    'statement_imports',
     'transaction_labels',
     'labels',
     'transactions',
@@ -527,9 +529,37 @@ describe('GET /api/export/:table and the backup', () => {
   it('round trip: export → SQL → an emptied database → identical rows', async () => {
     const { bank } = await importedScenario();
     const trip = (await api<{ id: string }>('POST', '/labels', { name: "Mum's trip" })).body;
-    await spend(bank.id, '2019-05-20', 600_00, 'Travel', {
+    const travel = await spend(bank.id, '2019-05-20', 600_00, 'Travel', {
       labelIds: [trip.id],
       note: 'Line one\nit’s "quoted"; done',
+    });
+    // A statement's import and line travel with the backup (SPEC §6.8, v0.54).
+    const stamps = { created_at: NOW, updated_at: NOW };
+    await insert('statement_imports', {
+      id: 'import-1',
+      account_id: bank.id,
+      parser: 'hdfc-bank',
+      parser_version: 1,
+      file_hash: 'a'.repeat(64),
+      period_from: '2019-05-01',
+      period_to: '2019-05-31',
+      opening_balance: 1_000_00,
+      closing_balance: 400_00,
+      row_count: 1,
+      ...stamps,
+    });
+    await insert('statement_lines', {
+      id: 'line-1',
+      import_id: 'import-1',
+      account_id: bank.id,
+      fingerprint: '2019-05-20|-60000|40000|travel shop|1',
+      date: '2019-05-20',
+      amount: -600_00,
+      balance: 400_00,
+      description: 'TRAVEL SHOP',
+      status: 'matched',
+      transaction_id: travel.body.id,
+      ...stamps,
     });
 
     const exportAll = async (): Promise<ExportedTable[]> => {
@@ -558,6 +588,8 @@ describe('GET /api/export/:table and the backup', () => {
     const after = await exportAll();
     expect(after).toEqual(before);
     expect(after.find((t) => t.table === 'transaction_labels')!.rows.length).toBe(1);
+    expect(after.find((t) => t.table === 'statement_imports')!.rows.length).toBe(1);
+    expect(after.find((t) => t.table === 'statement_lines')!.rows.length).toBe(1);
   });
 });
 

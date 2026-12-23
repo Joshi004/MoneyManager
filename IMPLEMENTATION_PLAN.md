@@ -40,9 +40,9 @@ It has two readers:
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
 | 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ✅, 10c ⬜ | 10a, 10b: 2026-12-21 |
-| 11 | Statement import: framework and first parser | D | L | ⬜ | |
-| 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
-| 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
+| 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🟨 | |
+| 12 | Statement parsers beyond the first (12a–12c; three wait for samples) | D | S each | ⬜ | |
+| 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🟨 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
 
@@ -157,7 +157,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. ✅ `other` accounts count in net worth at a value you provide (2026-12-19). Approve the deploys. |
 | 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Approve the 9a deploy. Then add your credit cards as accounts (SPEC Q1), your debit cards on their bank accounts, and each account's last 4 digits and the names on it. |
 | 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac, grant Full Disk Access to the terminal app you run the sweep from, and enter the token in the sweep's menu. |
-| 11–12 | Put recent statements for each bank and card into `data/samples/statements/`. Type PDF passwords when asked (they're never stored). |
+| 11–12 | ✅ Statements for HDFC bank, HDFC card, Mashreq (personal, business) and SBI put into `data/Statements/` (2026-12-23). Later: PNB, Axis bank and the Axis Flipkart card, as the Excel file the bank gives. Approve the migration and deploy, then import the real files yourself. |
 | 13–14 | Pick which extras you want. |
 
 ---
@@ -1269,113 +1269,151 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 
 ---
 
-## Phase 11: Statement import (framework and first parser)
+## Phase 11: Statement import (framework, review and Reset balance)
 
-**Status:** ⬜ · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
+**Status:** 🟨 · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
 
 ### In plain words
-You upload a bank or card statement (PDF, CSV or Excel). The app reads it **in your browser**, so the file isn't uploaded. A password-protected PDF asks for its password, which isn't stored. The app checks that the opening balance plus the transactions equals the closing balance, then shows three lists:
-- already in the app (e.g. captured from SMS)
-- new, to add
-- in the app but not on the statement, to check
+You pick a bank or card statement, as the Excel file your bank gives you. The app reads it **in your browser**: the file isn't uploaded or kept. It checks that the statement adds up, then shows what it would add before anything is saved:
+- to add: rows the app doesn't have yet, and ones waiting in the Inbox
+- to check: an estimated amount the bank charged differently, a possible match, a transfer of which only one side is recorded
+- in the app but not on the statement
+- already in the app, and closed months (nothing to do)
 
-The statement's closing balance can fill in the month-end close. This phase builds the machinery plus a parser for your most-used bank; Phase 12 adds the rest one by one.
+**Add** records the ticked rows, with Undo. Statements are optional: import one whenever you like, for any period, or never. If the app's balance still differs from the bank's, the review explains why, and **Reset balance** puts it right.
 
 ### 🙋 Your actions
-- **Before:** put 2–3 recent statements for the first bank into `data/samples/statements/<bank>/`, and tell the agent which bank to start with (suggested: the one with the most transactions). Decide whether copies of statements should be kept in the cloud (SPEC Q7; default: no).
-- **During:** type the PDF password when the agent's local test asks for it.
-- **After:** run 🧪.
+- ✅ **Before:** statements put into `data/Statements/`; questions answered (SPEC decision log, 2026-12-23).
+- **After:** approve the migration and deploy, import your real statements yourself, run 🧪. Keep SBI's original Excel file: only a Numbers copy of it has been seen so far.
 
 ### Scope
-**In:** parser interface and registry; PDF/CSV/XLS reading; self-check; first parser; upload and reconciliation screens; import history; filling month-end balances.
+**In:** reading `.xls` and `.xlsx`; parser interface and registry; self-check; matching against the ledger and the Inbox; the review screen with Undo; recent imports; Reset balance (replaces Update value); comparing and explaining the balance; filling a month's closing balance. HDFC bank is the first parser; HDFC card, Mashreq and SBI are Phase 12 but built with 11b, since they share its helpers.
 
-**Out:** other banks' parsers (12) · CAS import (14).
+**Out:** PDF and CSV · password-protected files · a generic column picker · PNB, Axis bank and the Axis Flipkart card (12d–12f, waiting for statements) · reminders to import · CAS import (14).
 
 ### 🤖 Agent checklist
-- [ ] 11.1 Parser interface in `packages/parsers/statements`, as in SPEC §6.8: `detect` and `parse` → `{ account hint, period, opening, closing, transactions[] }`; a registry; auto-detection.
-- [ ] 11.2 PDF text extraction with pdf.js, keeping text positions (for table columns), with password support. CSV and XLS(X) reading.
-- [ ] 11.3 Self-check: opening + Σ transactions = closing. A failure blocks the import and names the parser.
-- [ ] 11.4 First parser for the chosen bank. Tests against the owner's samples (from `data/`, skipped if absent) plus a synthetic fixture.
-- [ ] 11.5 Upload screen (Mac and iPhone): pick a file → enter the password if needed → parse in the browser → reconciliation view (matched / new / missing) → confirm. New items are added as `pending`, with a "Confirm all" button.
-- [ ] 11.6 A `statement_imports` table (account, period, opening, closing, parser, file hash; never the file itself unless Q7 says to keep it), so the same statement can't be imported twice.
-- [ ] 11.7 If the statement period ends at month end, offer to fill that month's actual closing balance in the month-end close (source: statement). Since UX_PLAN U14 the close is a checklist: the offer goes into `BalanceRow` (`components/month-close/balance-section.tsx`) as **Import statement** beside **Matches**, and the balance saves through `useSaveSnapshots` like a typed one.
-- [ ] 11.8 Optional: `pnpm import:statement <file>`, to run a parser locally over many files (bulk history).
-- [ ] 11.9 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+**11a Contract**
+- [x] 11a.1 SPEC v0.54 (§6.1, §6.4, §6.7, §6.8, §8, §9, Q7, decision log) and this plan.
+- [x] 11a.2 Request schemas and response types for every endpoint in `packages/core/src/statements.ts`, with tests of their limits.
+- [x] 11a.3 Parser, matching and balance-explanation types in `packages/parsers/src/statements/types.ts`, exported as `@mm/parsers/statements`.
+- [x] 11a.4 SheetJS 0.20.3 vendored in `packages/parsers/vendor/` after comparing its SHA-256; in no eager web chunk.
+- [x] 11a.5 Tables `statement_imports` and `statement_lines` (migration `0013`), in the backup's table list.
+
+**11b Reader and HDFC bank** (with 12a–12c)
+- [ ] 11b.1 `readTables` for `.xls` and `.xlsx`: text kept as text, real dates as `YYYY-MM-DD`, limits of 5 MB and 2,000 rows; `.numbers`, PDF, password-protected and unknown files refused with a helpful sentence.
+- [ ] 11b.2 Shared cell helpers (money without floats, dates, broken words), registry and detection, fingerprints.
+- [ ] 11b.3 Self-check that names the row or total that disagrees.
+- [ ] 11b.4 HDFC bank parser. Tests: a builder of synthetic `.xls` and `.xlsx` statements, one test per known trap, and the owner's files from `data/Statements/` (skipped if absent; counts and booleans only).
+
+**11c Matching**
+- [ ] 11c.1 `reconcile`: tiers and states of SPEC §6.8, strictly one-to-one, closed months, account matching.
+- [ ] 11c.2 Drafts for new rows: date, type, other account, category.
+- [ ] 11c.3 `align`: the lines that explain the balance difference. Property test: they add up to it. Reconciling a statement against the ledger it produced gives no new rows.
+
+**11d Statement API**
+- [ ] 11d.1 `GET /api/statements`, `GET /api/statements/lines`, `POST /api/statements/import` (at most 25 rows, all or nothing, effect must equal the row's amount, locked and imported months refused), `POST /api/statements/:id/undo`.
+- [ ] 11d.2 `PUT /api/months/:month/snapshots` accepts `source` per balance.
+- [ ] 11d.3 Query count for 25 rows logged and under 15 (R19; D1 allows 50).
+
+**11e Reset balance**
+- [ ] 11e.1 Core `balanceReset`: the split between the starting balance and Unaccounted (SPEC §6.1). Tested: after a reset the balance on that day is the bank's, and no month's figures change through the starting part.
+- [ ] 11e.2 `GET /api/accounts/:id/balance`, `POST /api/accounts/:id/value` and its undo.
+- [ ] 11e.3 The sheet (outside the main chunk), its preview in words, Undo; E2E 35, and 15, 28 and 29 adjusted for the label only.
+
+**11f Review screen**
+- [ ] 11f.1 `/statements`: pick, review, add in groups of 25, done with Undo; every state of SPEC §6.8; separate phone and Mac layouts; keyboard.
+- [ ] 11f.2 Entry points: account page, Inbox menu, More, sidebar, ⌘K.
+- [ ] 11f.3 `check-bundle.mjs`: a budget of its own for the SheetJS chunk (135 kB). E2E 36 and screens.
+
+**11g Balance on the review, month close, finish**
+- [ ] 11g.1 Balance card on the review: compare, explain, Reset balance.
+- [ ] 11g.2 **Import statement** in `BalanceRow` (`components/month-close/balance-section.tsx`); "Use ₹X as ‹Month›'s closing balance" saved through `useSaveSnapshots` with source `statement`.
+- [ ] 11g.3 DESIGN.md, README.md, Definition of Done, completion records of 11 and 12.
+- [ ] 11g.4 🙋 Deploy with approval (migration `0013`; backup first, R7).
 
 ### 🧪 How you verify
-1. Import last month's statement for the first bank → the self-check passes, and the number of transactions equals the statement's.
-2. Transactions captured earlier by SMS show as matched, not duplicated.
-3. Import the same statement again → the app says it's already imported.
-4. Close that month using the statement's closing balance → that account's unaccounted amount is ₹0, or a small amount you can explain.
-5. *(Local test)* Change one number in a copy of a CSV statement and import it → the self-check fails with a clear message.
+1. Import the current HDFC statement → it adds up, and the number of rows equals the statement's.
+2. Transactions captured by SMS or entered by hand show under "Already in the app", not "To add".
+3. Press Add, then Undo → the list, the balance and the Inbox are as before. Add again.
+4. Import the same file again → "All N rows are already in the app".
+5. Import both Mashreq statements → the salary between them is one transfer.
+6. If the balance differs, read the explanation and use Reset balance → the review says "Matches".
+7. At the end of December, close the month with Import statement → the row reads Matched.
+8. *(Local test)* Change one amount in a copy of a statement and import it → it is refused and the row is named.
 
 ### Completion record
 - Completed on:
 - What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
+- New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
+- Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
+- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested.
 - Known issues / follow-ups:
 - Notes for the next phase:
 - Owner verified on:
 
 ---
 
-## Phase 12: Remaining statement parsers
+## Phase 12: Statement parsers beyond the first
 
-**Status:** ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11
+**Status:** ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11 (11a for 12a–12c, which are built with 11b)
 
 ### In plain words
-One small sub-phase per remaining bank or card (PNB, HDFC, Axis, SBI, Mashreq and each credit card). Each one adds a parser that uses the machinery from Phase 11. You can do them in any order, and stop at any point.
+One small sub-phase per remaining bank or card. Each adds a parser that uses the machinery from Phase 11: one file, one entry in the registry and one synthetic fixture. The other three follow when you have their statements; nothing else waits for them.
 
 ### 🙋 Your actions
-- **Before each sub-phase:** put 2–3 statements for that bank or card into `data/samples/statements/<name>/`.
+- ✅ **12a–12c:** statements received (2026-12-23).
+- **12d–12f, whenever you like:** put one or two recent statements, as the Excel file the bank gives, into `data/Statements/` and ask for the parser.
 
 ### Sub-phases
-*(At the start of Phase 12, the agent fills this table from the owner's list of banks and cards.)*
 
 | Sub-phase | Bank / card | Format | Status | Verified on |
 |---|---|---|---|---|
-| 12a | | | ⬜ | |
-| 12b | | | ⬜ | |
-| 12c | | | ⬜ | |
+| 12a | HDFC credit card (billed statement) | `.xls` | ⬜ | |
+| 12b | Mashreq personal and business (one parser) | `.xlsx` | ⬜ | |
+| 12c | SBI | Excel, no password (seen only as a Numbers copy) | ⬜ | |
+| 12d | PNB | | ⬜ waiting for the owner's statements | |
+| 12e | Axis bank | | ⬜ waiting for the owner's statements | |
+| 12f | Axis Flipkart card | | ⬜ waiting for the owner's statements | |
 
 ### 🤖 Checklist for each sub-phase
-- [ ] Detect and parse; the self-check passes on every sample.
-- [ ] Tests: real samples from `data/` (skipped if absent) plus a committed synthetic fixture.
-- [ ] Credit cards: the statement balance is the amount owed; payments received match the bank-side card-payment transfers; foreign-currency lines keep their original amount and currency.
+- [ ] Detect and parse; the self-check passes on every sample, and the parser recognises only its own files.
+- [ ] Tests: the owner's files from `data/Statements/` (skipped if absent) plus synthetic statements, one test per known trap.
+- [ ] Credit cards: the balance is the amount owed; payments received match the bank-side card-payment transfers; foreign-currency lines keep their original amount and currency.
 - [ ] DESIGN.md's parser list updated; a line in the table above.
 
 ### 🧪 How you verify (each sub-phase)
-1. Import the latest statement → the self-check passes, and the transaction count matches.
-2. SMS-captured transactions show as matched, not duplicated.
-3. 🎉 **Milestone D** (after the last sub-phase): month-end close is mostly "import statements, confirm, lock".
+1. Import the latest statement → it adds up, and the number of rows matches.
+2. Transactions captured by SMS show as already in the app, not duplicated.
+3. 🎉 **Milestone D** (after 12a–12c): month-end close is mostly "confirm, import a statement where it helps, lock".
 
 ---
 
 # Milestone E: Polish
 
-## Phase 13: Offline-first (local database and offline entries)
+## Phase 13: Offline-first (entries made offline, sent by themselves)
 
-**Status:** ⬜ · **Milestone:** E · **Size:** M · **Depends on:** Phase 2 (can move earlier if offline entry matters to you sooner)
+**Status:** 🟨 · **Milestone:** E · **Size:** M · **Depends on:** Phase 2
 
 ### In plain words
-The app keeps a full copy of your data on each device and only downloads what changed, so it opens instantly and works without signal. You can add expenses offline, say in a lift or on a flight. They're saved on the phone and sent automatically when you're back online.
+The app opens instantly and works without signal. You can add, edit and delete transactions offline, say in a lift or on a flight, and confirm or ignore Inbox items. They're saved on the phone and sent automatically when the app is open and you're back online. An entry the server refuses stays visible until you fix or discard it. The last three months of transactions can be browsed offline; reports show their last figures.
 
 ### 🙋 Your actions
 - **After:** run 🧪.
 
 ### Scope
-**In:** delta-sync endpoint; local database; write queue; conflict handling; sync status.
+**In:** an outbox on the device, waiting entries shown in lists, balances and spending, an offline window of three months, saving an id only once on the server, sync status and Sync now.
 
-**Out:** sharing data between users (not planned).
+**Out:** a delta endpoint and a local copy of every table (SPEC v0.53) · offline reports · sharing data between users (not planned).
 
 ### 🤖 Agent checklist
-- [ ] 13.1 `GET /api/sync?since=<timestamp>` returns the changed rows of every table, including soft-deleted ones (so devices remove them). Indexes on `updated_at`.
-- [ ] 13.2 A local database with Dexie mirroring the tables. The hooks in `src/data/` read from it; thanks to R18, screens don't change.
-- [ ] 13.3 Write queue: saves go to the local database and a queue first, are sent when online, and are retried with backoff. IDs are generated on the device (UUIDv7), so nothing needs remapping.
-- [ ] 13.4 Conflicts: the last write wins, by `updated_at`. If the server rejects an item (for example, it's in a locked month), the device shows a visible error on that item.
-- [ ] 13.5 A sync status indicator (synced / N waiting / offline / error) and a "Sync now" button.
-- [ ] 13.6 Tests: delta sync, deletes, queue replay, conflicts. 🙋 Deploy with approval. DESIGN.md, Definition of Done, completion record.
+- [x] 13.1 SPEC §7.2, §7.4, decision log, changelog; this scope in the plan.
+- [x] 13.2 (13a) A known id answers 200 on create and confirm; labels in the create batch.
+- [x] 13.3 (13b) Outbox operations, folding, overlay and filters in core, with filter cases shared with the API's tests.
+- [ ] 13.4 (13c) Outbox store, one write path, runner, offline window, overlay in the hooks; an HTML 5xx is no longer read as an expired session.
+- [ ] 13.5 (13d) Banner, sync sheet, row marks, Sync now in More and ⌘K, form and backup messages.
+- [ ] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
+- [ ] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
+- [ ] 13.8 Deploy. DESIGN.md, README, Definition of Done, completion record.
 
 ### 🧪 How you verify
 1. Turn on Airplane Mode on the iPhone → add two expenses → they show in the app, with "2 waiting".
@@ -1480,6 +1518,8 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Phases 11 and 12 replanned (SPEC v0.54): Excel only, a review that adds straight to the ledger, Reset balance; sub-phases 11a–11g, with the parsers 12a–12c built alongside 11b; PNB, Axis bank and the Axis Flipkart card wait for the owner's statements |
+| 2026-12-23 | Phase 13 replanned (SPEC v0.53): an outbox over the cached data instead of a full local copy with delta sync; sub-phases 13a–13e |
 | 2026-12-23 | Milestone F built: U0–U16 🔍 in UX_PLAN.md (U3 🟨 for the owner's logo files and the Drawer trial), awaiting the owner's review and the deploys. Phase 14's "Worker CPU" gains the requests to measure after U6–U14; a new list, "Milestone F follow-ups (owner's feedback round)", under Phase 14 |
 | 2026-12-21 | Milestone F, the UX overhaul (SPEC v0.30): phases U0–U16 planned in UX_PLAN.md, with one row in the status dashboard; the owner accepted D1–D15 as recommended (U0). Phase 14's Budgets item moved to U5 |
 | 2026-12-21 | Phase 10b ✅ on the owner's word |

@@ -7,7 +7,8 @@
  *                    text within 24 hours is stored once (v0.27)
  * - GET  /           pending messages, those decided in the last 3 days (a late twin finds its
  *                    partner), and each payee's last confirmed category
- * - POST /confirm    create the transaction and mark its messages, in one batch
+ * - POST /confirm    create the transaction and mark its messages, in one batch; a transaction id
+ *                    already recorded answers 200 with the stored row (v0.53)
  * - POST /confirm-many  Confirm all ready: up to 25 items, all or nothing, in one batch (v0.38)
  * - POST /unconfirm  Undo of Confirm: delete those transactions, messages back to pending (v0.38)
  * - POST /merge      link messages to an existing transaction (fills its time and place)
@@ -44,7 +45,7 @@ import type { z } from 'zod';
 import { messageEvents, rawMessages, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
-import { loadTransaction, setTransactionLabels } from '../lib/labels';
+import { loadTransaction, recordedTransaction } from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
 import { liveTradeOf, tradeStatements } from '../lib/trades';
 import { createTransaction, loadBatchContext, prepareTransaction } from '../lib/transactions';
@@ -230,6 +231,9 @@ inboxRoute.get('/', async (c) => {
 inboxRoute.post('/confirm', validate('json', InboxConfirmSchema), async (c) => {
   const { messageIds, transaction, event } = c.req.valid('json');
   const db = getDb(c.env.DB);
+  // Sent again: its messages are no longer pending, so this comes before that check.
+  const recorded = await recordedTransaction(db, transaction.id);
+  if (recorded) return c.json(recorded, 200);
   const ids = await pendingMessages(db, messageIds);
   const id = transaction.id ?? newId();
   const now = nowIso();
@@ -274,7 +278,6 @@ inboxRoute.post('/confirm-many', validate('json', InboxConfirmManySchema), async
   const ctx = await loadBatchContext(db, c.env, saved);
   const now = nowIso();
   const statements: BatchItem<'sqlite'>[] = [];
-  const labels: { id: string; labelIds: string[] }[] = [];
   for (const [n, item] of items.entries()) {
     const transaction = saved[n]!;
     let prepared;
@@ -285,7 +288,6 @@ inboxRoute.post('/confirm-many', validate('json', InboxConfirmManySchema), async
       const what = transaction.merchant?.trim() || `Item ${n + 1}`;
       throw new DomainError(e.code, `${what}: ${e.message}`, e.field);
     }
-    if (prepared.labelIds?.length) labels.push({ id: prepared.id, labelIds: prepared.labelIds });
     statements.push(
       ...prepared.statements,
       db
@@ -306,7 +308,6 @@ inboxRoute.post('/confirm-many', validate('json', InboxConfirmManySchema), async
     );
   }
   await db.batch(statements as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
-  for (const l of labels) await setTransactionLabels(db, l.id, l.labelIds);
   return c.json({ transactionIds: saved.map((t) => t.id) } satisfies InboxConfirmManyResult, 201);
 });
 

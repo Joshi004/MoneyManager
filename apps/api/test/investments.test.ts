@@ -4,7 +4,7 @@ import type {
   SpendingResponse,
   Transaction,
 } from '@mm/core';
-import { addMonths, currentMonth } from '@mm/core';
+import { addMonths, currentMonth, newId } from '@mm/core';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DAY, MONTH, api, categoryId, createAccount, createTxn } from './helpers';
@@ -374,5 +374,18 @@ describe('the month tally', () => {
       countedExpense: 0,
     });
     expect(d.tally.legacy.realizedPassiveIncome).toBe(750_00);
+  });
+});
+
+describe('a buy sent twice (SPEC v0.53)', () => {
+  it('is recorded once, with one trade', async () => {
+    const id = newId();
+    const first = await buy({ id });
+    expect(first.status).toBe(201);
+    const again = await buy({ id });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(await liveTrades(id)).toHaveLength(1);
+    expect(await folioOf(F_ALPHA)).toMatchObject({ quantity: 14_000 });
   });
 });

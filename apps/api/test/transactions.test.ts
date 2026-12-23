@@ -1,3 +1,5 @@
+import { newId } from '@mm/core';
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { api, categoryId, createAccount, createTxn, MONTH } from './helpers';
 
@@ -234,5 +236,77 @@ describe('transactions', () => {
     expect((await get('q=june rent')).length).toBe(1);
     expect(await get('limit=2')).toHaveLength(2);
     expect((await api('GET', '/transactions?month=2026-13')).status).toBe(400);
+  });
+});
+
+/** Sent again with the same id (a lost answer, a second tab): SPEC v0.53. */
+describe('an id is recorded once', () => {
+  const storedRow = (id: string) =>
+    env.DB.prepare('SELECT * FROM transactions WHERE id = ?').bind(id).all();
+
+  async function sent(date = '2026-12-10') {
+    const account = await createAccount({ openingDate: '2026-01-01' });
+    const body = {
+      id: newId(),
+      type: 'expense',
+      accountId: account.id,
+      amount: 100_00,
+      categoryId: categoryId('Food'),
+      merchant: 'Cafe',
+      date,
+    };
+    const first = await createTxn(body);
+    expect(first.status).toBe(201);
+    expect(first.body.id).toBe(body.id);
+    return { body, first: first.body };
+  }
+
+  it('answers 201, then 200 with the stored row, and keeps one row', async () => {
+    const { body, first } = await sent();
+    const before = (await storedRow(body.id)).results;
+    const again = await createTxn(body);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first);
+    const after = (await storedRow(body.id)).results;
+    expect(after).toHaveLength(1);
+    expect(after).toEqual(before);
+  });
+
+  it('keeps a later edit, and checks no rule', async () => {
+    const { body } = await sent();
+    await api('PATCH', `/transactions/${body.id}`, { amount: 250_00, note: 'edited' });
+    const again = await createTxn(body);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ amount: 250_00, note: 'edited' });
+    // A body that would now break a rule still gets the stored row.
+    const broken = await createTxn({ ...body, categoryId: null });
+    expect(broken.status).toBe(200);
+    expect(broken.body).toMatchObject({ amount: 250_00 });
+  });
+
+  it('does not bring back a deleted one', async () => {
+    const { body } = await sent();
+    expect((await api('DELETE', `/transactions/${body.id}`)).status).toBe(204);
+    const again = await createTxn(body);
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(body.id);
+    expect(again.body.deletedAt).not.toBeNull();
+    expect((await api('GET', `/transactions/${body.id}`)).status).toBe(404);
+    expect((await storedRow(body.id)).results).toHaveLength(1);
+  });
+
+  it('answers in a month locked since, where a new one is refused', async () => {
+    const { body, first } = await sent('2026-09-10');
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO month_closes (id, month, status, kind, unlock_log_json, created_at, updated_at)
+       VALUES (?, '2026-09', 'locked', 'full', '[]', ?, ?)`,
+    )
+      .bind(newId(), now, now)
+      .run();
+    const again = await createTxn(body);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first);
+    expect((await createTxn({ ...body, id: newId() })).status).toBe(409);
   });
 });

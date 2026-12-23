@@ -31,7 +31,9 @@ import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import {
   hasLabel,
+  labelStatements,
   loadTransaction,
+  recordedTransaction,
   setTransactionLabels,
   transactionWithLabels,
   withLabels,
@@ -137,9 +139,16 @@ transactionsRoute.get('/:id', async (c) => {
   return c.json({ ...row, sourceMessages } satisfies TransactionDetail);
 });
 
+/**
+ * An id is recorded once (SPEC v0.53): sent again (a lost answer, a second tab), it answers 200
+ * with the stored row, even edited, deleted or in a month locked since, and writes nothing.
+ */
 transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c) => {
+  const input = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const id = await createTransaction(db, c.env, c.req.valid('json'));
+  const recorded = await recordedTransaction(db, input.id);
+  if (recorded) return c.json(recorded, 200);
+  const id = await createTransaction(db, c.env, input);
   return c.json(await respond(db, id), 201);
 });
 
@@ -179,6 +188,7 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
     existingTrade,
     now,
   );
+  const labels = labelIds ? await labelStatements(db, existing.id, labelIds, now) : [];
 
   const [update] = [
     db
@@ -208,8 +218,7 @@ transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async
       })
       .where(eq(transactions.id, existing.id)),
   ];
-  await db.batch([update, ...trade]);
-  if (labelIds) await setTransactionLabels(db, existing.id, labelIds);
+  await db.batch([update, ...trade, ...labels]);
   return c.json(await respond(db, existing.id));
 });
 

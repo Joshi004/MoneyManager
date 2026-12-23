@@ -3,6 +3,7 @@
  * transaction's set. Queries avoid long `IN (…)` lists: D1 allows at most 100 bound parameters.
  */
 import { newId, nowIso, validationError, type LabelRef } from '@mm/core';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { and, eq, getTableColumns, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { labels, trades, transactionLabels, transactions, type TransactionRow } from '../db/schema';
 import type { Db } from './db';
@@ -75,24 +76,46 @@ export async function loadTransaction(
 }
 
 /**
- * Replace a transaction's labels with `labelIds` (at most 20, so the `IN` lists stay small).
+ * The stored row for an id the client chose, deleted or not: a create sent again answers with it
+ * and writes nothing (SPEC v0.53). Undefined when the id is new, or when none was given.
+ */
+export async function recordedTransaction(
+  db: Db,
+  id: string | undefined,
+): Promise<TransactionWithLabels | undefined> {
+  if (!id) return undefined;
+  const [row] = await db
+    .select(transactionWithLabels)
+    .from(transactions)
+    .where(eq(transactions.id, id));
+  return row ? withLabels(row) : undefined;
+}
+
+/**
+ * The statements that replace a transaction's labels with `labelIds` (at most 20, so the `IN`
+ * lists stay small), for the batch that writes the transaction, after its insert. The labels are
+ * checked first: an unknown one throws before anything is written. `known` are the live labels'
+ * ids when a batch has loaded them already.
  * Links are soft-deleted (R15); attaching a label again clears `deleted_at` on its old link.
  * No month-lock check here: callers decide (labels may change in locked months, SPEC v0.9).
  */
-export async function setTransactionLabels(
+export async function labelStatements(
   db: Db,
   transactionId: string,
   labelIds: readonly string[],
-): Promise<void> {
+  now: string,
+  known?: ReadonlySet<string>,
+): Promise<[BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]> {
   const ids = [...new Set(labelIds)];
-  if (ids.length > 0) {
+  if (known) {
+    if (ids.some((id) => !known.has(id))) throw validationError('Unknown label', 'labelIds');
+  } else if (ids.length > 0) {
     const found = await db
       .select({ id: labels.id })
       .from(labels)
       .where(and(inArray(labels.id, ids), isNull(labels.deletedAt)));
     if (found.length !== ids.length) throw validationError('Unknown label', 'labelIds');
   }
-  const now = nowIso();
   const detach = db
     .update(transactionLabels)
     .set({ deletedAt: now, updatedAt: now })
@@ -112,5 +135,14 @@ export async function setTransactionLabels(
         set: { deletedAt: null, updatedAt: now },
       }),
   );
-  await db.batch([detach, ...attach]);
+  return [detach, ...attach];
+}
+
+/** Replace a transaction's labels on their own (`PUT …/labels`). */
+export async function setTransactionLabels(
+  db: Db,
+  transactionId: string,
+  labelIds: readonly string[],
+): Promise<void> {
+  await db.batch(await labelStatements(db, transactionId, labelIds, nowIso()));
 }

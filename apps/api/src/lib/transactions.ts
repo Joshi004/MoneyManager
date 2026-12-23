@@ -16,13 +16,14 @@ import {
   type TxnDraft,
 } from '@mm/core';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   accounts,
   categories,
   folios,
   instruments,
+  labels,
   transactions,
   type AccountRow,
   type CategoryRow,
@@ -31,7 +32,7 @@ import {
 import type { AppEnv } from '../env';
 import type { Db } from './db';
 import { currentCross, currentRates, resolveBase, type CurrentRates } from './fx';
-import { setTransactionLabels } from './labels';
+import { labelStatements } from './labels';
 import { assertMonthsOpen } from './months';
 import { readSettings } from './settings';
 import { tradeStatements } from './trades';
@@ -114,22 +115,23 @@ export async function derivedAmounts(
   return { currency: account.currency, counterAmount, ...base };
 }
 
-/** A new transaction's statements, ready for a batch, and the labels to set after it. */
+/** A new transaction's statements (its trade's and labels' too), ready for a batch. */
 export interface PreparedTransaction {
   id: string;
   statements: BatchItem<'sqlite'>[];
-  labelIds: string[] | undefined;
 }
 
 /**
  * What a batch of new transactions needs, loaded once (Confirm all ready, SPEC v0.38): their
- * accounts and categories, the base currency and, when any has a foreign side, the current
- * rates. A handful of queries for up to 25 transactions, within D1's 50 per request.
+ * accounts and categories, the live labels when any has labels, the base currency and, when any
+ * has a foreign side, the current rates. A handful of queries for up to 25 transactions, within
+ * D1's 50 per request.
  * Throws 409 when any falls in a locked month, before anything is written.
  */
 export interface BatchContext {
   accounts: Map<string, AccountRow>;
   categories: Map<string, CategoryRow>;
+  labelIds: ReadonlySet<string>;
   baseCurrency: string;
   rates: CurrentRates | null;
 }
@@ -147,12 +149,15 @@ export async function loadBatchContext(
     ...new Set(inputs.flatMap((t) => [t.accountId, t.counterAccountId ?? null]).filter(isId)),
   ];
   const categoryIds = [...new Set(inputs.map((t) => t.categoryId ?? null).filter(isId))];
-  const [accountRows, categoryRows, settingsNow] = await Promise.all([
+  const [accountRows, categoryRows, labelRows, settingsNow] = await Promise.all([
     accountIds.length
       ? db.select().from(accounts).where(inArray(accounts.id, accountIds))
       : Promise.resolve([]),
     categoryIds.length
       ? db.select().from(categories).where(inArray(categories.id, categoryIds))
+      : Promise.resolve([]),
+    inputs.some((t) => t.labelIds?.length)
+      ? db.select({ id: labels.id }).from(labels).where(isNull(labels.deletedAt))
       : Promise.resolve([]),
     readSettings(db),
   ]);
@@ -168,6 +173,7 @@ export async function loadBatchContext(
   return {
     accounts: byId,
     categories: new Map(categoryRows.map((c) => [c.id, c])),
+    labelIds: new Set(labelRows.map((l) => l.id)),
     baseCurrency: base,
     rates: foreign.size > 0 ? await currentRates(db, env, base, [...foreign, base]) : null,
   };
@@ -176,7 +182,8 @@ export async function loadBatchContext(
 const isId = (v: string | null | undefined): v is string => typeof v === 'string' && v !== '';
 
 /**
- * Validate a new transaction and build its statements (and its trade's), without writing.
+ * Validate a new transaction and build its statements (its trade's and labels' too), without
+ * writing.
  * With `ctx` (a batch) the rules run on what the context loaded; fund buys and sells are not
  * batched (they need their folio and holding). Without it, as `createTransaction` always did.
  */
@@ -240,9 +247,11 @@ export async function prepareTransaction(
         undefined,
         now,
       );
+  const labelled = labelIds?.length
+    ? await labelStatements(db, id, labelIds, now, ctx?.labelIds)
+    : [];
   return {
     id,
-    labelIds,
     statements: [
       db.insert(transactions).values({
         ...row,
@@ -255,13 +264,15 @@ export async function prepareTransaction(
         deletedAt: null,
       }),
       ...trade,
+      ...labelled,
     ],
   };
 }
 
 /**
- * Validate and write a new transaction (and its trade) in one batch, with `extra` statements in
- * the same batch (the Inbox marks its messages there). Labels are set afterwards. Returns the id.
+ * Validate and write a new transaction, its trade and its labels in one batch, with `extra`
+ * statements in the same batch (the Inbox marks its messages there). Returns the id.
+ * A caller whose client chose the id asks `recordedTransaction` first: a known id writes nothing.
  */
 export async function createTransaction(
   db: Db,
@@ -269,8 +280,7 @@ export async function createTransaction(
   parsed: z.output<typeof TransactionCreateSchema>,
   extra: BatchItem<'sqlite'>[] = [],
 ): Promise<string> {
-  const { id, statements, labelIds } = await prepareTransaction(db, env, parsed);
+  const { id, statements } = await prepareTransaction(db, env, parsed);
   await db.batch([...statements, ...extra] as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
-  if (labelIds) await setTransactionLabels(db, id, labelIds);
   return id;
 }
