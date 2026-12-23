@@ -25,6 +25,7 @@ import { exportRoute } from './routes/export';
 import { reportsRoute } from './routes/reports';
 import { settingsRoute } from './routes/settings';
 import { spendingRoute } from './routes/spending';
+import { statementsRoute } from './routes/statements';
 import { tradesRoute } from './routes/trades';
 import { transactionsRoute } from './routes/transactions';
 
@@ -43,6 +44,7 @@ app.route('/api/folios', foliosRoute);
 app.route('/api/trades', tradesRoute);
 app.route('/api/portfolio', portfolioRoute);
 app.route('/api/spending', spendingRoute);
+app.route('/api/statements', statementsRoute);
 app.route('/api/settings', settingsRoute);
 app.route('/api/fx', fxRoute);
 app.route('/api/jobs', jobsRoute);

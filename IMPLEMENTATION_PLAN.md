@@ -1300,25 +1300,25 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - [x] 11a.5 Tables `statement_imports` and `statement_lines` (migration `0013`), in the backup's table list.
 
 **11b Reader and HDFC bank** (with 12a–12c)
-- [ ] 11b.1 `readTables` for `.xls` and `.xlsx`: text kept as text, real dates as `YYYY-MM-DD`, limits of 5 MB and 2,000 rows; `.numbers`, PDF, password-protected and unknown files refused with a helpful sentence.
-- [ ] 11b.2 Shared cell helpers (money without floats, dates, broken words), registry and detection, fingerprints.
-- [ ] 11b.3 Self-check that names the row or total that disagrees.
-- [ ] 11b.4 HDFC bank parser. Tests: a builder of synthetic `.xls` and `.xlsx` statements, one test per known trap, and the owner's files from `data/Statements/` (skipped if absent; counts and booleans only).
+- [x] 11b.1 `readTables` for `.xls` and `.xlsx`: text kept as text, real dates as `YYYY-MM-DD`, limits of 5 MB and 2,000 rows; `.numbers`, PDF, password-protected and unknown files refused with a helpful sentence.
+- [x] 11b.2 Shared cell helpers (money without floats, dates, broken words), registry and detection, fingerprints.
+- [x] 11b.3 Self-check that names the row or total that disagrees.
+- [x] 11b.4 HDFC bank parser. Tests: a builder of synthetic `.xls` and `.xlsx` statements, one test per known trap, and the owner's files from `data/Statements/` (skipped if absent; counts and booleans only).
 
 **11c Matching**
-- [ ] 11c.1 `reconcile`: tiers and states of SPEC §6.8, strictly one-to-one, closed months, account matching.
-- [ ] 11c.2 Drafts for new rows: date, type, other account, category.
-- [ ] 11c.3 `align`: the lines that explain the balance difference. Property test: they add up to it. Reconciling a statement against the ledger it produced gives no new rows.
+- [x] 11c.1 `reconcile`: tiers and states of SPEC §6.8, strictly one-to-one, closed months, account matching.
+- [x] 11c.2 Drafts for new rows: date, type, other account, category.
+- [x] 11c.3 `align`: the lines that explain the balance difference. Property test: they add up to it. Reconciling a statement against the ledger it produced gives no new rows.
 
 **11d Statement API**
-- [ ] 11d.1 `GET /api/statements`, `GET /api/statements/lines`, `POST /api/statements/import` (at most 25 rows, all or nothing, effect must equal the row's amount, locked and imported months refused), `POST /api/statements/:id/undo`.
-- [ ] 11d.2 `PUT /api/months/:month/snapshots` accepts `source` per balance.
-- [ ] 11d.3 Query count for 25 rows logged and under 15 (R19; D1 allows 50).
+- [x] 11d.1 `GET /api/statements`, `GET /api/statements/lines`, `POST /api/statements/import` (at most 25 rows, all or nothing, effect must equal the row's amount, locked and imported months refused), `POST /api/statements/:id/undo`.
+- [x] 11d.2 `PUT /api/months/:month/snapshots` accepts `source` per balance.
+- [x] 11d.3 Query count for 25 rows logged and under 15 (R19; D1 allows 50).
 
 **11e Reset balance**
-- [ ] 11e.1 Core `balanceReset`: the split between the starting balance and Unaccounted (SPEC §6.1). Tested: after a reset the balance on that day is the bank's, and no month's figures change through the starting part.
-- [ ] 11e.2 `GET /api/accounts/:id/balance`, `POST /api/accounts/:id/value` and its undo.
-- [ ] 11e.3 The sheet (outside the main chunk), its preview in words, Undo; E2E 35, and 15, 28 and 29 adjusted for the label only.
+- [x] 11e.1 Core `balanceReset`: the split between the starting balance and Unaccounted (SPEC §6.1). Tested: after a reset the balance on that day is the bank's, and no month's figures change through the starting part.
+- [x] 11e.2 `GET /api/accounts/:id/balance`, `POST /api/accounts/:id/value` and its undo.
+- [x] 11e.3 The sheet (outside the main chunk), its preview in words, Undo; E2E 35, and 15, 28 and 29 adjusted for the label only.
 
 **11f Review screen**
 - [ ] 11f.1 `/statements`: pick, review, add in groups of 25, done with Undo; every state of SPEC §6.8; separate phone and Mac layouts; keyboard.
@@ -1346,7 +1346,7 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - What was built (key files):
 - New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
 - Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
-- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested.
+- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds.
 - Known issues / follow-ups:
 - Notes for the next phase:
 - Owner verified on:
@@ -1368,9 +1368,9 @@ One small sub-phase per remaining bank or card. Each adds a parser that uses the
 
 | Sub-phase | Bank / card | Format | Status | Verified on |
 |---|---|---|---|---|
-| 12a | HDFC credit card (billed statement) | `.xls` | ⬜ | |
-| 12b | Mashreq personal and business (one parser) | `.xlsx` | ⬜ | |
-| 12c | SBI | Excel, no password (seen only as a Numbers copy) | ⬜ | |
+| 12a | HDFC credit card (billed statement) | `.xls` | 🔍 | |
+| 12b | Mashreq personal and business (one parser) | `.xlsx` | 🔍 | |
+| 12c | SBI | Excel, no password (seen only as a Numbers copy) | 🔍 | |
 | 12d | PNB | | ⬜ waiting for the owner's statements | |
 | 12e | Axis bank | | ⬜ waiting for the owner's statements | |
 | 12f | Axis Flipkart card | | ⬜ waiting for the owner's statements | |

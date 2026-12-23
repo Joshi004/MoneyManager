@@ -1,8 +1,8 @@
 /**
  * One account's page, `/accounts/:id` (SPEC §6.1 v0.40, UX_PLAN U10.3): its card, its actions
- * (Add, Transfer or Pay bill, Update value; ⋯ Edit and Close, or the closed banner with Reopen),
+ * (Add, Transfer or Pay bill, Reset balance; ⋯ Edit and Close, or the closed banner with Reopen),
  * its balance at each month-end, its cards and its latest transactions. Edit (`?edit=1`) and
- * Update value (`?value=1`) open over it, as Add on the list (`?new=1`).
+ * Reset balance (`?value=1`) open over it, as Add on the list (`?new=1`).
  */
 import { todayLocal } from '@mm/core';
 import { WalletIcon } from 'lucide-react';
@@ -12,9 +12,8 @@ import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { AccountCard } from '@/components/account-card';
 import { AccountActions, AccountMenu } from '@/components/accounts/account-actions';
-import { AccountForm } from '@/components/lazy-panels';
+import { AccountForm, ResetBalanceSheet } from '@/components/lazy-panels';
 import { LinkedCards } from '@/components/accounts/linked-cards';
-import { UpdateValueSheet } from '@/components/accounts/update-value-sheet';
 import { LargeTitleHeader } from '@/components/page-header';
 import { CardSkeleton, EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
@@ -112,7 +111,7 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
   const [params, update] = useUrlParams();
   const setClosed = useSetAccountClosed();
   const [confirmClose, setConfirmClose] = useState(false);
-  // Edit and Update value mount afresh for each opening (their `dirty` compares with that).
+  // Edit and Reset balance mount afresh for each opening (their `dirty` compares with that).
   const [opening, setOpening] = useState(0);
   const editing = params.get('edit') === '1';
   const valuing =
@@ -155,7 +154,7 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
           <AccountCard account={account} density="hero" />
           {active ? (
             account.hideBalance ? null : (
-              <AccountActions account={account} onUpdateValue={() => setParam('value', true)} />
+              <AccountActions account={account} onResetBalance={() => setParam('value', true)} />
             )
           ) : (
             <div
@@ -198,7 +197,7 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
         onOpenChange={(open) => setParam('edit', open)}
       />
       {account.hideBalance ? null : (
-        <UpdateValueSheet
+        <ResetBalanceSheet
           key={`value-${opening}`}
           account={account}
           open={valuing}

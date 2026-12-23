@@ -78,6 +78,13 @@ const INCOME_RULES: readonly (readonly [RegExp, string])[] = [
   [/cashback|reward/i, 'Cashback & rewards'],
   [/dividend/i, 'Dividend'],
 ];
+/**
+ * The starter category ("Parent › Child") the keyword rules give a payee or a bank's text, or
+ * null. Shared with statement import (SPEC §6.8). Refunds use the expense rules.
+ */
+export const ruleCategory = (text: string, kind: 'expense' | 'income'): string | null =>
+  (kind === 'income' ? INCOME_RULES : EXPENSE_RULES).find(([re]) => re.test(text))?.[1] ?? null;
+
 const HINT_CATEGORY: Partial<Record<Hint, string>> = {
   fees: 'Fees & Charges › Bank fees',
   insurance: 'Insurance',
@@ -96,13 +103,12 @@ export function suggest(p: Parsed, ctx: SuggestContext): Suggestion {
   const ownAccount = (d: string | null) =>
     Boolean(d) && [...ctx.own4].some((o) => o.endsWith(d!) || d!.endsWith(o));
   const text = [p.merchant, p.info, p.party].filter(Boolean).join(' ');
-  const rule = (rules: readonly (readonly [RegExp, string])[]) =>
-    rules.find(([re]) => re.test(text))?.[1] ?? null;
+  const rule = (kind: 'expense' | 'income') => ruleCategory(text, kind);
   const hinted = p.hint ? (HINT_CATEGORY[p.hint] ?? null) : null;
 
   switch (p.kind) {
     case 'card_spend':
-      return { type: 'expense', category: hinted ?? rule(EXPENSE_RULES) };
+      return { type: 'expense', category: hinted ?? rule('expense') };
     case 'wallet_spend':
       return { type: 'ignore', why: 'paid from the FASTag balance; the top-up was the expense' };
     case 'wallet_topup':
@@ -112,9 +118,9 @@ export function suggest(p: Parsed, ctx: SuggestContext): Suggestion {
         why: 'no payment SMS found; pick the account that paid',
       };
     case 'card_refund':
-      return { type: 'refund', category: rule(EXPENSE_RULES) };
+      return { type: 'refund', category: rule('expense') };
     case 'card_credit':
-      return { type: 'income', category: hinted ?? rule(INCOME_RULES) };
+      return { type: 'income', category: hinted ?? rule('income') };
     case 'card_payment':
       return { type: 'transfer', why: 'card bill payment; pick the account it came from' };
     case 'card_to_bank':
@@ -134,7 +140,7 @@ export function suggest(p: Parsed, ctx: SuggestContext): Suggestion {
   if (/loan a\/c/i.test(text)) return { type: 'transfer', why: 'loan payment' };
   return {
     type: debit ? 'expense' : 'income',
-    category: hinted ?? rule(debit ? EXPENSE_RULES : INCOME_RULES),
+    category: hinted ?? rule(debit ? 'expense' : 'income'),
     why: debit && !p.merchant && !p.party && !p.info ? 'no payee in the SMS' : undefined,
   };
 }

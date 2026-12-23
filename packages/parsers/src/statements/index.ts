@@ -4,3 +4,9 @@
  * (`xlsx`) is loaded with `import()` when a file is picked, never at the top of a module.
  */
 export * from './types';
+export { PARSERS, detectParser, parseTables, readStatement } from './registry';
+export { STATEMENT_BYTES_MAX, readTables } from './read';
+export { matchStatementAccount } from './account';
+export { missingFromDraft, statementTransaction, typesFor } from './draft';
+export { ledgerWindow, linesWindow, matchesToSend, reconcile } from './match';
+export { align, comparePointOf } from './align';

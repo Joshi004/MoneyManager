@@ -1,23 +1,29 @@
 import {
+  AccountBalanceQuerySchema,
   AccountCloseSchema,
   AccountCreateSchema,
   AccountUpdateSchema,
-  UpdateValueSchema,
-  accountBalance,
+  ResetBalanceSchema,
+  ResetBalanceUndoSchema,
+  accountBalanceAt,
+  balanceReset,
   balancesFor,
+  conflict,
+  monthLabel,
   newId,
   notFound,
   nowIso,
+  openingBlocker,
   todayLocal,
   validateAccountDigits,
   validateAccountUpdate,
   validationError,
   type DigitAccount,
-  valueUpdate,
+  type ResetBalanceResult,
 } from '@mm/core';
-import { and, eq, isNull, lte, min, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, min, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { accounts, transactions } from '../db/schema';
+import { accountSnapshots, accounts, monthCloses, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
 import { getDb, type Db } from '../lib/db';
 import { baseBalance, loadRates, resolveBase } from '../lib/fx';
@@ -149,14 +155,61 @@ accountsRoute.post('/:id/close', async (c) => {
   return c.json(row!);
 });
 
+type AccountRow = Awaited<ReturnType<typeof findAccount>>;
+
+/** What `accountBalanceAt` needs besides the date (SPEC §6.1, v0.54). */
+async function loadBalanceFacts(db: Db, account: AccountRow) {
+  const [txns, snapshots, closes] = await Promise.all([
+    db
+      .select({
+        id: transactions.id,
+        type: transactions.type,
+        status: transactions.status,
+        date: transactions.date,
+        accountId: transactions.accountId,
+        counterAccountId: transactions.counterAccountId,
+        amount: transactions.amount,
+        counterAmount: transactions.counterAmount,
+        note: transactions.note,
+        isAdjustment: transactions.isAdjustment,
+        deletedAt: transactions.deletedAt,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.status, 'confirmed'),
+          isNull(transactions.deletedAt),
+          or(eq(transactions.accountId, account.id), eq(transactions.counterAccountId, account.id)),
+        ),
+      ),
+    db
+      .select({ month: accountSnapshots.month, balance: accountSnapshots.balance })
+      .from(accountSnapshots)
+      .where(and(eq(accountSnapshots.accountId, account.id), isNull(accountSnapshots.deletedAt))),
+    db
+      .select({ month: monthCloses.month, status: monthCloses.status, kind: monthCloses.kind })
+      .from(monthCloses)
+      .where(isNull(monthCloses.deletedAt)),
+  ]);
+  return { account, transactions: txns, snapshots, closes };
+}
+
+/** The balance at the end of a date, split as Reset balance would (SPEC §6.1, v0.54). */
+accountsRoute.get('/:id/balance', validate('query', AccountBalanceQuerySchema), async (c) => {
+  const { date } = c.req.valid('query');
+  const db = getDb(c.env.DB);
+  const account = await findAccount(db, c.req.param('id'));
+  return c.json(accountBalanceAt({ ...(await loadBalanceFacts(db, account)), date }));
+});
+
 /**
- * Update value (SPEC §6.1, v0.21): the account's right balance on a date, with the reason. The
- * difference to the app's balance that day is recorded as one adjustment: "Unaccounted" on a
- * Total Cash account, "Value change" on an `other` one. Valued at the current rate, as any
- * transaction saved today.
+ * Reset balance, "Update value" on an `other` account (SPEC §6.1, v0.54): the account's right
+ * balance on a date, with the reason. What corrects the opening balance and what becomes one
+ * adjustment is decided by `balanceReset` in core; both are written together. The adjustment is
+ * valued at the current rate, as any transaction saved today.
  */
-accountsRoute.post('/:id/value', validate('json', UpdateValueSchema), async (c) => {
-  const { date, balance, note } = c.req.valid('json');
+accountsRoute.post('/:id/value', validate('json', ResetBalanceSchema), async (c) => {
+  const { date, balance, note, mode, expectedLedger } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const account = await findAccount(db, c.req.param('id'));
   if (account.status !== 'active') throw validationError(`Reopen ${account.name} first`);
@@ -167,55 +220,116 @@ accountsRoute.post('/:id/value', validate('json', UpdateValueSchema), async (c) 
       'date',
     );
   }
-  await assertMonthsOpen(db, [date]);
-  const txns = await db
-    .select({
-      type: transactions.type,
-      status: transactions.status,
-      date: transactions.date,
-      accountId: transactions.accountId,
-      counterAccountId: transactions.counterAccountId,
-      amount: transactions.amount,
-      counterAmount: transactions.counterAmount,
-      deletedAt: transactions.deletedAt,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.status, 'confirmed'),
-        isNull(transactions.deletedAt),
-        lte(transactions.date, date),
-        or(eq(transactions.accountId, account.id), eq(transactions.counterAccountId, account.id)),
-      ),
+  const at = accountBalanceAt({ ...(await loadBalanceFacts(db, account)), date });
+  const { openingChange, adjustment, problem } = balanceReset({
+    accountType: account.type,
+    at,
+    target: balance,
+    mode,
+  });
+  if (at.month === 'locked' && problem) throw conflict(problem.message, 'date');
+  if (expectedLedger !== undefined && expectedLedger !== at.ledger) {
+    throw conflict(
+      `${account.name}'s balance in the app has changed since. Check the new figures and save again.`,
+      'expectedLedger',
     );
-  const update = valueUpdate(account.type, accountBalance(account, txns, date), balance);
+  }
+  if (openingChange === 0 && !adjustment) {
+    throw validationError('The account already has this balance', 'balance');
+  }
+  if (problem) throw conflict(problem.message, 'balance');
+
+  const now = nowIso();
+  const openingBalance = account.openingBalance + openingChange;
+  const corrected = db
+    .update(accounts)
+    .set({ openingBalance, updatedAt: now })
+    .where(and(eq(accounts.id, account.id), eq(accounts.openingBalance, account.openingBalance)));
+  if (!adjustment) {
+    await corrected;
+    const result: ResetBalanceResult = { openingChange, openingBalance, transaction: null };
+    return c.json(result, 201);
+  }
+
   const { baseCurrency } = await readSettings(db);
   const base = await resolveBase(
     db,
     c.env,
     baseCurrency,
-    { currency: account.currency, amount: update.amount, counterAmount: null },
+    { currency: account.currency, amount: adjustment.amount, counterAmount: null },
     {},
   );
-  const now = nowIso();
   const id = newId();
-  await db.insert(transactions).values({
+  const recorded = db.insert(transactions).values({
     id,
     date,
-    type: update.type,
+    type: adjustment.type,
     status: 'confirmed',
     source: 'manual',
     accountId: account.id,
     currency: account.currency,
-    amount: update.amount,
-    categoryId: update.categoryId,
+    amount: adjustment.amount,
+    categoryId: adjustment.categoryId,
     note,
     ...base,
     isAdjustment: true,
     createdAt: now,
     updatedAt: now,
   });
-  return c.json(await loadTransaction(db, id), 201);
+  await db.batch(openingChange === 0 ? [recorded] : [recorded, corrected]);
+  const transaction = (await loadTransaction(db, id))!;
+  const result: ResetBalanceResult = { openingChange, openingBalance, transaction };
+  return c.json(result, 201);
+});
+
+/**
+ * Undo a reset: deletes its adjustment and takes the correction off the opening balance. Refused
+ * (409) when either was changed since, or when a month locked since rests on them.
+ */
+accountsRoute.post('/:id/value/undo', validate('json', ResetBalanceUndoSchema), async (c) => {
+  const { transactionId, openingChange, openingBalance } = c.req.valid('json');
+  const db = getDb(c.env.DB);
+  const account = await findAccount(db, c.req.param('id'));
+  const now = nowIso();
+  const restored = db
+    .update(accounts)
+    .set({ openingBalance: openingBalance - openingChange, updatedAt: now })
+    .where(and(eq(accounts.id, account.id), eq(accounts.openingBalance, openingBalance)));
+  if (openingChange !== 0) {
+    if (account.openingBalance !== openingBalance) {
+      throw conflict(
+        `${account.name}'s starting balance was changed since, so nothing was undone.`,
+      );
+    }
+    const blocker = openingBlocker(await loadBalanceFacts(db, account));
+    if (blocker) {
+      throw conflict(`${monthLabel(blocker)} was locked since, so nothing was undone.`);
+    }
+    if (transactionId === null) {
+      await restored;
+      return c.body(null, 204);
+    }
+  }
+
+  const txn = await db.query.transactions.findFirst({
+    where: and(
+      eq(transactions.id, transactionId!),
+      eq(transactions.accountId, account.id),
+      eq(transactions.isAdjustment, true),
+    ),
+  });
+  if (!txn) throw notFound('Adjustment not found');
+  // An edit of any kind moves `updated_at`; the reset saved both times equal.
+  if (txn.deletedAt !== null || txn.updatedAt !== txn.createdAt) {
+    throw conflict('The adjustment was edited or deleted since, so nothing was undone.');
+  }
+  await assertMonthsOpen(db, [txn.date]);
+  const removed = db
+    .update(transactions)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(transactions.id, txn.id));
+  await db.batch(openingChange === 0 ? [removed] : [removed, restored]);
+  return c.body(null, 204);
 });
 
 accountsRoute.post('/:id/reopen', async (c) => {

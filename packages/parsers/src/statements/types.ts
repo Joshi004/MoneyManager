@@ -301,7 +301,10 @@ export type ReconciledRow =
       appAmount: number;
       patch: Pick<TransactionUpdate, 'amount' | 'counterAmount' | 'amountIsEstimate'>;
     }
-  /** The same effect 3–7 days apart: Same transaction (sent as a match) or Add as new (`draft`). */
+  /**
+   * The same effect 3–7 days apart, or nearer with references of one kind that differ (v0.55):
+   * Same transaction (sent as a match) or Add as new (`draft`).
+   */
   | {
       state: 'possible';
       row: StatementRow;

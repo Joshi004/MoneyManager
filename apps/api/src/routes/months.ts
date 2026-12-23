@@ -9,7 +9,7 @@ import {
   MonthPriceFetchQuerySchema,
   MonthPricesSchema,
   MonthRatesSchema,
-  MonthSnapshotsSchema,
+  MonthSnapshotsPutSchema,
   MonthUnlockSchema,
   adjustmentCategoryId,
   addMonths,
@@ -97,11 +97,14 @@ monthsRoute.get('/:month', validate('param', MonthParamSchema), async (c) => {
   return c.json(await monthDetail(db, c.env, month, baseCurrency));
 });
 
-/** Actual closing balances (account currency, minor units), upserted per account. */
+/**
+ * Actual closing balances (account currency, minor units), upserted per account: typed
+ * (`manual`) or taken from an imported statement.
+ */
 monthsRoute.put(
   '/:month/snapshots',
   validate('param', MonthParamSchema),
-  validate('json', MonthSnapshotsSchema),
+  validate('json', MonthSnapshotsPutSchema),
   async (c) => {
     const { month } = c.req.valid('param');
     const { balances } = c.req.valid('json');
@@ -124,13 +127,13 @@ monthsRoute.put(
           month,
           accountId: b.accountId,
           balance: b.balance,
-          source: 'manual',
+          source: b.source,
           createdAt: now,
           updatedAt: now,
         })
         .onConflictDoUpdate({
           target: [accountSnapshots.month, accountSnapshots.accountId],
-          set: { balance: b.balance, source: 'manual', deletedAt: null, updatedAt: now },
+          set: { balance: b.balance, source: b.source, deletedAt: null, updatedAt: now },
         }),
     );
     await db.batch(statements as [(typeof statements)[number], ...typeof statements]);

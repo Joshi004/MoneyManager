@@ -141,6 +141,26 @@ describe('the draft tally and gaps', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('stores where each balance came from: typed unless it says statement (SPEC v0.54)', async () => {
+    const hdfc = await hdfcScenario();
+    const put = (balance: Record<string, unknown>) =>
+      api<Err>('PUT', `/months/${LAST}/snapshots`, {
+        balances: [{ accountId: hdfc.id, ...balance }],
+      });
+    const stored = () =>
+      env.DB.prepare('SELECT balance, source FROM account_snapshots WHERE month = ?')
+        .bind(LAST)
+        .all();
+
+    expect((await put({ balance: 98_000_00, source: 'statement' })).status).toBe(200);
+    expect((await stored()).results).toEqual([{ balance: 98_000_00, source: 'statement' }]);
+    // Typed over it, as the web app sends it today (no source).
+    expect((await put({ balance: 97_000_00 })).status).toBe(200);
+    expect((await stored()).results).toEqual([{ balance: 97_000_00, source: 'manual' }]);
+    // `import` belongs to the history import only.
+    expect((await put({ balance: 1, source: 'import' })).status).toBe(400);
+  });
+
   it('uses the previous month snapshot as the opening balance', async () => {
     const hdfc = await hdfcScenario();
     await putSnapshots([{ accountId: hdfc.id, balance: 99_000_00 }], PREV);

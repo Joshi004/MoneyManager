@@ -37,6 +37,17 @@ export interface ScreenPage {
 /** For a page whose URL opens a panel: wait for it (the runner waits for its entrance). */
 const panelOpen = async () => {};
 
+/** Reset balance with a balance typed (or not): wait for what it says will be recorded. */
+const resetTo = (balance: string | null) => async (page: Page) => {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/^In the app on /)).toBeVisible();
+  if (balance === null) return;
+  await dialog.locator('#value-balance').fill(balance);
+  await expect(
+    dialog.getByTestId('value-preview').or(dialog.getByTestId('value-problem')),
+  ).not.toHaveText('Type the real balance to compare.');
+};
+
 /**
  * Every page `pnpm screens` photographs: a file name, a path, and a key or steps to take once it
  * has loaded. Add new routes here.
@@ -334,7 +345,7 @@ export function screenPages(ids: {
     },
     { name: 'accounts', path: '/accounts' },
     // An account's page (U10.3): a bank account with its trend and a debit card, a credit card,
-    // a foreign account; its Edit form and Update value.
+    // a foreign account; its Edit form.
     { name: 'account', path: `/accounts/${ids.savings}` },
     { name: 'account-card', path: `/accounts/${ids.card}` },
     { name: 'account-foreign', path: `/accounts/${ids.dubai}` },
@@ -351,7 +362,16 @@ export function screenPages(ids: {
       },
     },
     { name: 'account-edit', path: `/accounts/${ids.savings}?edit=1`, act: panelOpen },
-    { name: 'account-value', path: `/accounts/${ids.savings}?value=1`, act: panelOpen },
+    // Reset balance (11e): nothing typed; an account never checked, with the question; a card's
+    // unaccounted spending; refused, as the months closed with a gap open from the wrong start.
+    { name: 'account-reset', path: `/accounts/${ids.savings}?value=1`, act: resetTo(null) },
+    { name: 'account-reset-asks', path: `/accounts/${ids.dubai}?value=1`, act: resetTo('8000') },
+    { name: 'account-reset-card', path: `/accounts/${ids.card}?value=1`, act: resetTo('9500') },
+    {
+      name: 'account-reset-refused',
+      path: `/accounts/${ids.savings}?value=1`,
+      act: resetTo('1000'),
+    },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
     // Investments (U12): All, the funds, sorted by P&L %, and the phone's sort sheet.
     { name: 'investments', path: '/investments' },

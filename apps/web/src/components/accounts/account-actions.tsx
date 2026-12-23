@@ -23,16 +23,16 @@ const TILE =
 
 /**
  * The account page's actions (SPEC §6.1, v0.40): **Add** (a transaction on the account),
- * **Transfer** (from it) or **Pay bill** on a credit card (a transfer to it), and **Update value**
- * (not for an account whose balance is hidden). Add and Transfer open the form over the page,
+ * **Transfer** (from it) or **Pay bill** on a credit card (a transfer to it), and **Reset
+ * balance**, "Update value" on an `other` account (not for an account whose balance is hidden). Add and Transfer open the form over the page,
  * prefilled. Three equal columns on phones and tablets, a row of buttons on the desktop.
  */
 export function AccountActions({
   account,
-  onUpdateValue,
+  onResetBalance,
 }: {
   account: Pick<AccountWithBalance, 'id' | 'type' | 'hideBalance'>;
-  onUpdateValue: () => void;
+  onResetBalance: () => void;
 }) {
   const { layout } = useLayout();
   const links = accountLinks(account);
@@ -53,9 +53,9 @@ export function AccountActions({
       ? []
       : [
           {
-            label: 'Update value',
+            label: account.type === 'other' ? 'Update value' : 'Reset balance',
             icon: <PencilLineIcon aria-hidden />,
-            onClick: onUpdateValue,
+            onClick: onResetBalance,
           },
         ]),
   ];

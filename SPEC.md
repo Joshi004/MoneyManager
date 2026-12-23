@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.54 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
+| **Status** | Draft v0.55 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
 | **Last updated** | 2026-12-23 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -539,12 +539,14 @@ Rewritten in v0.54 (Phases 11 and 12). Statements are the last layer of capture:
 5. a foreign spend whose amount was estimated, within 6 % of the row;
 6. the same effect 3 to 7 days apart: only *possible*.
 
+**References that prove two different payments** (v0.55): when the row and the transaction each carry a reference of the same kind (both all digits and equally long, or both with the same letters in front and equally long) and none agrees, an equal effect is not enough to match: the pair is only *possible*, and any pair without such a conflict goes first. References of different kinds prove nothing, because an SMS and a statement often print different ids for one payment. A waiting Inbox item with such a conflict isn't paired with the row: it stays in the Inbox, and the row is offered by itself.
+
 | State | What the review offers |
 |---|---|
 | **New** | Add, after changing its type, category, other account, merchant, date or note if needed |
 | **In the Inbox** | Add confirms the Inbox item itself, with its SMS, time and place, and the bank's amount |
 | **Amount differs** (an estimate) | **Use the bank's amount** |
-| **Possible** | **Same transaction** or **Add as new** |
+| **Possible** (some days apart, or conflicting references) | **Same transaction** or **Add as new** |
 | **Other side recorded alone** | **Make it a transfer**: the other own account's half (e.g. income on it) becomes a transfer between the two |
 | **In the app, not on the statement** | Open. Dated in the statement's last 4 days: "May post later" |
 | **Matched** | Open |
@@ -1070,6 +1072,7 @@ Placed in `data/` (never committed):
 | 2026-12-23 | **Excel only, read with a vendored SheetJS 0.20.3; no PDF and no CSV** (v0.54, §6.8, §7.2; decided by the agent for the owner, to review) | Every statement provided is Excel. A PDF reader is large and there is nothing to test it on; one can be added in front of the same parsers. SheetJS is the only maintained library that reads both `.xls` and `.xlsx`; its fixes for two known vulnerabilities were never published to npm, so the official file is kept in the repository, checked by its hash |
 | 2026-12-23 | **Reset balance replaces Update value and splits the difference: a wrong start corrects the opening balance, the rest is Unaccounted** (v0.54, §6.1; decided by the agent for the owner, to review) | Imported accounts start at opening balance 0, while their months open from the sheet's balances. Recording the whole difference as Unaccounted would put years of starting error into December's spending and show an opposite gap at its close. A corrected start changes no month, tally or stats figure |
 | 2026-12-23 | **Rows in imported months are never offered, and the review never suggests removing a transaction** (v0.54, §6.8; decided by the agent for the owner, to review) | An imported month's spending is already recorded as one total, so its rows would count twice. A transaction that isn't on a statement has often just not posted yet, so the owner opens it and decides |
+| 2026-12-23 | **Equal amounts whose bank references prove two different payments are not matched by themselves** (v0.55, §6.8; decided by the agent for the owner, to review) | Matching them would hide a payment that is missing. The owner sees the pair as *possible* and decides, so nothing is added twice either. Only references of the same kind are compared: SMS and statements often print different ids for one payment |
 
 ## 16. Glossary
 
@@ -1098,6 +1101,7 @@ Placed in `data/` (never committed):
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-23 | v0.55 | §6.8 matching: an equal amount within the date window is only *possible*, not matched, when references of the same kind differ (decision log). |
 | 2026-12-23 | v0.54 | Phases 11 and 12 planned: §6.8 rewritten (Excel only, read on the device and discarded; self-check; one-to-one matching; closed months; the review adds straight to the ledger, with Undo; the balance compared and explained). §6.1: Update value becomes Reset balance, which corrects a wrong starting balance separately from what is unaccounted; the account page gains Statement. §6.4: Import statement on the balance rows. §6.7 channel table, §7.1, §7.2 and §7.7 (SheetJS in, R2 out), §8 (`statement_import`, `statement_line`), §9, §11, Q7 resolved, decision log. |
 | 2026-12-23 | v0.53 | Phase 13 planned as offline entry with an outbox (§7.2, §7.4, decision log): no Dexie, no delta endpoint, no migration. |
 | 2026-12-17 | v0.1 | First draft, summarising the initial brainstorm |

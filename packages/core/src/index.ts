@@ -3,6 +3,7 @@ export * from './account-value';
 export * from './amount-expr';
 export * from './backup';
 export * from './balance';
+export * from './balance-reset';
 export * from './budgets';
 export * from './categories';
 export * from './category-names';

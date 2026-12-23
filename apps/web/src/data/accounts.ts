@@ -4,13 +4,15 @@ import {
   currentMonth,
   monthsBetween,
   type Account,
+  type AccountBalanceAt,
   type AccountCreate,
   type AccountUpdate,
   type ReportQuery,
   type ReportResponse,
-  type Transaction,
+  type ResetBalanceInput,
+  type ResetBalanceResult,
+  type ResetBalanceUndo,
   type TrendPoint,
-  type UpdateValueInput,
 } from '@mm/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from './api';
@@ -72,17 +74,50 @@ export function useSetAccountClosed() {
 }
 
 /**
- * Update value (SPEC §6.1, v0.21): sets an account's balance on a date, with a reason; the API
- * records the difference as one adjustment ("Unaccounted", or "Value change" on `other` accounts).
+ * The app's balance at the end of a date, with what Reset balance needs (SPEC §6.1, v0.54). Always
+ * from the server and never kept: what it shows is saved against (`expectedLedger`). Under the
+ * accounts key, so every ledger change refreshes it.
  */
-export function useUpdateValue() {
+export function useAccountBalance(accountId: string, date: string, enabled = true) {
+  return useQuery({
+    queryKey: [...keys.accounts, 'balance', accountId, date],
+    queryFn: () =>
+      request<AccountBalanceAt>('GET', `/accounts/${accountId}/balance`, { query: { date } }),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    // Offline: say so at once instead of waiting.
+    networkMode: 'always',
+  });
+}
+
+function useInvalidateBalance() {
   const qc = useQueryClient();
   const invalidate = useInvalidateAccounts();
+  return () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['transactions'] })]);
+}
+
+/**
+ * Reset balance, "Update value" on an `other` account (SPEC §6.1, v0.54): sets the balance on a
+ * date, with a reason; the API corrects the starting balance and records the rest as one
+ * adjustment.
+ */
+export function useResetBalance() {
+  const invalidate = useInvalidateBalance();
   return useMutation({
-    mutationFn: ({ id, ...input }: UpdateValueInput & { id: string }) =>
-      request<Transaction>('POST', `/accounts/${id}/value`, { body: input }),
-    onSuccess: () =>
-      Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['transactions'] })]),
+    mutationFn: ({ id, ...input }: ResetBalanceInput & { id: string }) =>
+      request<ResetBalanceResult>('POST', `/accounts/${id}/value`, { body: input }),
+    onSuccess: invalidate,
+  });
+}
+
+/** Undo a reset with what it answered; refused when either part changed since. */
+export function useUndoResetBalance() {
+  const invalidate = useInvalidateBalance();
+  return useMutation({
+    mutationFn: ({ id, ...input }: ResetBalanceUndo & { id: string }) =>
+      request<void>('POST', `/accounts/${id}/value/undo`, { body: input }),
+    onSuccess: invalidate,
   });
 }
 

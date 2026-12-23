@@ -1,7 +1,7 @@
 /**
  * Accounts (UX_PLAN U10, SPEC §6.1 v0.40): the grouped list with its subtotals and summary line,
  * an account's page (the month-end trend from the ledger and a closed month, the prefilled
- * actions, Update value, closing a debit card with Undo, closing and reopening the account, See
+ * actions, Reset balance, closing a debit card with Undo, closing and reopening the account, See
  * all), the phone's pushed page, and the Mac's two panes with their keys. Sets up its own
  * accounts through the API, so it also runs on its own. Synthetic data only (R10).
  */
@@ -211,13 +211,13 @@ test('prefilled actions: Add on the account, Transfer from it, Pay bill to a car
   await page.goBack();
 });
 
-test('Update value from the page', async ({ page }) => {
+test('Reset balance from the page', async ({ page }) => {
   await openAccount(page, DIRHAM);
-  await page.getByTestId('account-actions').getByRole('button', { name: 'Update value' }).click();
-  const dialog = page.getByRole('dialog', { name: `Update value: ${DIRHAM}` });
-  await dialog.getByLabel('Balance').fill('1200');
+  await page.getByTestId('account-actions').getByRole('button', { name: 'Reset balance' }).click();
+  const dialog = page.getByRole('dialog', { name: `Reset balance: ${DIRHAM}` });
+  await dialog.getByLabel('Balance', { exact: true }).fill('1200');
   await dialog.getByLabel('Reason').fill('Interest');
-  await dialog.getByRole('button', { name: 'Update value' }).click();
+  await dialog.getByRole('button', { name: 'Reset balance' }).click();
   await expectToast(page, `${DIRHAM} updated`);
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId('account-hero')).toContainText('1,200');

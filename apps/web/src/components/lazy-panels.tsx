@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import type { AccountForm as AccountFormPanel } from '@/components/accounts/account-form';
+import type { ResetBalanceSheet as ResetBalancePanel } from '@/components/accounts/update-value-sheet';
 import type { BudgetLimitSheet as BudgetLimitPanel } from '@/components/budget-limit-sheet';
 
 /**
@@ -10,6 +11,11 @@ import type { BudgetLimitSheet as BudgetLimitPanel } from '@/components/budget-l
  */
 const LazyAccountForm = lazy(() =>
   import('@/components/accounts/account-form').then((m) => ({ default: m.AccountForm })),
+);
+const LazyResetBalanceSheet = lazy(() =>
+  import('@/components/accounts/update-value-sheet').then((m) => ({
+    default: m.ResetBalanceSheet,
+  })),
 );
 const LazyBudgetLimitSheet = lazy(() =>
   import('@/components/budget-limit-sheet').then((m) => ({ default: m.BudgetLimitSheet })),
@@ -28,6 +34,19 @@ export function AccountForm(props: ComponentProps<typeof AccountFormPanel>) {
   return opened ? (
     <Suspense fallback={null}>
       <LazyAccountForm {...props} />
+    </Suspense>
+  ) : null;
+}
+
+/**
+ * `ResetBalanceSheet` (an account's Reset balance or Update value), loaded when it first opens.
+ * From another page, pass `prefill` with the date, balance and reason already known.
+ */
+export function ResetBalanceSheet(props: ComponentProps<typeof ResetBalancePanel>) {
+  const opened = useOpenedOnce(props.open);
+  return opened ? (
+    <Suspense fallback={null}>
+      <LazyResetBalanceSheet {...props} />
     </Suspense>
   ) : null;
 }
