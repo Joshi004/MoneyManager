@@ -157,6 +157,36 @@ test('the segments filter the table and the figures, and survive a reload', asyn
   );
 });
 
+test('a fund leads with its fund house’s logo, or initials; stocks have none', async ({ page }) => {
+  // One fund renamed in the response only, so the database keeps its names for later specs.
+  let renamed = '';
+  await page.route('**/api/portfolio', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as ApiPortfolio;
+    renamed = listed(body, 'mf')[0]!.instrumentId;
+    for (const h of body.holdings) {
+      if (h.instrumentId === renamed) h.name = 'Axis Example Fund';
+      else if (h.type === 'mf') h.name = 'Nowhere Gilt Fund';
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/investments?type=mf');
+  const rows = page.getByTestId('holding-table-row');
+  const known = rows.filter({ hasText: 'Axis Example Fund' }).getByTestId('institution-logo');
+  await expect(known).toHaveAttribute('data-institution', 'axis');
+  await expect(known).toHaveAttribute('data-look', 'logo');
+  await page.getByRole('radio', { name: 'Stocks' }).click();
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.getByTestId('institution-logo')).toHaveCount(0);
+
+  // The holding's own page, with its real name: initials.
+  await page.goto(`/investments/${renamed}`);
+  await expect(page.getByRole('main').getByTestId('institution-logo')).toHaveAttribute(
+    'data-look',
+    'monogram',
+  );
+});
+
 test('the Mac’s table sorts by its headers; the totals row matches the header', async ({
   page,
 }) => {

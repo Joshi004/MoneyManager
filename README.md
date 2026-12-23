@@ -70,6 +70,7 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm test:e2e` | End-to-end tests: drives the real app in your installed Google Chrome (about 30 s). Uses its own ports (5199, 8799) and its own throwaway database, so your data is untouched; it can run while `pnpm dev` does |
 | `pnpm test:e2e:report` | Open the HTML report of the last end-to-end run (screenshots and traces of failures) |
 | `pnpm screens` | Screenshots of every page and gallery entry on a phone (430 × 932), a tablet (834 × 1194) and a Mac (1440 × 900), light and dark, into `test-results/screens/`, with an accessibility check on each: axe (WCAG 2.2 AA), one main landmark and one h1, and 44 px touch targets on the phone and tablet (DESIGN.md §24). Times in IST. Uses the end-to-end database and ports |
+| `pnpm --filter @mm/web logos` | Make the small bank and fund-house logos the app bundles from the originals in `data/logos/` (git-ignored); see `apps/web/src/assets/institutions/SOURCES.md` |
 | `pnpm --filter @mm/web assets` | Regenerate the iPhone launch images in `apps/web/public/splash/` (light and dark) from `public/splash/logo.svg`; paste any new `apple-touch-startup-image` links it prints into `index.html` |
 | `pnpm typecheck` | TypeScript checks in every package |
 | `pnpm lint` | ESLint |
@@ -154,7 +155,7 @@ No migration in this phase.
 
 ### Accounts (Phase U10)
 
-Every account is a card: its bank's logo, its name, the last 4 digits ("··4321"), its balance, and the rupee value under a foreign one ("≈ ₹…"). Credit cards show **Outstanding ₹X** (or **In credit** when overpaid).
+Every account is a card: its bank's logo (or its initials on a colour; mutual funds show their fund house's the same way), its name, the last 4 digits ("··4321"), its balance, and the rupee value under a foreign one ("≈ ₹…"). Credit cards show **Outstanding ₹X** (or **In credit** when overpaid).
 - **The list** (Wealth → Accounts): "Cash ₹A · Card debt ₹B" on top, then the accounts by type, each group with its subtotal; closed accounts are collapsed at the bottom. **Add** opens the account form (a side panel on the Mac).
 - **An account's page**: the card, **Add** (a transaction on it), **Transfer** (from it; on a credit card **Pay bill**, a transfer to it), **Update value**; ⋯ has **Edit account** and **Close account**. Then its **balance at month-end** for the last 12 months (a closed month's figure, else the ledger's; tap a bar or use **Table**), its **cards** (Close card acts at once, with Undo), and its 10 latest transactions with **See all**. A closed account shows when it closed and **Reopen account**.
 - **On the Mac** the list stays on the left and the selected account shows on the right; `j`/`k` (or ↓/↑) move through the list, and Back leaves it in one step.

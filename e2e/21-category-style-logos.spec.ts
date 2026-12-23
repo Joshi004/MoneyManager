@@ -68,10 +68,14 @@ test('accounts show a logo or monogram, and cash a type icon', async ({ page }) 
   await dialog.getByLabel('Opening balance').fill('0');
   await dialog.getByRole('button', { name: 'Add account' }).click();
   await expectToast(page, 'E2E HDFC added');
-  await expect(accountRow(page, 'E2E HDFC').getByTestId('institution-logo')).toHaveAttribute(
-    'data-institution',
-    'hdfc',
-  );
+  const hdfc = accountRow(page, 'E2E HDFC').getByTestId('institution-logo');
+  await expect(hdfc).toHaveAttribute('data-institution', 'hdfc');
+  // The bundled file, as an image of its own that really loads (not base64 in the JavaScript).
+  await expect(hdfc).toHaveAttribute('data-look', 'logo');
+  await expect(hdfc.locator('img')).toHaveAttribute('src', /\/institutions\/hdfc[^/]*\.png/);
+  await expect
+    .poll(() => hdfc.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(128);
 
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   dialog = page.getByRole('dialog');
@@ -104,8 +108,8 @@ test("the form's Institution suggests the registry and keeps free text", async (
   await dialog.getByRole('button', { name: 'Add account' }).click();
   await expectToast(page, 'E2E Fund added');
   await expect(accountRow(page, 'E2E Fund')).toContainText('Axis Mutual Fund');
-  await expect(accountRow(page, 'E2E Fund').getByTestId('institution-logo')).toHaveAttribute(
-    'data-institution',
-    'axismf',
-  );
+  const fund = accountRow(page, 'E2E Fund').getByTestId('institution-logo');
+  await expect(fund).toHaveAttribute('data-institution', 'axismf');
+  // No file of its own: the bank's mark, which the fund house shares.
+  await expect(fund.locator('img')).toHaveAttribute('src', /\/institutions\/axis[^/]*\.png/);
 });

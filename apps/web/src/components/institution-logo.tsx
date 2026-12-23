@@ -4,12 +4,13 @@ import { cn } from '@/lib/utils';
 
 /**
  * Bundled logo files (SPEC §6.1, D7): same-origin assets the service worker precaches, never
- * fetched from a logo service. Sources and licences: assets/institutions/SOURCES.md.
+ * fetched from a logo service. `no-inline` keeps each a file of its own: under 4 kB Vite would
+ * put it in the main chunk as base64. Sources: assets/institutions/SOURCES.md.
  */
 const URLS = logoUrlsByKey(
   import.meta.glob<string>('/src/assets/institutions/*.{svg,png}', {
     eager: true,
-    query: '?url',
+    query: '?url&no-inline',
     import: 'default',
   }),
 );
@@ -61,7 +62,9 @@ export function InstitutionLogo({
       {look.kind === 'logo' ? (
         <span
           className={cn(
-            'flex items-center justify-center border border-black/10 bg-white p-[15%]',
+            'flex items-center justify-center overflow-hidden border border-black/10 bg-white',
+            // Beside a name in a row, every pixel counts.
+            size === 16 ? 'p-px' : 'p-[15%]',
             SIZE[size],
           )}
         >

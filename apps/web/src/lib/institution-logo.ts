@@ -40,8 +40,17 @@ export function initials(text: string): string {
   return letters.toUpperCase() || '?';
 }
 
+/** Entries that carry their parent's mark: its file is used unless they have their own. */
+const PARENT_BRAND: Readonly<Record<string, string>> = {
+  hdfcmf: 'hdfc',
+  axismf: 'axis',
+  sbimf: 'sbi',
+  icicipru: 'icici',
+  sbicard: 'sbi',
+};
+
 function fromInstitution(entry: Institution, urls: Readonly<Record<string, string>>): LogoLook {
-  const url = urls[entry.key];
+  const url = urls[entry.key] ?? urls[PARENT_BRAND[entry.key] ?? ''];
   return url
     ? { kind: 'logo', key: entry.key, url }
     : { kind: 'monogram', key: entry.key, text: entry.monogram, color: entry.color };
@@ -68,7 +77,7 @@ export function accountLogo(
   return entry ? fromInstitution(entry, urls) : unknown(account.institution || account.name);
 }
 
-/** How a typed institution is drawn (the account form's picker). */
+/** How a typed institution (the account form's picker) or a fund, by its name, is drawn. */
 export function institutionLogo(text: string, urls: Readonly<Record<string, string>>): LogoLook {
   const entry = resolveInstitution(text);
   return entry ? fromInstitution(entry, urls) : unknown(text);

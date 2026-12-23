@@ -11,6 +11,7 @@ import { kiteAgentReport, kiteConditionText, type KiteCheck, type KiteCheckRow }
 import { AlertTriangleIcon, CheckIcon, CopyIcon, ScaleIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { KiteRow, KiteRows } from '@/components/investments/kite-row';
 import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
@@ -36,6 +37,7 @@ export function KiteCheckPage() {
       <div>
         {header}
         <EmptyState
+          icon={<InstitutionLogo institution="Zerodha" size={56} />}
           title="Compare with Zerodha"
           action={
             <Button onClick={startKiteCheck}>
@@ -145,10 +147,13 @@ function Comparison({ check, again }: { check: KiteCheck; again: React.ReactNode
   return (
     <div className="flex flex-col gap-5">
       <Card className="p-4" data-testid="kite-summary">
-        <p className="text-subhead">
-          Kite holdings of {shortDate(check.date)}: {check.holdings.length} stocks.{' '}
-          {matching.length} match.
-        </p>
+        <div className="flex items-center gap-3">
+          <InstitutionLogo institution="Zerodha" size={32} />
+          <p className="min-w-0 text-subhead">
+            Kite holdings of {shortDate(check.date)}: {check.holdings.length} stocks.{' '}
+            {matching.length} match.
+          </p>
+        </div>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-3 sm:grid-cols-4">
           {figures.map(([label, n]) => (
             <div key={label}>

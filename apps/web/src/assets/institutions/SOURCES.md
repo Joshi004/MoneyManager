@@ -1,19 +1,23 @@
 # Institution logos
 
-Logo files the app bundles for accounts (SPEC §6.1 Logo, D7; UX_PLAN.md U3.6; DESIGN.md §24).
-**No files yet:** the owner will provide them later (2026-12-21). Until a file exists, an
-institution shows its monogram on its registry colour, so nothing else needs to change.
+Logo files the app bundles for accounts and funds (SPEC §6.1 Logo, D7; UX_PLAN.md U3.6;
+DESIGN.md §24). An institution without a file shows its monogram on its registry colour. A few
+entries share their parent's file unless they have their own: `hdfcmf` (`hdfc`), `axismf` (`axis`),
+`sbimf` and `sbicard` (`sbi`), `icicipru` (`icici`).
 
 ## Adding a logo
 
-1. Name the file after the institution's registry key below: `hdfc.svg` (SVG preferred) or
-   `hdfc.png` (square, at least 112 × 112 px). It is drawn on a white tile with about 15 %
-   padding, in light and dark themes, at 32–56 px.
-2. Put it in this folder. `components/institution-logo.tsx` picks it up with `import.meta.glob`;
-   the service worker precaches it. Nothing is ever fetched from a logo service.
-3. Add a row to **Files** below: its source URL, licence and the download date. Use only files
-   that are public domain, CC0, or the institution's own site icon (D7).
+1. Put the original, at any size, in `data/logos/` (git-ignored: originals stay on the owner's Mac),
+   named after the institution's registry key below: `kotak.png` (or `.svg`, `.jpg`, `.webp`).
+   Never put an original in this folder: `pnpm build` fails on an image over 20 kB.
+2. Run `pnpm --filter @mm/web logos` (`scripts/optimize-logos.mjs`). It writes `<key>.png` here:
+   on white, trimmed, 128 × 128 px, about 5–14 kB. The tile adds its own padding.
+3. Add a row to **Files** below. Use files that are public domain, CC0, the institution's own site
+   icon, or provided by the owner (D7).
 4. Check it in the gallery (`/dev/gallery?only=institution-logo`) and with `pnpm screens`.
+
+`components/institution-logo.tsx` picks the files up with `import.meta.glob`, each a file of its own,
+and the service worker precaches them. Nothing is ever fetched from a logo service.
 
 An institution that isn't in the registry is added to `INSTITUTIONS` in
 `packages/core/src/institutions.ts` first (key, name, aliases, domains, colour, monogram).
@@ -62,5 +66,21 @@ An institution that isn't in the registry is added to `INSTITUTIONS` in
 
 ## Files
 
-| File | Source URL | Licence | Downloaded |
+The marks belong to their institutions; no licence is claimed. They only identify the owner's own
+accounts in this personal app.
+
+| File | Source | Licence | Added |
 |---|---|---|---|
+| `axis.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `dcb.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `googlepay.png` | Provided by the owner (`GooglePay.png`) | Trademark of its owner | 2026-12-23 |
+| `groww.png` | Provided by the owner (`grow.png`) | Trademark of its owner | 2026-12-23 |
+| `hdfc.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `icici.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `mashreq.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `niyo.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `phonepe.png` | Provided by the owner (`PhonePay.png`) | Trademark of its owner | 2026-12-23 |
+| `pnb.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `ppfas.png` | Provided by the owner (the emblem only, cropped by the script) | Trademark of its owner | 2026-12-23 |
+| `sbi.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |
+| `zerodha.png` | Provided by the owner | Trademark of its owner | 2026-12-23 |

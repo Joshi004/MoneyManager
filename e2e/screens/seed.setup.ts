@@ -343,7 +343,7 @@ test('seed made-up data', async ({ request }) => {
   );
   await holding(
     request,
-    { type: 'mf', name: 'Example Flexi Cap Fund', amfiCode: '100001', sector: 'Flexi Cap' },
+    { type: 'mf', name: 'Axis Example Flexi Cap Fund', amfiCode: '100001', sector: 'Flexi Cap' },
     { date: opened, quantity: 2_500_000, price: 16_0000 },
     { ...priceDay, price: 21_4000 },
   );

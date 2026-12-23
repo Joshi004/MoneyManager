@@ -3,6 +3,7 @@ import type { PortfolioTotals } from '@mm/core';
 import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react';
 import type * as React from 'react';
 import { Link } from 'react-router';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { Badge } from '@/components/ui/misc';
 import { useMoney, useUnits } from '@/lib/format';
 import { dayMonth } from '@/lib/net-worth';
@@ -218,17 +219,22 @@ function HoldingTableRow({
           'min-w-48 border-b border-border/60 px-3 py-1.5 group-hover:bg-muted',
         )}
       >
-        <span className="flex items-center gap-1.5">
-          <Link
-            to={`/investments/${h.instrumentId}`}
-            className="truncate font-medium outline-none hover:underline focus-visible:underline"
-          >
-            {h.name}
-          </Link>
-          {h.active ? null : <Badge>Inactive</Badge>}
-          {h.archived ? <Badge>Archived</Badge> : null}
+        <span className="flex items-center gap-2.5">
+          {h.type === 'mf' ? <InstitutionLogo institution={h.name} size={32} /> : null}
+          <span className="min-w-0">
+            <span className="flex items-center gap-1.5">
+              <Link
+                to={`/investments/${h.instrumentId}`}
+                className="truncate font-medium outline-none hover:underline focus-visible:underline"
+              >
+                {h.name}
+              </Link>
+              {h.active ? null : <Badge>Inactive</Badge>}
+              {h.archived ? <Badge>Archived</Badge> : null}
+            </span>
+            <Muted>{holdingDetail(h)}</Muted>
+          </span>
         </span>
-        <Muted>{holdingDetail(h)}</Muted>
       </td>
       <td className={clsx(CELL, 'border-b border-border/60')}>
         {units.quantity(h.position.quantity)}

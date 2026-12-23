@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from 'lucide-react';
 import { Link } from 'react-router';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { Money } from '@/components/money';
 import { GroupedList, GroupHeading, rowItemClass } from '@/components/ui/grouped-list';
 import { Badge } from '@/components/ui/misc';
@@ -24,7 +25,8 @@ export interface HoldingsGroup {
 /**
  * The phone's holdings (UX_PLAN U12.2): "HOLDINGS" with the sort button, then a grouped list per
  * type (on All, stocks then funds; each sorted). A row: the name and its chip with the value;
- * "qty × avg" and the price's flag with the P&L, signed and with ▲/▼.
+ * "qty × avg" and the price's flag with the P&L, signed and with ▲/▼. A fund leads with its fund
+ * house's logo, found from its name (SPEC §6.6).
  */
 export function HoldingsList({
   groups,
@@ -76,46 +78,49 @@ function HoldingRow({ h, stale }: { h: HoldingView; stale: ReadonlyMap<string, s
     <Link
       to={`/investments/${h.instrumentId}`}
       data-testid="holding-row"
-      className="flex min-h-16 flex-col justify-center gap-0.5 px-4 py-2.5 outline-none hover:bg-accent/60 focus-visible:bg-accent active:bg-accent"
+      className="flex min-h-16 items-center gap-3 px-4 py-2.5 outline-none hover:bg-accent/60 focus-visible:bg-accent active:bg-accent"
     >
-      <span className="flex items-baseline gap-3">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="truncate font-medium">{h.name}</span>
-          {chip ? (
-            <span className="shrink-0 truncate rounded-md border px-1.5 text-caption text-muted-foreground">
-              {chip}
-            </span>
-          ) : null}
-          {h.active ? null : <Badge>Inactive</Badge>}
-          {h.archived ? <Badge>Archived</Badge> : null}
-        </span>
-        <Money
-          minor={h.valuation.currentValue ?? 0}
-          currency={h.currency}
-          className="shrink-0 font-medium"
-        />
-      </span>
-      <span className="flex items-baseline gap-3 text-subhead">
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-muted-foreground">
-          <span className="truncate tabular-nums">
-            {held
-              ? `${units.quantity(h.position.quantity)} × ${
-                  h.valuation.averagePrice === null
-                    ? '–'
-                    : units.price(h.valuation.averagePrice, h.currency)
-                }`
-              : 'Units pending'}
-            {held && h.position.pendingBuys > 0 ? ' + pending' : ''}
+      {h.type === 'mf' ? <InstitutionLogo institution={h.name} size={32} /> : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-baseline gap-3">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="truncate font-medium">{h.name}</span>
+            {chip ? (
+              <span className="shrink-0 truncate rounded-md border px-1.5 text-caption text-muted-foreground">
+                {chip}
+              </span>
+            ) : null}
+            {h.active ? null : <Badge>Inactive</Badge>}
+            {h.archived ? <Badge>Archived</Badge> : null}
           </span>
-          {flag ? <PriceFlagText flag={flag} /> : null}
+          <Money
+            minor={h.valuation.currentValue ?? 0}
+            currency={h.currency}
+            className="shrink-0 font-medium"
+          />
         </span>
-        <PnlText
-          minor={h.valuation.unrealizedPnl}
-          currency={h.currency}
-          whole
-          percent={signedPercent(h.valuation.growthBp)}
-          className="shrink-0"
-        />
+        <span className="flex items-baseline gap-3 text-subhead">
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-muted-foreground">
+            <span className="truncate tabular-nums">
+              {held
+                ? `${units.quantity(h.position.quantity)} × ${
+                    h.valuation.averagePrice === null
+                      ? '–'
+                      : units.price(h.valuation.averagePrice, h.currency)
+                  }`
+                : 'Units pending'}
+              {held && h.position.pendingBuys > 0 ? ' + pending' : ''}
+            </span>
+            {flag ? <PriceFlagText flag={flag} /> : null}
+          </span>
+          <PnlText
+            minor={h.valuation.unrealizedPnl}
+            currency={h.currency}
+            whole
+            percent={signedPercent(h.valuation.growthBp)}
+            className="shrink-0"
+          />
+        </span>
       </span>
     </Link>
   );

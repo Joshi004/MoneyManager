@@ -6,6 +6,7 @@
  *   - any other JavaScript chunk (a lazy page, panel or shared chunk) is over the per-chunk budget;
  *   - the Recharts chunks together are over theirs;
  *   - the CSS is over its budget;
+ *   - an image in dist/assets (a bank logo) is over its budget: run `pnpm --filter @mm/web logos`;
  *   - the service worker's precache is over its total, misses a built file or lists a launch image.
  * gzip is what crosses the network, so it is the budget; raw sizes are printed for the record.
  * To raise a budget, change it here and in DESIGN.md §24, with the reason in the commit.
@@ -23,6 +24,7 @@ const BUDGET = {
   chunk: 100 * KB,
   recharts: 130 * KB,
   css: 20 * KB,
+  image: 20 * KB, // raw bytes each; logos are 4–14 kB (scripts/optimize-logos.mjs)
   precache: 3_000 * KB, // raw bytes the service worker stores
 };
 const budget = (key) => Math.round(BUDGET[key] * SCALE);
@@ -88,6 +90,16 @@ for (const file of builtAssets.sort()) {
 }
 if (!rows.some((r) => r.kind === 'main')) problems.push(`The entry ${entry} isn't in dist/assets.`);
 
+const images = builtAssets
+  .filter((f) => /\.(png|jpe?g|webp|avif|gif|svg)$/.test(f))
+  .map((file) => ({ file, raw: statSync(join(dist, file)).size }));
+for (const { file, raw } of images) {
+  if (raw > budget('image'))
+    problems.push(
+      `${file} is ${(raw / KB).toFixed(2)} kB, over ${(budget('image') / KB).toFixed(2)}: put the original in data/logos/ and run \`pnpm --filter @mm/web logos\`.`,
+    );
+}
+
 // ── The service worker's precache ──────────────────────────────────────────────────────────
 const sw = readFileSync(join(dist, 'sw.js'), 'utf8');
 const precached = new Set([...sw.matchAll(/url:"([^"]+)"/g)].map((m) => m[1]));
@@ -133,6 +145,9 @@ if (main)
   );
 console.log(
   `Recharts        ${kb(rechartsRaw)} raw ${kb(rechartsGzip)} gzip   budget ${kb(budget('recharts')).trim()}`,
+);
+console.log(
+  `Images          ${kb(images.reduce((sum, i) => sum + i.raw, 0))} raw (${images.length} files)   budget ${kb(budget('image')).trim()} each`,
 );
 console.log(
   `Precache        ${kb(precacheBytes)} raw (${precached.size} files)   budget ${kb(budget('precache')).trim()}`,

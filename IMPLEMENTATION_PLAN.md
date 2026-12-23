@@ -5,7 +5,7 @@
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) · [UX_PLAN.md](UX_PLAN.md) (Milestone F, the UX overhaul: phases U0–U16) |
 | **Last updated** | 2026-12-23 |
-| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production. **Milestone F built** (U0–U16 🔍; U3 🟨 waiting on the owner's logo files and the iPhone Drawer trial), awaiting the owner's review: the on-device checklist is in [UX_PLAN.md](UX_PLAN.md) U16's completion record |
+| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production. **Milestone F built** (U0–U16 🔍; U3 🟨 waiting on the iPhone Drawer trial; logos added 2026-12-23), awaiting the owner's review: the on-device checklist is in [UX_PLAN.md](UX_PLAN.md) U16's completion record |
 
 ## How to read this document
 
@@ -44,7 +44,7 @@ It has two readers:
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
 | 14 | Extras backlog | E | varies | ⬜ | |
-| U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the owner's logo files, the Drawer trial); deploys and on-device checks open | |
+| U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
 
 **Size:** **S** about one agent session · **M** one or two sessions · **L** several sessions.
 

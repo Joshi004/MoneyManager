@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { DividendsList, FoliosList, TradesList } from '@/components/investments/instrument-lists';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { InstrumentSummary } from '@/components/investments/instrument-summary';
 import { MonthEndPrices } from '@/components/investments/month-end-prices';
 import { LargeTitleHeader } from '@/components/page-header';
@@ -100,6 +101,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
           }
         />
         <p className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-subhead text-muted-foreground">
+          {i.type === 'mf' ? <InstitutionLogo institution={i.name} size={24} /> : null}
           <span>{i.type === 'equity' ? `NSE: ${i.symbol}` : `AMFI ${i.amfiCode}`}</span>
           {i.sector ? (
             <>
