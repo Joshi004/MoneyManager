@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { ChevronRightIcon } from 'lucide-react';
 import { Link } from 'react-router';
-import { Card } from '@/components/ui/misc';
+import { Card, CardTitle } from '@/components/ui/misc';
 import { useMoney } from '@/lib/format';
 import { BRIDGE_TABLE_PARTS, partCell, shortMonth, type MonthRow } from '@/lib/net-worth';
 
@@ -27,9 +27,7 @@ export function MonthTable({
 
   return (
     <Card className="flex flex-col gap-3 p-4 pointer-fine:p-3" aria-labelledby="nw-month-table">
-      <h2 id="nw-month-table" className="text-headline font-semibold">
-        Month by month
-      </h2>
+      <CardTitle id="nw-month-table">Month by month</CardTitle>
       <div className="overflow-x-auto">
         <table className="w-full text-subhead tabular-nums" data-testid="nw-month-table">
           <thead className="text-footnote text-muted-foreground">

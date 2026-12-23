@@ -4,34 +4,9 @@
  */
 import type { CloseProgress, ReviewBudgets, ReviewTracking } from '@mm/core';
 import { progressItems } from './month-close';
+import { percentText } from './money-display';
 
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
-
-/** "Oct" for 2026-10: what a figure is compared with ("vs Oct"). */
-export function monthShortName(month: string): string {
-  return MONTH_SHORT[Number(month.slice(5, 7)) - 1] ?? month;
-}
-
-/** "November" for 2026-11. */
-export function monthName(month: string): string {
-  return new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString(
-    'en-GB',
-    { month: 'long' },
-  );
-}
+export { monthShortName } from './dates';
 
 /** A ratio in basis points as "2.1×" (one decimal, a trailing ".0" dropped). */
 export function ratioText(ratioBp: number): string {
@@ -40,8 +15,7 @@ export function ratioText(ratioBp: number): string {
 
 /** A share in basis points with one decimal: 30 → "0.3 %"; under 0.1 % → "<0.1 %". */
 export function shareText(bp: number): string {
-  if (bp > 0 && bp < 10) return '<0.1 %';
-  return `${(bp / 100).toFixed(1).replace(/\.0$/, '')} %`;
+  return percentText(bp, { decimals: 1, trim: true });
 }
 
 /** "7 of 9 within their limit" (one category: "within its limit"). */

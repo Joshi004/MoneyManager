@@ -8,6 +8,7 @@ import {
   type StatsPeriod,
 } from '@mm/core';
 import { Money } from '@/components/money';
+import { wholeIsZero } from '@/lib/money-display';
 import { ErrorState, LoadingList } from '@/components/states';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
 import { useStatsReports } from '@/data';
@@ -118,7 +119,7 @@ export function CategoryDetail({
   const delta = (row: RankedRow) => {
     if (!prev) return null;
     const d = row.amount - (previousBy.get(row.categoryId) ?? 0);
-    if (d === 0) return null;
+    if (wholeIsZero(d, currency)) return null;
     return (
       <span className="text-footnote text-muted-foreground tabular-nums">
         {d > 0 ? '+' : '−'}

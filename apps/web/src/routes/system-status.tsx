@@ -21,7 +21,7 @@ import { LargeTitleHeader } from '@/components/page-header';
 import { ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
-import { GroupedList, Row } from '@/components/ui/grouped-list';
+import { GroupedList, GroupHeading, Row } from '@/components/ui/grouped-list';
 import { Badge, Card } from '@/components/ui/misc';
 import { formatUpdatedAgo, useJobs, useNow, useRunJob } from '@/data';
 import { formatDateTime } from '@/lib/dates';
@@ -51,12 +51,7 @@ export function SystemStatusPage() {
           <OverallLine problems={overview!.problems} line={overview!.line} />
           <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
             <section aria-labelledby="jobs-heading" className="flex flex-col gap-1.5">
-              <h2
-                id="jobs-heading"
-                className="px-4 text-footnote font-medium text-muted-foreground uppercase pointer-fine:px-3"
-              >
-                Jobs
-              </h2>
+              <GroupHeading id="jobs-heading" title="Jobs" />
               <div className="space-y-3">
                 {overview!.ordered.map((job) => (
                   <JobCard key={job.name} job={job} status={job.status} now={now} />
@@ -111,8 +106,10 @@ function OverallLine({ problems, line }: { problems: number; line: string }) {
   return (
     <p
       data-testid="jobs-overview"
-      // Sizes stay out of `cn`: tailwind-merge takes `text-headline` for a colour and drops it.
-      className={`flex items-center gap-2 px-1 text-headline font-semibold ${problems > 0 ? 'text-destructive' : ''}`}
+      className={cn(
+        'flex items-center gap-2 px-1 text-headline font-semibold',
+        problems > 0 && 'text-destructive',
+      )}
     >
       <Icon
         aria-hidden

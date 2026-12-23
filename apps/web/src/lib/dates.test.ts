@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, formatDateTime, monthLabel } from './dates';
+import { dayLabel, formatDateTime, monthLabel, monthName } from './dates';
 
 describe('date labels', () => {
   it('labels months and days', () => {
     expect(monthLabel('2026-12')).toBe('December 2026');
+    expect(monthName('2026-11')).toBe('November');
     expect(dayLabel('2026-12-17', '2026-12-17')).toBe('Today');
     expect(dayLabel('2026-12-16', '2026-12-17')).toBe('Yesterday');
     expect(dayLabel('2026-12-01', '2026-12-17')).toBe('Tue 1 Dec');

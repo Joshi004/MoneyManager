@@ -3,8 +3,9 @@ import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { Button } from '@/components/ui/button';
-import { useRecordGap } from '@/data';
+import { useAccounts, useRecordGap } from '@/data';
 import { useMoney } from '@/lib/format';
 import { differenceText, findItHref } from '@/lib/month-close';
 import { RecordGapSheet } from './record-gap-sheet';
@@ -28,6 +29,8 @@ export function GapsSection({
   const [recording, setRecording] = useState<TallyAccountRow | null>(null);
   const open = new Set(progress.gaps.accountIds);
   const gaps = detail.tally.accounts.filter((r) => open.has(r.accountId));
+  const accounts = useAccounts();
+  const institutionOf = new Map((accounts.data ?? []).map((a) => [a.id, a.institution]));
   const base = detail.tally.baseCurrency;
   const allEntered = progress.balances.done === progress.balances.total;
 
@@ -57,11 +60,21 @@ export function GapsSection({
         >
           {gaps.map((r) => (
             <li key={r.accountId} data-testid="gap-row" className="space-y-3 px-4 py-3">
-              <p>
-                <span className="font-medium">{r.name}</span>
-                <span className="text-muted-foreground"> · </span>
-                <span className={r.inTotalCash ? 'text-destructive' : undefined}>
-                  {differenceText(r, r.actual!, money)}
+              <p className="flex items-center gap-3">
+                <InstitutionLogo
+                  account={{
+                    type: r.type,
+                    institution: institutionOf.get(r.accountId) ?? null,
+                    name: r.name,
+                  }}
+                  size={32}
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">{r.name}</span>
+                  <span className="text-muted-foreground"> · </span>
+                  <span className={r.inTotalCash ? 'text-destructive' : undefined}>
+                    {differenceText(r, r.actual!, money)}
+                  </span>
                 </span>
               </p>
               {r.inTotalCash ? (

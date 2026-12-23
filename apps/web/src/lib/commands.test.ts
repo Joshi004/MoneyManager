@@ -6,7 +6,7 @@ const all = buildCommands();
 const labels = (q: string) => filterCommands(all, q).map((c) => c.label);
 
 describe('buildCommands', () => {
-  it('has every sidebar page, Paste SMS, Kite check and the actions', () => {
+  it('has every sidebar page, Paste messages, Kite check and the actions', () => {
     const ids = all.map((c) => c.id);
     for (const g of SIDEBAR_GROUPS) for (const p of g.pages) expect(ids).toContain(`page:${p.to}`);
     expect(ids).toEqual(

@@ -68,6 +68,8 @@ export function useInboxItems(): {
   latest: InboxResponse['latest'];
   isLoading: boolean;
   error: unknown;
+  /** Load again what failed (the error's Retry). */
+  retry: () => void;
 } {
   const inbox = useInbox();
   const accounts = useAccounts();
@@ -93,6 +95,9 @@ export function useInboxItems(): {
     latest: inbox.data?.latest ?? null,
     isLoading: !p || inbox.isLoading || accounts.isLoading || categories.isLoading,
     error: inbox.error ?? accounts.error ?? categories.error,
+    retry: () => {
+      for (const q of [inbox, accounts, categories]) if (q.error) void q.refetch();
+    },
   };
 }
 

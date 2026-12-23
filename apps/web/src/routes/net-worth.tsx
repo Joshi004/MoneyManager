@@ -24,7 +24,7 @@ import { BridgePartDetail } from '@/components/net-worth/part-detail';
 import { LargeTitleHeader } from '@/components/page-header';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/misc';
+import { Card, CardTitle } from '@/components/ui/misc';
 import {
   PanelContent,
   PanelDescription,
@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/responsive-panel';
 import { WealthSegments } from '@/components/wealth-segments';
 import { useAccounts, useMonth, useNetWorthMonths, usePortfolio, useSettings } from '@/data';
-import { monthLabel } from '@/lib/dates';
+import { monthName } from '@/lib/dates';
 import { useLayout } from '@/lib/layout';
 import {
   PART_LABEL,
@@ -203,7 +203,7 @@ export function NetWorthPage() {
     ? bridgeFromTally(live.data.tally, { opening, closing: total, soFar: true })
     : null;
   const closeMonth = opening === null ? (firstStoredMonth(items) !== null ? last : null) : null;
-  const monthName = monthLabel(current).split(' ')[0];
+  const name = monthName(current);
 
   const left = (
     <div data-testid="net-worth" className="flex min-w-0 flex-col gap-4">
@@ -249,7 +249,7 @@ export function NetWorthPage() {
     ) : null;
 
   const why = (
-    <SectionCard id="nw-why" title="Why it changed" subtitle={`${monthName} so far`}>
+    <SectionCard id="nw-why" title="Why it changed" subtitle={`${name} so far`}>
       {bridge ? (
         <NetWorthBridgeView
           bridge={bridge}
@@ -321,7 +321,7 @@ export function NetWorthPage() {
             <>
               <PanelHeader>
                 <PanelTitle>{PART_LABEL[shownPart]}</PanelTitle>
-                <PanelDescription>{monthName} so far</PanelDescription>
+                <PanelDescription>{name} so far</PanelDescription>
               </PanelHeader>
               <BridgePartDetail
                 part={shownPart}
@@ -353,9 +353,7 @@ function SectionCard({
   return (
     <Card className="flex flex-col gap-3 p-4 pointer-fine:p-3" aria-labelledby={id}>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 id={id} className="text-headline font-semibold">
-          {title}
-        </h2>
+        <CardTitle id={id}>{title}</CardTitle>
         {subtitle ? <p className="text-subhead text-muted-foreground">{subtitle}</p> : null}
       </div>
       {children}

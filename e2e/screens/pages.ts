@@ -281,7 +281,7 @@ export function screenPages(ids: {
         }
       },
     },
-    // A holding's page (U12.6), its Add trade and the New instrument dialogs, the Kite check.
+    // A holding's page (U12.6), its Add trade and the Add instrument dialogs, the Kite check.
     { name: 'instrument', path: `/investments/${ids.instrument}` },
     {
       name: 'instrument-trade',
@@ -297,7 +297,7 @@ export function screenPages(ids: {
       path: '/investments',
       onPage: true,
       act: async (page) => {
-        await page.getByRole('button', { name: 'New instrument' }).click();
+        await page.getByRole('button', { name: 'Add instrument' }).click();
         await expect(page.getByRole('dialog')).toBeVisible();
       },
     },

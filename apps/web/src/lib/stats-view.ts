@@ -23,6 +23,7 @@ import {
   type Bucket,
   type StackSeries,
 } from '@/lib/report-view';
+import { percentText } from './money-display';
 
 /** A quarter's bar key ("2019-Q1"), as against a month's ("2019-01"). */
 export function isQuarterKey(key: string): boolean {
@@ -108,9 +109,7 @@ export function importedRuns(buckets: readonly Bucket[]): { from: string; to: st
 /** A change in basis points as text: 170 → "1.7 %", 800 → "8 %", 12_345 → "123 %". */
 export function formatChangePct(bp: number): string {
   const abs = Math.abs(bp);
-  const text =
-    abs < 1000 ? (abs / 100).toFixed(1).replace(/\.0$/, '') : String(Math.round(abs / 100));
-  return `${text} %`;
+  return percentText(abs, { decimals: abs < 1000 ? 1 : 0, trim: true });
 }
 
 /** A savings-rate change in points × 100: 310 → "3.1 pts", 100 → "1 pt". */
@@ -239,8 +238,7 @@ export function rankedRows(
 /** A share as the rows show it: 3,840 → "38 %", 40 → "<1 %", negative → "–". */
 export function shareText(bp: number | null): string {
   if (bp === null || bp < 0) return '–';
-  if (bp > 0 && bp < 50) return '<1 %';
-  return `${Math.round(bp / 100)} %`;
+  return percentText(bp);
 }
 
 /** A selected category's months' spending by category, summed (largest first). */

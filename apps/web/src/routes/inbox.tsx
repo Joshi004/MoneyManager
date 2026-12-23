@@ -90,7 +90,7 @@ function formState(r: Row): InboxFormState['inbox'] {
 }
 
 export function InboxPage() {
-  const { view, latest, isLoading, error } = useInboxItems();
+  const { view, latest, isLoading, error, retry } = useInboxItems();
   const accounts = useAccounts();
   const categories = useCategories();
   const isLocked = useLockedMonths();
@@ -273,7 +273,7 @@ export function InboxPage() {
     return (
       <div>
         {header}
-        <ErrorState error={error} />
+        <ErrorState error={error} onRetry={retry} />
       </div>
     );
   }
@@ -292,7 +292,7 @@ export function InboxPage() {
     <div className="min-w-0">
       {groups.map((g) => (
         <section key={g.date} aria-label={dayLabel(g.date)}>
-          <h2 className="mt-5 mb-2 text-footnote font-semibold tracking-wide text-muted-foreground uppercase">
+          <h2 className="mt-5 mb-2 text-footnote font-semibold text-muted-foreground uppercase">
             {dayLabel(g.date)}
           </h2>
           <ul className="flex flex-col gap-3">

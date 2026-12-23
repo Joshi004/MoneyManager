@@ -1,10 +1,11 @@
-import { clsx } from 'clsx';
+import { cn } from '@/lib/utils';
 import type { NetWorthComposition, WealthClass } from '@mm/core';
 import { Money } from '@/components/money';
 import { Row, rowItemClass } from '@/components/ui/grouped-list';
-import { Card } from '@/components/ui/misc';
+import { Card, CardTitle } from '@/components/ui/misc';
 import { useMoney } from '@/lib/format';
 import { CLASS_COLOR, CLASS_LABEL, CLASS_LINK, shareText, wholePercents } from '@/lib/net-worth';
+import { percentText, wholeIsZero } from '@/lib/money-display';
 
 /** A portfolio type's figures for the Stocks and Mutual funds rows. */
 export interface TypeTotals {
@@ -55,9 +56,11 @@ export function Composition({
             Invested {money(t.invested, base, { whole: true })}
           </span>
           {t.unrealizedPnl !== 0 ? (
-            <span className={clsx('block truncate', up && 'text-income-strong')}>
+            <span className={cn('block truncate', up && 'text-income-strong')}>
               {up ? '▲' : '▼'} {money(Math.abs(t.unrealizedPnl), base, { whole: true })}
-              {t.growthBp !== null ? ` (${(Math.abs(t.growthBp) / 100).toFixed(1)} %)` : ''}
+              {t.growthBp !== null
+                ? ` (${percentText(Math.abs(t.growthBp), { decimals: 1 })})`
+                : ''}
             </span>
           ) : null}
         </>
@@ -70,9 +73,7 @@ export function Composition({
   return (
     <Card className="flex flex-col gap-3 p-4 pointer-fine:p-3" aria-labelledby="nw-composition">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 id="nw-composition" className="text-headline font-semibold">
-          What it’s made of
-        </h2>
+        <CardTitle id="nw-composition">What it’s made of</CardTitle>
         <p className="text-subhead text-muted-foreground">
           Assets <Money minor={assets} currency={base} format="whole" className="text-foreground" />
           {owed > 0 ? (
@@ -134,7 +135,7 @@ export function Composition({
                       data-testid="nw-class-value"
                       className="text-body font-medium whitespace-nowrap tabular-nums"
                     >
-                      {c.class === 'debt' && c.value > 0 ? '−' : ''}
+                      {c.class === 'debt' && c.value > 0 && !wholeIsZero(c.value, base) ? '−' : ''}
                       {money(c.class === 'debt' ? Math.abs(c.value) : c.value, base, {
                         whole: true,
                       })}

@@ -180,6 +180,15 @@ No migration in this phase.
 
 No migration in this phase.
 
+### One app throughout (Phase U16, Session B)
+
+- **Same words and numbers on every page**: Add, Edit, Delete, Archive, Close, Ignore, Retry, Undo; Investments and Stats (never Portfolio or Reports). Percentages read "34 %" in rows and "34.5 %" where the decimal matters (savings rate, P&L, allocation); months "Dec 2026" ("Sep", not "Sept"). An amount that rounds to ₹0 has no sign, and a day whose total rounds to ₹0 shows none.
+- **Loading, empty and failed**: every page shows a skeleton while it loads, one sentence and one action when there's nothing to show, and the error with **Retry** when loading fails. Offline, a page never opened on this device says "Offline · this page loads when you're back online".
+- **A closed account** reads as closed at the top of its page: plain card colour, name and balance greyed, the Closed badge.
+- Categories and accounts show their icon or logo wherever they're listed (Net worth's breakdowns, the month close's gaps, Stats' top changes too). On a category's sheet, **Monthly limit** or **Add sub-category** asks before dropping a name, icon or colour you haven't saved.
+
+No migration in this phase.
+
 ### Message decision log and dataset (Phase U2)
 
 Every Inbox decision is recorded: what the app proposed (its draft, the templates used and where in the SMS each value was found) and what you did (confirmed as is, changed which fields and confirmed, from the card or the form, merged, ignored, undone). A transaction made from a message shows it under **From message** on its edit page.

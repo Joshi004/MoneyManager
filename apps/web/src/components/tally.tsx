@@ -1,5 +1,5 @@
 import type { CategoryTotal, ImportedFiguresView, MonthTally } from '@mm/core';
-import { clsx } from 'clsx';
+import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/components/category-icon';
 import { Card } from '@/components/ui/misc';
 import { useCategories } from '@/data';
@@ -7,8 +7,7 @@ import { useMoney } from '@/lib/format';
 
 /**
  * A figure of a tally card (UX_PLAN U14.3, on U3's grouped rows): the label with its hint as
- * secondary text under it, the amount in tabular figures. (`clsx`, not `cn`: tailwind-merge
- * would drop the text size beside the colour.)
+ * secondary text under it, the amount in tabular figures.
  */
 function Line({
   label,
@@ -31,7 +30,7 @@ function Line({
   const money = useMoney();
   return (
     <div
-      className={clsx(
+      className={cn(
         'flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-body pointer-fine:min-h-9 pointer-fine:px-3 pointer-fine:py-1.5',
         strong && 'font-semibold',
       )}
@@ -96,7 +95,7 @@ export function TallyCard({ tally }: { tally: MonthTally }) {
           hint="Expenses − refunds"
         />
       </div>
-      <div className={clsx(gap !== 0 && 'bg-destructive/5')} data-testid="unaccounted-spend">
+      <div className={cn(gap !== 0 && 'bg-destructive/5')} data-testid="unaccounted-spend">
         <Line
           label="Unaccounted spend"
           value={gap}

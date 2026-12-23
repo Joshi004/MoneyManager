@@ -31,7 +31,7 @@ export function DayGroup({
 }) {
   const money = useMoney();
   const id = useId();
-  const total = dayTotal(totals, measure);
+  const total = dayTotal(totals, measure, baseCurrency);
   return (
     <section aria-labelledby={id}>
       <div

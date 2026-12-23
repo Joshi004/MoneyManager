@@ -55,7 +55,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       <p className="text-sm">{message}</p>
       {onRetry ? (
         <Button variant="outline" onClick={onRetry}>
-          Try again
+          Retry
         </Button>
       ) : null}
     </div>

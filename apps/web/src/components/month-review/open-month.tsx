@@ -3,9 +3,9 @@ import { LockOpenIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/misc';
-import { monthLabel } from '@/lib/dates';
+import { monthLabel, monthName } from '@/lib/dates';
 import { closeHref } from '@/lib/month-close';
-import { monthName, progressLine } from '@/lib/month-review';
+import { progressLine } from '@/lib/month-review';
 import { MonthDetails, MonthNotes } from './month-details';
 
 /**

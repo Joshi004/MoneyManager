@@ -10,14 +10,14 @@ import type {
   PortfolioView,
   PriceSource,
 } from '@mm/core';
-import { percent } from './report-view';
+import { percentText } from './money-display';
 
 export const TYPE_LABEL = { equity: 'Stocks', mf: 'Mutual funds' } as const;
 
 /** "+12.3 %" / "-4.0 %": the sign carries the direction, so it never relies on colour alone. */
 export function signedPercent(bp: number | null): string {
   if (bp === null) return '–';
-  return `${bp > 0 ? '+' : ''}${percent(bp)}`;
+  return percentText(bp, { decimals: 1, signed: true });
 }
 
 export type HoldingView = PortfolioView['holdings'][number];

@@ -120,7 +120,7 @@ function InstrumentView({ detail }: { detail: InstrumentDetail }) {
 
       {archived ? (
         <Card className="flex items-center gap-3 p-4 text-subhead">
-          <span className="flex-1">Archived: hidden from the portfolio and the pickers.</span>
+          <span className="flex-1">Archived: hidden from Investments and the pickers.</span>
           <Button variant="outline" onClick={() => setArchived(false)} disabled={archive.isPending}>
             Unarchive
           </Button>

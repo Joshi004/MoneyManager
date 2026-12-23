@@ -117,12 +117,20 @@ describe('listMeasure and dayTotal', () => {
 
   it('shows net spending, net refunds, income, and nothing for zero', () => {
     const t = (spent: number, income = 0) => ({ spent, income, unconverted: 0 });
-    expect(dayTotal(t(720_00), 'spending')).toEqual({ amount: 720_00, tone: 'spent' });
-    expect(dayTotal(t(-50_00), 'spending')).toEqual({ amount: 50_00, tone: 'refund' });
-    expect(dayTotal(t(0, 900_00), 'spending')).toBeNull();
-    expect(dayTotal(t(100_00, 900_00), 'income')).toEqual({ amount: 900_00, tone: 'income' });
-    expect(dayTotal(t(100_00), 'income')).toBeNull();
-    expect(dayTotal(t(100_00), 'none')).toBeNull();
+    expect(dayTotal(t(720_00), 'spending', 'INR')).toEqual({ amount: 720_00, tone: 'spent' });
+    expect(dayTotal(t(-50_00), 'spending', 'INR')).toEqual({ amount: 50_00, tone: 'refund' });
+    expect(dayTotal(t(0, 900_00), 'spending', 'INR')).toBeNull();
+    expect(dayTotal(t(100_00, 900_00), 'income', 'INR')).toEqual({
+      amount: 900_00,
+      tone: 'income',
+    });
+    expect(dayTotal(t(100_00), 'income', 'INR')).toBeNull();
+    expect(dayTotal(t(100_00), 'none', 'INR')).toBeNull();
+    // Under half a rupee shows as ₹0 in whole units: no total, never "−₹0".
+    expect(dayTotal(t(40), 'spending', 'INR')).toBeNull();
+    expect(dayTotal(t(-49), 'spending', 'INR')).toBeNull();
+    expect(dayTotal(t(50), 'spending', 'INR')).toEqual({ amount: 50, tone: 'spent' });
+    expect(dayTotal(t(0, 30), 'income', 'INR')).toBeNull();
   });
 });
 

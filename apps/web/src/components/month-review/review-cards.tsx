@@ -6,16 +6,9 @@ import { CategoryIcon } from '@/components/category-icon';
 import { NetWorthBridgeView } from '@/components/net-worth/bridge-card';
 import { Money } from '@/components/money';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/misc';
-import { shortDate } from '@/lib/dates';
-import {
-  budgetsLine,
-  changeArrow,
-  matchedLine,
-  monthName,
-  ratioText,
-  shareText,
-} from '@/lib/month-review';
+import { Card, CardTitle } from '@/components/ui/misc';
+import { shortDate, monthName } from '@/lib/dates';
+import { budgetsLine, changeArrow, matchedLine, ratioText, shareText } from '@/lib/month-review';
 import { monthEndLabel } from '@/lib/net-worth';
 import { cn } from '@/lib/utils';
 
@@ -38,9 +31,7 @@ export function ReviewCard({
       className={cn('flex min-w-0 flex-col gap-3 p-4 pointer-fine:p-3', className)}
       data-testid={testId}
     >
-      <h2 id={id} className="text-headline font-semibold">
-        {title}
-      </h2>
+      <CardTitle id={id}>{title}</CardTitle>
       {children}
     </Card>
   );

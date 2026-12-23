@@ -181,6 +181,10 @@ describe('sheets and links', () => {
     expect(signedAmount(62_000_00, f)).toBe('+₹62000');
     expect(signedAmount(-8_000_00, f)).toBe('−₹8000');
     expect(signedAmount(0, f)).toBe('₹0');
+    const whole = (m: number) => `₹${Math.round(m / 100)}`;
+    expect(signedAmount(-40, whole)).toBe('₹0');
+    expect(signedAmount(40, whole)).toBe('₹0');
+    expect(signedAmount(-60, whole)).toBe('−₹1');
   });
 
   it("links to a month's transactions, or the range of a combined month", () => {

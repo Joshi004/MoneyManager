@@ -80,13 +80,13 @@ export function InvestmentsPage() {
         actions={
           wide ? (
             <Button onClick={() => setAdding(true)}>
-              <PlusIcon /> New instrument
+              <PlusIcon /> Add instrument
             </Button>
           ) : (
             <Button
               variant="ghost"
               size="icon"
-              aria-label="New instrument"
+              aria-label="Add instrument"
               onClick={() => setAdding(true)}
             >
               <PlusIcon className="size-6" />

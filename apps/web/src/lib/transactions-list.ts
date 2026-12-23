@@ -11,6 +11,7 @@ import {
   type TxnType,
 } from '@mm/core';
 import { shortDate } from './dates';
+import { wholeIsZero } from './money-display';
 
 export type ListSort = 'date' | 'amount';
 export type ListKind = 'spending' | 'income';
@@ -113,16 +114,18 @@ export function listMeasure(p: Pick<ListParams, 'type' | 'kind'>): ListMeasure {
 
 /**
  * A day header's total: what it shows and how. Net spending reads "−₹720" (`spent`), net refunds
- * "+₹50" in green (`refund`), income "+₹…" in green; zero shows nothing.
+ * "+₹50" in green (`refund`), income "+₹…" in green; a total that shows as ₹0 in whole units
+ * (zero, or under half a unit) shows nothing, never "−₹0" (U16, decision 8).
  */
 export function dayTotal(
   totals: LedgerTotals,
   measure: ListMeasure,
+  currency: string,
 ): { amount: number; tone: 'spent' | 'refund' | 'income' } | null {
   if (measure === 'income') {
-    return totals.income === 0 ? null : { amount: totals.income, tone: 'income' };
+    return wholeIsZero(totals.income, currency) ? null : { amount: totals.income, tone: 'income' };
   }
-  if (measure === 'spending' && totals.spent !== 0) {
+  if (measure === 'spending' && !wholeIsZero(totals.spent, currency)) {
     return totals.spent > 0
       ? { amount: totals.spent, tone: 'spent' }
       : { amount: -totals.spent, tone: 'refund' };

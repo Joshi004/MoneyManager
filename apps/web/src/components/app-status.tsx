@@ -15,12 +15,19 @@ import { cn } from '@/lib/utils';
  * nothing: Refresh and "Updated …" sit in More and ⌘K.
  */
 export function SyncBanner() {
-  const { updatedAt, now, fetching, online, failed, refresh } = useSyncStatus();
+  const { updatedAt, now, fetching, online, failed, waiting, refresh } = useSyncStatus();
   const expired = useSessionExpired();
   // An expired login has its own banner ("Log in again").
   if (expired || (online && !failed)) return null;
   const ago = updatedAt === null ? null : formatUpdatedAgo(updatedAt, now);
-  const label = !online ? (ago ? `Offline · updated ${ago}` : 'Offline') : "Couldn't refresh";
+  // A page never loaded on this device keeps its skeleton offline: say why (U16).
+  const label = !online
+    ? waiting
+      ? 'Offline · this page loads when you’re back online'
+      : ago
+        ? `Offline · updated ${ago}`
+        : 'Offline'
+    : "Couldn't refresh";
   return (
     <div
       role="status"
@@ -72,7 +79,7 @@ export function SessionExpiredBanner() {
 
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
 
-/** Registers the service worker and offers new versions: "New version available — Reload". */
+/** Registers the service worker and offers new versions: "New version available — Update". */
 export function UpdateAvailableBanner() {
   const {
     needRefresh: [needRefresh],
@@ -99,7 +106,7 @@ export function UpdateAvailableBanner() {
     <TopBanner testId="update-available">
       <span className="flex-1">New version available.</span>
       <Button size="sm" onClick={() => void updateServiceWorker(true)}>
-        Reload
+        Update
       </Button>
     </TopBanner>
   );

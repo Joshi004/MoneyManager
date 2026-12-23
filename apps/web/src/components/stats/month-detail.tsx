@@ -1,6 +1,8 @@
 import type { Category, Compared, Driver, ReportMonth, StatsSummary } from '@mm/core';
 import type * as React from 'react';
+import { CategoryIcon } from '@/components/category-icon';
 import { Money } from '@/components/money';
+import { wholeIsZero } from '@/lib/money-display';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
 import {
   percent,
@@ -198,11 +200,18 @@ export function MonthDetail({
             return (
               <Row
                 key={d.key ?? 'none'}
+                icon={
+                  <CategoryIcon
+                    category={categories.find((c) => c.id === d.key)}
+                    all={categories}
+                    size={32}
+                  />
+                }
                 title={own(d.key) ? `${categoryName(d.key)} › Other` : categoryName(d.key)}
                 {...(own(d.key) ? {} : { onClick: () => onSelectCategory(d.key ?? 'none') })}
                 detail={
                   <>
-                    {d.delta > 0 ? '+' : '−'}
+                    {wholeIsZero(d.delta, currency) ? '' : d.delta > 0 ? '+' : '−'}
                     <Money minor={Math.abs(d.delta)} currency={currency} format="whole" />{' '}
                     {against ?? ''}
                     {v ? <span className="sr-only"> ({v.word})</span> : null}

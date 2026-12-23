@@ -6,6 +6,7 @@ import { Disclosure } from '@/components/ui/disclosure';
 import { useMoney } from '@/lib/format';
 import { TYPE_LABEL, type InvestmentsSegment } from '@/lib/portfolio';
 import { percent } from '@/lib/report-view';
+import { GroupHeading } from '@/components/ui/grouped-list';
 
 const TYPE_COLOR = { equity: 'var(--wealth-stocks)', mf: 'var(--wealth-funds)' } as const;
 
@@ -41,12 +42,7 @@ export function Allocation({
 
   return (
     <section aria-labelledby="allocation-heading" className="mt-6 flex flex-col gap-3">
-      <h2
-        id="allocation-heading"
-        className="px-4 text-footnote font-medium text-muted-foreground uppercase"
-      >
-        Allocation
-      </h2>
+      <GroupHeading id="allocation-heading" title="Allocation" />
       {wide ? (
         <div className="grid grid-cols-3 items-start gap-4">
           {showType ? <TypeCard p={p} /> : null}

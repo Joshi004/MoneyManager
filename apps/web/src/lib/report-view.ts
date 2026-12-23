@@ -10,6 +10,8 @@ import {
   type ReportQuery,
   type ReportResponse,
 } from '@mm/core';
+import { shortMonthLabel as shortMonth } from './dates';
+import { percentText } from './money-display';
 
 /** Bars group by quarter when a period is longer than this many months (SPEC §6.9). */
 export const QUARTERLY_AFTER = 24;
@@ -25,25 +27,8 @@ export interface Bucket {
   to: string;
 }
 
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 /** "Mar 2019" (short), for chart axes and tables. */
-export function shortMonth(month: string): string {
-  return `${MONTH_SHORT[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-}
+export { shortMonth };
 
 export function quarterOf(month: string): string {
   return `${month.slice(0, 4)}-Q${Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1}`;
@@ -190,7 +175,7 @@ export function reportRange(report: Pick<ReportResponse, 'months'>): { from: str
   };
 }
 
-/** Savings rate in basis points → "36.0 %". */
+/** A percent where the decimal matters (savings rate, P&L, allocation): 3,600 → "36.0 %". */
 export function percent(bp: number | null): string {
-  return bp === null ? '–' : `${(bp / 100).toFixed(1)} %`;
+  return bp === null ? '–' : percentText(bp, { decimals: 1 });
 }

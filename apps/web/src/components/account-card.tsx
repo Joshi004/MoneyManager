@@ -1,4 +1,3 @@
-import { clsx } from 'clsx';
 import { CheckIcon } from 'lucide-react';
 import type * as React from 'react';
 import { Link } from 'react-router';
@@ -131,9 +130,7 @@ export function AccountAmount({
   const amount = accountAmount(account);
   const isCard = account.type === 'credit_card';
   const foreign = account.currency !== base;
-  // `clsx`, not `cn`, wherever a text size meets a text colour: tailwind-merge takes the app's
-  // size tokens (text-caption…) for colours and would drop one of them.
-  const secondary = clsx(
+  const secondary = cn(
     size === 'hero' ? 'text-footnote' : 'text-caption',
     onBrand ? 'text-white' : 'text-muted-foreground',
   );
@@ -147,7 +144,7 @@ export function AccountAmount({
     >
       {amount.label ? <span className={secondary}>{amount.label}</span> : null}
       <span
-        className={clsx(
+        className={cn(
           size === 'row' && 'font-medium',
           size === 'tile' && 'text-title font-semibold',
           size === 'hero' && 'text-large-title font-bold tracking-tight',
@@ -156,7 +153,7 @@ export function AccountAmount({
         <Money
           minor={amount.minor}
           currency={account.currency}
-          className={clsx(
+          className={cn(
             muted && 'text-muted-foreground',
             !onBrand && !muted && amount.label === null && amount.minor < 0 && 'text-destructive',
           )}
@@ -198,7 +195,7 @@ function TileCard({
     <>
       <span className="flex items-start justify-between gap-2">
         <InstitutionLogo account={account} size={40} />
-        <span className={clsx(BADGE, 'bg-muted text-muted-foreground')}>
+        <span className={cn(BADGE, 'bg-muted text-muted-foreground')}>
           {ACCOUNT_TYPE_LABEL[account.type]}
         </span>
       </span>
@@ -244,20 +241,21 @@ function TileCard({
 
 function HeroCard({ account, base }: { account: CardAccount; base: string }) {
   const look = heroLook(account);
-  const brand = look.kind === 'brand';
-  const isCard = account.type === 'credit_card';
   const closed = account.status === 'closed';
+  // A closed account's hero is neutral: the card colour, its logo, name and balance muted (U16).
+  const brand = look.kind === 'brand' && !closed;
+  const isCard = account.type === 'credit_card';
   const style: React.CSSProperties | undefined = brand
     ? { backgroundColor: look.color }
     : undefined;
-  const badge = clsx(
+  const badge = cn(
     BADGE,
     brand ? 'border border-white text-white' : 'bg-muted text-muted-foreground',
   );
   return (
     <div
       data-testid="account-hero"
-      data-look={look.kind}
+      data-look={closed ? 'closed' : look.kind}
       style={style}
       className={cn(
         'flex w-full min-w-0 flex-col gap-4 rounded-3xl p-5 shadow-sm',
@@ -269,10 +267,10 @@ function HeroCard({ account, base }: { account: CardAccount; base: string }) {
         <InstitutionLogo
           account={account}
           size={40}
-          className={clsx(brand && 'rounded-xl ring-1 ring-white/70')}
+          className={cn(brand && 'rounded-xl ring-1 ring-white/70')}
         />
         <span
-          className={clsx(
+          className={cn(
             'min-w-0 flex-1 truncate text-footnote font-semibold tracking-wider uppercase',
             !brand && 'text-muted-foreground',
           )}
@@ -283,7 +281,11 @@ function HeroCard({ account, base }: { account: CardAccount; base: string }) {
         {closed ? <span className={badge}>Closed</span> : null}
       </div>
       <div className="flex min-w-0 items-baseline justify-between gap-3">
-        <span className="truncate text-headline font-semibold">{account.name}</span>
+        <span
+          className={cn('truncate text-headline font-semibold', closed && 'text-muted-foreground')}
+        >
+          {account.name}
+        </span>
         {account.last4 ? (
           <span className={cn('shrink-0 tabular-nums', !brand && 'text-muted-foreground')}>
             ··{account.last4}
@@ -291,7 +293,7 @@ function HeroCard({ account, base }: { account: CardAccount; base: string }) {
         ) : null}
       </div>
       {account.hideBalance ? null : (
-        <AccountAmount account={account} base={base} size="hero" onBrand={brand} />
+        <AccountAmount account={account} base={base} size="hero" onBrand={brand} muted={closed} />
       )}
     </div>
   );

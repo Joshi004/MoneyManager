@@ -63,6 +63,8 @@ export interface BudgetData {
   unconvertedCount: number;
   isLoading: boolean;
   error: Error | null;
+  /** Load again what failed (the error's Retry). */
+  retry: () => void;
 }
 
 /**
@@ -101,5 +103,8 @@ export function useBudget(month: string, options: { enabled?: boolean } = {}): B
     unconvertedCount: spending.data?.unconvertedCount ?? 0,
     isLoading: categories.isLoading || limits.isLoading || spending.isLoading,
     error: categories.error ?? limits.error ?? spending.error ?? null,
+    retry: () => {
+      for (const q of [categories, limits, spending]) if (q.error) void q.refetch();
+    },
   };
 }

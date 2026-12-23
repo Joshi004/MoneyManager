@@ -36,11 +36,11 @@ export function Money({
         'whitespace-nowrap tabular-nums',
         kind === 'income' && 'text-income-strong',
         kind === 'transfer' && 'text-transfer',
-        isLongMoney(text) && 'text-[0.875em]',
         className,
       )}
     >
-      {text}
+      {/* One step down from whatever size the caller set (an inner em, so it never fights it). */}
+      {isLongMoney(text) ? <span className="text-[0.875em]">{text}</span> : text}
     </span>
   );
 }

@@ -2,7 +2,7 @@ import { perMonth, type Compared, type StatsSummary } from '@mm/core';
 import { clsx } from 'clsx';
 import { useId, type ReactNode } from 'react';
 import { Money } from '@/components/money';
-import { Card } from '@/components/ui/misc';
+import { Card, CardTitle } from '@/components/ui/misc';
 import { percent, shortMonth } from '@/lib/report-view';
 import { changeView } from '@/lib/stats-view';
 import { ChangeLine } from './change-line';
@@ -55,9 +55,7 @@ export function KeyFigures({
 
   return (
     <Card className="@container p-4" data-testid="report-totals" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-headline font-semibold">
-        {title}
-      </h2>
+      <CardTitle id={titleId}>{title}</CardTitle>
       {partialNote ? <p className="text-footnote text-muted-foreground">{partialNote}</p> : null}
       {filtered ? (
         <div className="mt-3 grid gap-4">

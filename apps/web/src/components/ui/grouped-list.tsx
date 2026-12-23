@@ -70,22 +70,27 @@ export function GroupHeading({
   id,
   title,
   action,
+  className,
 }: {
   id?: string;
   title: React.ReactNode;
   action?: React.ReactNode;
+  className?: string;
 }) {
   const heading = (
     <h2
       id={id}
-      className="min-w-0 truncate px-4 text-footnote font-medium text-muted-foreground uppercase pointer-fine:px-3"
+      className={cn(
+        'min-w-0 truncate px-4 text-footnote font-medium text-muted-foreground uppercase pointer-fine:px-3',
+        !action && className,
+      )}
     >
       {title}
     </h2>
   );
   if (action === undefined || action === null) return heading;
   return (
-    <div className="flex min-h-6 items-end justify-between gap-3">
+    <div className={cn('flex min-h-6 items-end justify-between gap-3', className)}>
       {heading}
       <div className="shrink-0 px-4 pointer-fine:px-3">{action}</div>
     </div>

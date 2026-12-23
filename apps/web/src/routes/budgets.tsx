@@ -20,7 +20,7 @@ import { useMonthParam } from '@/lib/use-month-param';
 export function BudgetsPage() {
   const [month, setMonth] = useMonthParam();
   const { layout } = useLayout();
-  const { budget, baseCurrency, unconvertedCount, error, isLoading } = useBudget(month);
+  const { budget, baseCurrency, unconvertedCount, error, isLoading, retry } = useBudget(month);
   const categories = useCategories();
   const [editing, setEditing] = useState<Line | null>(null);
   const readOnly = month < currentMonth();
@@ -31,7 +31,7 @@ export function BudgetsPage() {
       <MonthPicker month={month} onChange={setMonth} />
 
       {error ? (
-        <ErrorState error={error} />
+        <ErrorState error={error} onRetry={retry} />
       ) : isLoading || !budget || !baseCurrency ? (
         <LoadingList rows={6} />
       ) : (

@@ -28,7 +28,7 @@ export interface Command {
 }
 
 /**
- * The ⌘K palette's items (UX_PLAN U4.6, §5.3): every sidebar page plus Paste SMS and Kite check,
+ * The ⌘K palette's items (UX_PLAN U4.6, §5.3): every sidebar page plus Paste messages and Kite check,
  * then the actions: add an expense, income or transfer, close last month, update prices, check
  * with Kite, download a backup, refresh.
  */
@@ -47,10 +47,10 @@ export function buildCommands(): Command[] {
     ...pages,
     {
       id: 'page:/inbox/paste',
-      label: 'Paste SMS',
+      label: 'Paste messages',
       kind: 'page',
       icon: ClipboardPasteIcon,
-      keywords: 'messages inbox bank',
+      keywords: 'sms inbox bank',
       to: '/inbox/paste',
     },
     {

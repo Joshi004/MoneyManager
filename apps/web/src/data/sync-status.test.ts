@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUpdatedAgo, refreshFailed } from './sync-status';
+import { formatUpdatedAgo, refreshFailed, waitingForConnection } from './sync-status';
 
 describe('formatUpdatedAgo', () => {
   const now = Date.UTC(2026, 11, 17, 12, 0, 0);
@@ -39,5 +39,19 @@ describe('refreshFailed', () => {
   it("is false for a first load that failed (its page shows the error)", () => {
     expect(refreshFailed([q(0, 200)])).toBe(false);
     expect(refreshFailed([])).toBe(false);
+  });
+});
+
+describe('waitingForConnection', () => {
+  it('is true when a query on screen never loaded and is paused offline', () => {
+    expect(waitingForConnection([{ status: 'success', fetchStatus: 'idle' }])).toBe(false);
+    expect(
+      waitingForConnection([
+        { status: 'success', fetchStatus: 'paused' },
+        { status: 'pending', fetchStatus: 'paused' },
+      ]),
+    ).toBe(true);
+    expect(waitingForConnection([{ status: 'pending', fetchStatus: 'fetching' }])).toBe(false);
+    expect(waitingForConnection([])).toBe(false);
   });
 });

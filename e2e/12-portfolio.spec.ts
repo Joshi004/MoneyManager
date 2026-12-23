@@ -90,12 +90,13 @@ test('add an instrument, invest from its page, edit the price, record a split', 
   });
 
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'New instrument' }).click();
+  await page.getByRole('button', { name: 'Add instrument' }).click();
+  const instrumentDialog = page.getByRole('dialog', { name: 'Add instrument' });
   await page.getByLabel('Name').fill('Delta Power');
   await page.getByLabel('NSE symbol').fill('delta');
   await page.getByLabel('Sector', { exact: true }).selectOption('Power');
   await page.getByLabel('Held on (platform)').fill('Broker');
-  await page.getByRole('button', { name: 'Add instrument' }).click();
+  await instrumentDialog.getByRole('button', { name: 'Add instrument' }).click();
   await expectToast(page, 'Delta Power added');
   await expect(page.getByRole('heading', { level: 1, name: 'Delta Power' })).toBeVisible();
   await expect(page.getByText('NSE: DELTA')).toBeVisible();

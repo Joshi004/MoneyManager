@@ -20,6 +20,7 @@ import {
   shortMonth,
   type ReportFilters,
 } from '@/lib/report-view';
+import { monthName } from '@/lib/dates';
 import { PART_LABEL } from '@/lib/net-worth';
 import {
   crumbs as crumbsOf,
@@ -47,14 +48,6 @@ import { TrackingCard } from './tracking-card';
 import { WhereItWentCard } from './where-it-went-card';
 
 const NOTICE = 'rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground';
-
-/** "December", for "includes December so far". */
-function monthName(month: string): string {
-  return new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).toLocaleDateString(
-    'en-GB',
-    { month: 'long' },
-  );
-}
 
 /**
  * Stats' figures for one report (UX_PLAN U13): the period line and notices, the key figures with

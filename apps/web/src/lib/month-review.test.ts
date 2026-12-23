@@ -4,7 +4,6 @@ import {
   budgetsLine,
   changeArrow,
   matchedLine,
-  monthName,
   monthShortName,
   progressLine,
   ratioText,
@@ -15,7 +14,6 @@ import {
 describe('month review wording', () => {
   it('names months short and long', () => {
     expect(monthShortName('2026-10')).toBe('Oct');
-    expect(monthName('2026-11')).toBe('November');
   });
 
   it('ratios and shares with one decimal', () => {

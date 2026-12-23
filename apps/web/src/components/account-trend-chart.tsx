@@ -12,6 +12,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, XAxis, YAxis }
 import { ChartCard } from '@/components/charts';
 import { axisProps } from '@/lib/chart-format';
 import { useAxisMoney, useMoney } from '@/lib/format';
+import { monthShortName, shortMonthLabel } from '@/lib/dates';
 
 const BAR = 'var(--chart-spending)';
 
@@ -22,11 +23,7 @@ const SOURCE_TEXT: Record<TrendSource, string> = {
 };
 
 function monthText(month: string, style: 'short' | 'long'): string {
-  const [y, m] = month.split('-').map(Number) as [number, number];
-  const d = new Date(y, m - 1, 1);
-  return style === 'short'
-    ? d.toLocaleDateString('en-GB', { month: 'short' })
-    : d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+  return style === 'short' ? monthShortName(month) : shortMonthLabel(month);
 }
 
 export default function AccountTrendChart({

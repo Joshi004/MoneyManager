@@ -32,16 +32,23 @@ function month(n: number): string {
   const m = new Date(d.getFullYear(), d.getMonth() + n, 1);
   return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
 }
-/** The chart's month label ("Sep 2026"), formatted by the browser as the app does. */
-const monthName = (page: Page, m: string) =>
-  page.evaluate(
-    (ym) =>
-      new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-GB', {
-        month: 'short',
-        year: 'numeric',
-      }),
-    m,
-  );
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+/** The chart's month label ("Sep 2026": the app's one spelling, U16, not en-GB's "Sept"). */
+const monthName = async (_page: Page, m: string) =>
+  `${MONTH_SHORT[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 
 const ids: Record<string, string> = {};
 

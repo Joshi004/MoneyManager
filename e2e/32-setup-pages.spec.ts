@@ -192,6 +192,20 @@ test("a category shows this month's spending and its limit", async ({ page }) =>
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page).toHaveURL(/\/more\/categories$/);
 
+  // An unsaved rename isn't dropped silently on the way to the limit (U16): Keep editing keeps it.
+  await categoryRow(page, 'Food').click();
+  await sheet.getByLabel('Name').fill('Food and drink');
+  await limitRow.click();
+  const ask = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(sheet.getByLabel('Name')).toHaveValue('Food and drink');
+  await limitRow.click();
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await expect(editor.getByRole('radio', { name: 'From this month' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(categoryRow(page, 'Food')).toBeVisible();
+
   // Income categories show no figures.
   await page.getByRole('radio', { name: 'Income' }).click();
   await expect(page.getByRole('button', { name: /^Salary/ })).not.toContainText('this month');

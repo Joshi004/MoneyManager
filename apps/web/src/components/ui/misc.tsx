@@ -35,3 +35,22 @@ export function Badge({ className, ...props }: React.ComponentProps<'span'>) {
     />
   );
 }
+
+/**
+ * A page section's title (U16, decision 7): under a page's large title, a step down from it
+ * (`text-title` on the phone, `text-headline` with a fine pointer). Grouped lists keep their
+ * small muted heading (`GroupHeading`); cards their `CardTitle`.
+ */
+export function SectionTitle({ className, ...props }: React.ComponentProps<'h2'>) {
+  return (
+    <h2
+      className={cn('text-title font-semibold pointer-fine:text-headline', className)}
+      {...props}
+    />
+  );
+}
+
+/** A card's title: one size on every page (U16). */
+export function CardTitle({ className, ...props }: React.ComponentProps<'h2'>) {
+  return <h2 className={cn('text-headline font-semibold', className)} {...props} />;
+}

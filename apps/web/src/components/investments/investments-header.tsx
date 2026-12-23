@@ -4,7 +4,7 @@ import { AlertTriangleIcon, ChevronRightIcon, RefreshCwIcon, ScaleIcon } from 'l
 import type * as React from 'react';
 import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/misc';
+import { Card, CardTitle } from '@/components/ui/misc';
 import { startKiteCheck } from '@/data';
 import { useMoney } from '@/lib/format';
 import { dayMonth } from '@/lib/net-worth';
@@ -242,7 +242,7 @@ export function NeedsAttention({ holdings }: { holdings: readonly HoldingView[] 
     ));
   return (
     <Card className="mt-3 flex flex-col gap-1.5 p-4 text-subhead" data-testid="portfolio-notes">
-      <h2 className="font-semibold">Needs attention</h2>
+      <CardTitle>Needs attention</CardTitle>
       {estimated.length > 0 ? (
         <p className="flex gap-2">
           <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />

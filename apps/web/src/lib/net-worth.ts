@@ -16,6 +16,8 @@ import {
   type NetWorthBridge,
   type WealthClass,
 } from '@mm/core';
+import { monthShortName, shortMonthLabel as shortMonth } from './dates';
+import { percentText } from './money-display';
 
 // ── Composition ─────────────────────────────────────────────────────────────────────────────
 
@@ -120,24 +122,9 @@ export function scalePercent(value: number, scale: { min: number; max: number })
 
 // ── Texts ───────────────────────────────────────────────────────────────────────────────────
 
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
-
 /** "20 Dec", with the year when it isn't `today`'s ("31 Oct 2025"). */
 export function dayMonth(date: string, today: string = todayLocal()): string {
-  const label = `${Number(date.slice(8, 10))} ${MONTH_SHORT[Number(date.slice(5, 7)) - 1]}`;
+  const label = `${Number(date.slice(8, 10))} ${monthShortName(date)}`;
   return date.slice(0, 4) === today.slice(0, 4) ? label : `${label} ${date.slice(0, 4)}`;
 }
 
@@ -163,7 +150,10 @@ export function changeText(change: number, opening: number): ChangeText {
     direction,
     arrow: direction === 'up' ? '▲' : direction === 'down' ? '▼' : '',
     amount: Math.abs(change),
-    percent: opening > 0 ? `${((Math.abs(change) / opening) * 100).toFixed(1)} %` : null,
+    percent:
+      opening > 0
+        ? percentText(Math.round((Math.abs(change) * 10_000) / opening), { decimals: 1 })
+        : null,
   };
 }
 
@@ -218,9 +208,7 @@ export function parseRange(value: string | null | undefined): HistoryRange {
 // ── Month by month ──────────────────────────────────────────────────────────────────────────
 
 /** "Nov 2026" (the history table's month buttons). */
-export function shortMonth(month: string): string {
-  return `${MONTH_SHORT[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-}
+export { shortMonth };
 
 export interface MonthRow {
   month: string;
@@ -366,7 +354,7 @@ export function wholePercents(bps: readonly number[]): number[] {
 
 /** A row's share: "34 %", "<1 %" for a sliver that rounds to nothing. */
 export function shareText(percent: number, bp: number): string {
-  return percent === 0 && bp > 0 ? '<1 %' : `${percent} %`;
+  return percent === 0 && bp > 0 ? '<1 %' : percentText(percent * 100);
 }
 
 /**
@@ -377,10 +365,14 @@ export function keepSignWithAmount(text: string): string {
   return text.replace(/([+−])(?=\S)/g, '$1\u2060');
 }
 
-/** "+₹62,000" / "−₹8,000" / "₹0": the waterfall's values, signed so colour is never alone. */
+/**
+ * "+₹62,000" / "−₹8,000" / "₹0": the waterfall's values, signed so colour is never alone. An
+ * amount that formats as zero (₹0.40 in whole units) takes no sign: never "−₹0".
+ */
 export function signedAmount(minor: number, format: (positive: number) => string): string {
-  if (minor === 0) return format(0);
-  return `${minor > 0 ? '+' : '−'}${format(Math.abs(minor))}`;
+  const text = format(Math.abs(minor));
+  if (minor === 0 || !/[1-9]/.test(text)) return text;
+  return `${minor > 0 ? '+' : '−'}${text}`;
 }
 
 /**

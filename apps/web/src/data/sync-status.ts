@@ -37,6 +37,8 @@ export interface SyncStatus {
   online: boolean;
   /** A screen's data is from before a refresh that failed (the screen still shows it). */
   failed: boolean;
+  /** Offline, a query on screen has never loaded and waits for the connection (its skeleton shows). */
+  waiting: boolean;
   refresh: () => Promise<void>;
 }
 
@@ -55,6 +57,17 @@ export function refreshFailed(queries: readonly QueryTimes[]): boolean {
   return queries.some(
     (q) => q.dataUpdatedAt > 0 && q.errorUpdatedAt > q.dataUpdatedAt && q.fetchStatus !== 'fetching',
   );
+}
+
+/**
+ * Whether a query on screen has nothing to show and waits for the connection: never loaded on
+ * this device (or dropped from the cache) and paused while offline. Its page keeps its skeleton;
+ * the banner says why (U16).
+ */
+export function waitingForConnection(
+  queries: readonly { status: string; fetchStatus: string }[],
+): boolean {
+  return queries.some((q) => q.status === 'pending' && q.fetchStatus === 'paused');
 }
 
 export function useSyncStatus(): SyncStatus {
@@ -82,8 +95,13 @@ export function useSyncStatus(): SyncStatus {
     () => refreshFailed(cache.findAll({ type: 'active' }).map((q) => q.state)),
   );
 
+  const waiting = useSyncExternalStore(
+    (listener) => cache.subscribe(listener),
+    () => waitingForConnection(cache.findAll({ type: 'active' }).map((q) => q.state)),
+  );
+
   const refresh = useCallback(() => client.refetchQueries({ type: 'active' }), [client]);
-  return { updatedAt, now, fetching, online, failed, refresh };
+  return { updatedAt, now, fetching, online, failed, waiting, refresh };
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */

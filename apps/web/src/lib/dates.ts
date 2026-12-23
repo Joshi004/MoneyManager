@@ -5,14 +5,43 @@ function parse(date: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/**
+ * Short month names, one spelling everywhere (U16): "Sep", where the browser's en-GB says "Sept"
+ * and the charts' and tables' labels said "Sep".
+ */
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+/** "Oct" for 2026-10 (or a date in it): what a figure is compared with ("vs Oct"). */
+export function monthShortName(month: string): string {
+  return MONTH_SHORT[Number(month.slice(5, 7)) - 1] ?? month;
+}
+
 /** "December 2026". */
 export function monthLabel(month: string): string {
   return parse(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 }
 
-/** "Dec 2026". */
+/** "March": a month's name alone, where its year is plain from the context. */
+export function monthName(month: string): string {
+  return parse(`${month}-01`).toLocaleDateString('en-GB', { month: 'long' });
+}
+
+/** "Dec 2026", for chart axes, tables and chips. */
 export function shortMonthLabel(month: string): string {
-  return parse(`${month}-01`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+  return `${monthShortName(month)} ${month.slice(0, 4)}`;
 }
 
 /** "Today", "Yesterday" or "Wed 17 Dec" (with the year when it isn't this year). */
@@ -21,13 +50,12 @@ export function dayLabel(date: string, today: string = todayLocal()): string {
   const y = parse(today);
   y.setDate(y.getDate() - 1);
   if (date === todayLocal(y)) return 'Yesterday';
-  const d = parse(date);
-  return d.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(date.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}),
-  });
+  const weekday = parse(date).toLocaleDateString('en-GB', { weekday: 'short' });
+  const dayMonth = `${Number(date.slice(8, 10))} ${monthShortName(date)}`;
+  // As en-GB writes them: "Wed 17 Dec", "Mon, 1 Dec 2025".
+  return date.slice(0, 4) === today.slice(0, 4)
+    ? `${weekday} ${dayMonth}`
+    : `${weekday}, ${dayMonth} ${date.slice(0, 4)}`;
 }
 
 /**
@@ -42,11 +70,7 @@ export function formatDateTime(iso: string, today: string = todayLocal()): strin
 
 /** "1 Dec 2026". */
 export function shortDate(date: string): string {
-  return parse(date).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  return `${Number(date.slice(8, 10))} ${monthShortName(date)} ${date.slice(0, 4)}`;
 }
 
 /**

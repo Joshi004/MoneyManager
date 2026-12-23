@@ -64,6 +64,8 @@ export function CategorySheet({
   const [color, setColor] = useState<CategoryColor>(initial.color);
   const [error, setError] = useState<string>();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  // Monthly limit and Add sub-category leave this sheet: with unsaved changes, ask first (U16).
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const dirty = useDirty({ name, icon, color });
   const parent = category?.parentId ? all.find((c) => c.id === category.parentId) : undefined;
   const isSub = category?.parentId != null;
@@ -74,6 +76,7 @@ export function CategorySheet({
     ...(!isSub && color !== initial.color ? { color } : {}),
   };
   const hasChanges = Object.keys(changes).length > 0;
+  const leave = (go: () => void) => (hasChanges ? setLeaving(() => go) : go());
   const childCount = category
     ? all.filter((c) => c.parentId === category.id && !c.archivedAt).length
     : 0;
@@ -139,7 +142,7 @@ export function CategorySheet({
                       {limitValueText(limit, currentMonth(), whole)}
                     </span>
                   }
-                  onClick={() => onEditLimit(category)}
+                  onClick={() => leave(() => onEditLimit(category))}
                 />
               </GroupedList>
             ) : null}
@@ -189,7 +192,7 @@ export function CategorySheet({
                     type="button"
                     variant="outline"
                     className="w-full"
-                    onClick={() => onAddSub(category.id)}
+                    onClick={() => leave(() => onAddSub(category.id))}
                   >
                     <PlusIcon /> Add sub-category
                   </Button>
@@ -220,6 +223,20 @@ export function CategorySheet({
           confirmLabel="Archive"
           pending={update.isPending}
           onConfirm={() => setArchived(true)}
+        />
+        <Confirm
+          open={leaving !== null}
+          onOpenChange={(o) => !o && setLeaving(null)}
+          title="Discard changes?"
+          description="The name, icon or colour you changed here isn’t saved yet."
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          destructive
+          onConfirm={() => {
+            const go = leaving;
+            setLeaving(null);
+            go?.();
+          }}
         />
       </DialogContent>
     </Dialog>

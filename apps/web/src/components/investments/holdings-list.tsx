@@ -1,7 +1,7 @@
 import { ChevronDownIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { Money } from '@/components/money';
-import { GroupedList, rowItemClass } from '@/components/ui/grouped-list';
+import { GroupedList, GroupHeading, rowItemClass } from '@/components/ui/grouped-list';
 import { Badge } from '@/components/ui/misc';
 import { useUnits } from '@/lib/format';
 import {
@@ -40,12 +40,7 @@ export function HoldingsList({
   return (
     <section aria-labelledby="holdings-heading" className="mt-6 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2
-          id="holdings-heading"
-          className="px-4 text-footnote font-medium text-muted-foreground uppercase"
-        >
-          Holdings
-        </h2>
+        <GroupHeading id="holdings-heading" title="Holdings" />
         <button
           type="button"
           onClick={onSort}

@@ -7,14 +7,16 @@ import {
   type MonthListItem,
   type NetWorthBridge,
 } from '@mm/core';
-import { clsx } from 'clsx';
+import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { CategoryIcon } from '@/components/category-icon';
+import { InstitutionLogo } from '@/components/institution-logo';
 import { Money } from '@/components/money';
 import { ErrorState, LoadingList } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
-import { useAccounts, useMonth } from '@/data';
+import { useAccounts, useCategories, useMonth } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import {
@@ -51,6 +53,7 @@ export function BridgePartDetail({
 }) {
   const detail = useMonth(month);
   const accounts = useAccounts();
+  const allCategories = useCategories();
   const money = useMoney();
   const navigate = useNavigate();
   const go = (to: string) => void navigate(to, { replace: true });
@@ -62,7 +65,7 @@ export function BridgePartDetail({
 
   const amount = (minor: number) => (
     <span
-      className={clsx(
+      className={cn(
         'font-medium whitespace-nowrap tabular-nums',
         minor > 0 && 'text-income-strong',
       )}
@@ -74,7 +77,7 @@ export function BridgePartDetail({
 
   const head = (
     <p
-      className={clsx(
+      className={cn(
         'px-1 text-title font-semibold whitespace-nowrap tabular-nums',
         value !== null && value > 0 && 'text-income-strong',
       )}
@@ -109,12 +112,29 @@ export function BridgePartDetail({
   const b = bridgeBreakdown(detail.data, bridge);
   const range = monthRange(items, month);
 
+  // Every category and account shows its icon or logo (U16).
+  const logo = (accountId: string, name: string) => {
+    const a = accounts.data?.find((x) => x.id === accountId);
+    return (
+      <InstitutionLogo
+        account={{ type: a?.type ?? 'other', institution: a?.institution ?? null, name }}
+        size={32}
+      />
+    );
+  };
   const categories = (title: string, kind: 'income' | 'spending', list: CategoryTotal[]) =>
     list.length > 0 ? (
       <GroupedList title={title}>
         {list.map((c) => (
           <Row
             key={c.categoryId ?? 'none'}
+            icon={
+              <CategoryIcon
+                category={allCategories.data?.find((x) => x.id === c.categoryId)}
+                all={allCategories.data}
+                size={32}
+              />
+            }
             title={c.name}
             value={<span className="tabular-nums">{whole(c.amount)}</span>}
             onClick={
@@ -206,7 +226,13 @@ export function BridgePartDetail({
         ) : (
           <GroupedList>
             {b.currency.accounts.map((a) => (
-              <Row key={a.accountId} title={a.name} detail={a.currency} value={amount(a.amount)} />
+              <Row
+                key={a.accountId}
+                icon={logo(a.accountId, a.name)}
+                title={a.name}
+                detail={a.currency}
+                value={amount(a.amount)}
+              />
             ))}
             {b.currency.conversions !== 0 ? (
               <Row
@@ -231,7 +257,12 @@ export function BridgePartDetail({
           ) : (
             <GroupedList>
               {b.unaccounted.accounts.map((a) => (
-                <Row key={a.accountId} title={a.name} value={amount(a.amount)} />
+                <Row
+                  key={a.accountId}
+                  icon={logo(a.accountId, a.name)}
+                  title={a.name}
+                  value={amount(a.amount)}
+                />
               ))}
             </GroupedList>
           )}
@@ -254,6 +285,7 @@ export function BridgePartDetail({
                 {opened.map((a) => (
                   <Row
                     key={a.id}
+                    icon={<InstitutionLogo account={a} size={32} />}
                     title={a.name}
                     detail={`Opened ${dayMonth(a.openingDate)}`}
                     value={

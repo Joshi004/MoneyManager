@@ -134,20 +134,3 @@ function PhoneHeader({ title, back, dismiss, actions }: HeaderProps) {
     </>
   );
 }
-
-export function SectionTitle({
-  children,
-  action,
-}: {
-  children: React.ReactNode;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="mt-6 mb-2 flex items-center justify-between">
-      <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-        {children}
-      </h2>
-      {action}
-    </div>
-  );
-}

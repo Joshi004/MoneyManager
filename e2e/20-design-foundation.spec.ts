@@ -158,12 +158,13 @@ test('on the desktop the account form is a side panel, and Back closes it (U10.4
 
 test('after adding an instrument, Back from its page returns to the list', async ({ page }) => {
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'New instrument' }).click();
+  await page.getByRole('button', { name: 'Add instrument' }).click();
+  const instrumentDialog = page.getByRole('dialog', { name: 'Add instrument' });
   await page.getByLabel('Name').fill('Panel Test Ltd');
   await page.getByLabel('NSE symbol').fill('paneltest');
   await page.getByLabel('Sector', { exact: true }).selectOption('Power');
   await page.getByLabel('Held on (platform)').fill('Broker');
-  await page.getByRole('button', { name: 'Add instrument' }).click();
+  await instrumentDialog.getByRole('button', { name: 'Add instrument' }).click();
   await expectToast(page, 'Panel Test Ltd added');
   await expect(page.getByRole('heading', { level: 1, name: 'Panel Test Ltd' })).toBeVisible();
   await page.goBack();

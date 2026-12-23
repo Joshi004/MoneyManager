@@ -16,10 +16,10 @@ import { BudgetSummary } from '@/components/budget-summary';
 import { BudgetRow, BudgetTable } from '@/components/budget-table';
 import { CategorySpendSheet } from '@/components/category-spend-sheet';
 import { MonthPicker } from '@/components/month-picker';
-import { LargeTitleHeader, SectionTitle } from '@/components/page-header';
+import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
-import { GroupedList, rowItemClass } from '@/components/ui/grouped-list';
+import { GroupedList, GroupHeading, rowItemClass } from '@/components/ui/grouped-list';
 import { Card, Skeleton } from '@/components/ui/misc';
 import {
   useAccounts,
@@ -53,8 +53,16 @@ export function HomePage() {
   const [month, setMonth] = useMonthParam();
   const { layout } = useLayout();
   const desktop = layout === 'desktop';
-  const { budget, baseCurrency, spending, spendingByCategory, unconvertedCount, error, isLoading } =
-    useBudget(month);
+  const {
+    budget,
+    baseCurrency,
+    spending,
+    spendingByCategory,
+    unconvertedCount,
+    error,
+    isLoading,
+    retry,
+  } = useBudget(month);
   const categories = useCategories();
   const today = todayLocal();
   const pace = monthPace(month, today);
@@ -94,7 +102,7 @@ export function HomePage() {
       {budget.totals.status === 'none' && !readOnly ? <SetLimitsLink month={month} /> : null}
     </BudgetSummary>
   ) : error ? (
-    <ErrorState error={error} />
+    <ErrorState error={error} onRetry={retry} />
   ) : (
     <Skeleton className="h-36 w-full" />
   );
@@ -335,18 +343,18 @@ function Recent({ month }: { month: string }) {
   const categories = useCategories();
   return (
     <section>
-      <SectionTitle
+      <GroupHeading
+        title="Recent"
+        className="mt-6 mb-2"
         action={
           <Link
             to={`/transactions?month=${month}`}
-            className="flex min-h-11 items-center text-sm text-primary"
+            className="flex min-h-11 items-end text-subhead text-primary"
           >
             See all
           </Link>
         }
-      >
-        Recent
-      </SectionTitle>
+      />
       {recent.isPending ? (
         <LoadingList />
       ) : recent.isLoadingError ? (

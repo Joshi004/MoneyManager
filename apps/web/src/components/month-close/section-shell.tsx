@@ -2,6 +2,7 @@ import type { CloseSection } from '@mm/core';
 import type * as React from 'react';
 import { useId } from 'react';
 import { sectionId } from '@/lib/month-close';
+import { SectionTitle } from '@/components/ui/misc';
 
 /**
  * A section of the month-close checklist (UX_PLAN U14.2): a heading the progress bar's links
@@ -29,9 +30,7 @@ export function CloseSectionShell({
       className="scroll-mt-[calc(env(safe-area-inset-top)+4rem)] space-y-2"
     >
       <div className="flex min-h-11 items-center justify-between gap-3 px-1">
-        <h2 id={id} className="text-headline font-semibold">
-          {title}
-        </h2>
+        <SectionTitle id={id}>{title}</SectionTitle>
         {action}
       </div>
       {description ? (
