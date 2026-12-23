@@ -19,9 +19,12 @@ const GROUPS = {
   basics: ['01', '02', '03', '04', '05', '06', '08', '10'],
   // One story: last month's close, the history import, the portfolio and their month-end prices.
   months: ['07', '09', '11', '12', '13', '14', '15', '16', '29', '30', '31'],
-  // Each of these sets up its own data.
-  pages: ['17', '18', '19', '20', '21', '22', '23', '24', '25', '35', '37', '39'],
-  lists: ['26', '27', '28', '32', '33', '34', '36', '38', '40', '41'],
+  // Each of these sets up its own data. Keep the groups about equally long.
+  pages: ['17', '18', '19', '20', '21', '22', '23', '24', '25'],
+  lists: ['26', '27', '28', '32', '33', '34'],
+  offline: ['37'],
+  sync: ['38', '39', '40'],
+  imports: ['35', '36', '41'],
 };
 
 const specs = readdirSync('e2e').filter((name) => name.endsWith('.spec.ts'));

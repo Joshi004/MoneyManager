@@ -26,6 +26,7 @@ export * from './month-prices';
 export * from './net-worth';
 export * from './net-worth-bridge';
 export * from './outbox';
+export * from './owed';
 export * from './portfolio-edit';
 export * from './prices';
 export * from './kite';

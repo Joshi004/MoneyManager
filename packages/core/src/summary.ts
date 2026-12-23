@@ -1,5 +1,6 @@
 import { countsTowardBalance } from './balance';
 import { VALUE_CHANGE_ID } from './categories';
+import { ownAmount } from './owed';
 import type { Category, CategoryTotal, CurrencyTotals, Transaction, TxnType } from './schemas';
 
 export type SummaryTransaction = Pick<
@@ -149,8 +150,9 @@ export function baseMonthSummary(
 
 export type LedgerTotalsTransaction = Pick<
   Transaction,
-  'type' | 'status' | 'currency' | 'amount' | 'baseAmount' | 'categoryId'
->;
+  'type' | 'status' | 'currency' | 'amount' | 'baseAmount' | 'categoryId' | 'part' | 'partOfId'
+> &
+  Partial<Pick<Transaction, 'originalAmount' | 'originalCurrency'>>;
 
 export interface LedgerTotals {
   /** Expenses − refunds, in the base currency's minor units (negative when refunds win). */
@@ -167,8 +169,9 @@ export interface LedgerTotals {
  * (and `baseMonthSummary`): confirmed only, "Value change" left out, spending = expenses −
  * refunds; each row at its stored base amount, or its own amount when it is in the base currency.
  * Other rows without a base amount are counted in `unconverted`. Transfers, investments and
- * redemptions never count. The caller has already dropped deleted rows (the API never returns
- * them).
+ * redemptions never count. A payment with an owed part counts the owner's share only, and a linked
+ * entry (listed on its Owed balance) nothing: its payment has counted it (SPEC v0.63). The caller
+ * has already dropped deleted rows (the API never returns them).
  */
 export function ledgerTotals(
   txns: readonly LedgerTotalsTransaction[],
@@ -177,8 +180,9 @@ export function ledgerTotals(
   const totals: LedgerTotals = { spent: 0, income: 0, unconverted: 0 };
   for (const t of txns) {
     if (t.status !== 'confirmed' || !isSpendingOrIncome(t.type)) continue;
-    if (t.categoryId === VALUE_CHANGE_ID) continue;
-    const amount = t.baseAmount ?? (t.currency === baseCurrency ? t.amount : null);
+    if (t.categoryId === VALUE_CHANGE_ID || t.partOfId) continue;
+    const own = ownAmount(t);
+    const amount = own.baseAmount ?? (own.currency === baseCurrency ? own.amount : null);
     if (amount === null) {
       totals.unconverted++;
       continue;

@@ -171,6 +171,25 @@ export const CategorySchema = z.object({
 });
 export type Category = z.infer<typeof CategorySchema>;
 
+/**
+ * Somebody else's part of a payment (SPEC §6.2 *Owed*, v0.63): on an expense, what they owe; on an
+ * income, what they paid back. It is stored as an entry of its own on their balance (owed.ts).
+ */
+export const TransactionPartSchema = z.object({
+  /** The linked entry's id. */
+  id: IdSchema,
+  /** The Owed balance (an account of type `lent`). */
+  accountId: IdSchema,
+  /** In `currency`, the one the payment was made in. */
+  amount: PositiveMinorSchema,
+  currency: z.string(),
+  /** The payment's base amount × this part (null while the payment has none). */
+  baseAmount: MinorSchema.nullable(),
+  /** What it is for ("Deposit"); expenses only. */
+  note: z.string().nullable(),
+});
+export type TransactionPart = z.infer<typeof TransactionPartSchema>;
+
 export const TransactionSchema = z.object({
   id: IdSchema,
   date: DateSchema,
@@ -220,6 +239,14 @@ export const TransactionSchema = z.object({
   /** Brokerage and taxes, part of `amount` (minor units). */
   charges: MinorSchema.nullable(),
   labels: z.array(LabelRefSchema),
+  /**
+   * Somebody else's part (v0.63). The API answers with payments as they were entered: an income
+   * with a part is stored as a transfer (owed.ts `storedRows`), but never shown as one. Missing on
+   * rows cached or queued by an older version of the app.
+   */
+  part: TransactionPartSchema.nullish(),
+  /** The payment this linked entry belongs to: it can't be changed on its own (v0.63). */
+  partOfId: IdSchema.nullish(),
   ...timestamps,
 });
 export type Transaction = z.infer<typeof TransactionSchema>;
@@ -321,6 +348,28 @@ export const CategoryOrderSchema = z
   });
 export type CategoryOrder = z.infer<typeof CategoryOrderSchema>;
 
+/** Somebody else's part of a payment, as sent (SPEC §6.2 *Owed*, v0.63). */
+export const TransactionPartInputSchema = z.object({
+  /** The linked entry's id, chosen by the device; an edit keeps the stored one. */
+  id: IdSchema.optional(),
+  accountId: IdSchema,
+  amount: PositiveMinorSchema,
+  note: optionalText(500),
+});
+export type TransactionPartInput = z.input<typeof TransactionPartInputSchema>;
+
+/**
+ * An Owed balance to create with the entry that uses it (v0.63), as its account, its other account
+ * or its part's. Nothing is created when the id exists; when another open balance has the same
+ * name and currency, the entry uses that one.
+ */
+export const NewOwedSchema = z.object({
+  id: IdSchema,
+  name: name(60),
+  currency: CurrencySchema,
+});
+export type NewOwed = z.infer<typeof NewOwedSchema>;
+
 export const TransactionCreateSchema = z.object({
   id: IdSchema.optional(),
   date: DateSchema,
@@ -360,6 +409,9 @@ export const TransactionCreateSchema = z.object({
   charges: MinorSchema.min(0, { message: "Charges can't be negative" }).nullish(),
   /** Replaces the transaction's labels. */
   labelIds: z.array(IdSchema).max(20, { message: 'At most 20 labels' }).optional(),
+  /** Expense or income only. In an edit: missing keeps the part, null removes it (v0.63). */
+  part: TransactionPartInputSchema.nullish(),
+  newOwed: NewOwedSchema.nullish(),
 });
 export type TransactionCreate = z.input<typeof TransactionCreateSchema>;
 

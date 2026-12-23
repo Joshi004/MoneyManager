@@ -44,6 +44,7 @@ It has two readers:
 | 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c and 12e 🔍; 12d and 12f ⬜, waiting for the owner's statements | |
 | 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🔍 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
+| 15 | Owed: who owes you what, and money paid ahead (15a–15f) | E | M | 🟨 started 2026-12-24 (SPEC v0.64) | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
 
 **Size:** **S** about one agent session · **M** one or two sessions · **L** several sessions.
@@ -56,7 +57,7 @@ It has two readers:
 | **B. Replace the cash sheet** | Phase 6 | You stop updating the monthly cash sheet; history since 2020 is in the app |
 | **C. Replace the portfolio sheet** | Phase 8 | You stop updating the portfolio sheet |
 | **D. Automatic capture** | Phase 12 | Most expenses arrive by themselves; month end takes minutes |
-| **E. Polish** | Phase 14 | Offline entry and extras |
+| **E. Polish** | Phase 15 | Offline entry, who owes you what, and extras |
 | **F. UX overhaul** | Phase U16 ([UX_PLAN.md](UX_PLAN.md)) | The app is designed for the iPhone and for the Mac separately: a spending-first Home with budgets, a faster Add, an Inbox that shows what will be recorded, a Wealth area (net worth, accounts, investments), Stats with drill-down, and a dataset of your decisions on bank messages |
 
 ---
@@ -159,6 +160,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac, grant Full Disk Access to the terminal app you run the sweep from, and enter the token in the sweep's menu. |
 | 11–12 | ✅ Statements for HDFC bank, HDFC card, Mashreq (personal, business) and SBI put into `data/Statements/` (2026-12-23), and Axis bank (2026-12-24). Later: PNB and the Axis Flipkart card, as the Excel file the bank gives. Approve the migration and deploy, then import the real files yourself. |
 | 13–14 | Pick which extras you want. |
+| 15 | Review SPEC §6.2 *Owed*. Approve the migration and deploy. Approve the figures for the money already owed at go-live before they are written to production. Say who owes the amount in today's Lent account. |
 
 ---
 
@@ -1524,7 +1526,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 | XIRR | True annual return per holding and overall | |
 | CAS import | Read the monthly CDSL/NSDL/CAMS statement to check holdings | Local Python (`casparser`) if pdf.js isn't enough |
 | Dividends view | Passive income per holding per year; projected dividends | |
-| Split expenses | Share a bill with someone and track who owes what | SPEC Q8 |
+| Split expenses | Planned as Phase 15 (SPEC v0.63): one person per payment. Several people on one bill stays here | Moved |
 | Recurring detection | Spot subscriptions and regular bills | |
 | Custom domain | Move from workers.dev to your own domain | Configuration only |
 | On-demand refresh | Fetch prices and exchange rates when a page opens, showing that the data is updating, to replace or back up the scheduled jobs | Owner's idea (SPEC v0.14). Stock prices still go through the Worker: Yahoo sends no CORS header and refuses a browser's User-Agent; mfapi.in allows any origin |
@@ -1555,6 +1557,77 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 | Archive a category is confirmed although Restore exists; deleting a transaction is confirmed without Undo | U16 B | Earlier phases' choices (U7, U15); the owner may prefer Undo |
 | A tap area can overlap a neighbour by a few pixels (a filter chip and its ✕: the ✕ wins) | U16 C | iPhone check |
 | The tablet rail's Search button shows the browser's outline rather than the app's ring | U16 C | Visible, only not the same style |
+
+---
+
+## Phase 15: Owed (who owes you what, and money paid ahead)
+
+**Status:** 🟨 · **Milestone:** E · **Size:** M · **Depends on:** Phases 11, 13 and U8b (the same form and Inbox files; U8b deployed 2026-12-24)
+
+### In plain words
+Some of what you pay isn't your expense, or isn't yet: food on a work trip that the company refunds, something bought for a friend, a deposit, three months' rent paid at once. When you add such a payment you say who owes you how much of it. That part goes to their balance instead of your spending. When they pay you back you clear it, and when a month's rent is due you take it from the balance. When one payment you receive is for two things, say your salary with a travel claim in it, you split it: part pays back the balance, the rest is income. The Lent account becomes **Owed**, with one balance per person or company.
+
+**Example.** You pay an agent AED 9,000 from the bank: 6,000 is rent for January to March, 3,000 is the fee. This month's spending is AED 3,000, and the agent's balance reads "Owes you AED 6,000". Each month you press *Use for an expense* and AED 2,000 of rent counts in that month, without touching the bank.
+
+### 🙋 Your actions
+- **Before:** OK this phase and SPEC §6.2 *Owed*. Have U8b committed and deployed.
+- **During:** approve the migration and deploy (15e), and the figures for the money already owed at go-live (15f).
+- **After:** run 🧪.
+
+### Scope
+**In:** an owed part on an expense in Add, Edit and the Inbox; a payment received split between a repayment and income; balances per person and currency, created from the form; Got paid back, Use for an expense, Lend more, Write off; the name Owed everywhere; Month close; offline entry; the one-time correction of money already owed at go-live.
+
+**Out (later if missed):** several people on one bill · one payment over several categories · rent recorded by itself each month · recognising a repayment in an SMS or statement · an owed part in the statement review (set it on the transaction afterwards) · reminders · interest · importing contacts.
+
+### 🤖 Agent checklist
+- **Owner, 2026-12-24:** OK to build the whole phase, commit after each part, deploy, run the migration and write 15f, without being asked anything on the way. Choices the agents make are listed in the completion record, to review.
+- [x] 15.1 SPEC v0.63 (§6.1, §6.2 *Owed*, §6.4, §6.5, §6.6, §6.8, §6.10, §8, Q8, decision log, changelog) and this phase.
+- [x] 15.2 The contract the parts share (SPEC v0.64): a payment **as entered** with its `part` in every API answer, `part` and `newOwed` in requests (`schemas.ts`), and the pure functions between the entered and the stored shape, with the rules (`packages/core/src/owed.ts`, tested).
+- **15a Ledger and API**
+  - [ ] 15a.1 Migration (additive): `transactions.part_of_id`, nullable, referencing the payment a linked entry belongs to; at most one live linked entry per payment. The account type stays `lent` in the database.
+  - [ ] 15a.2 Core, pure and tested: build the linked refund from an expense (date, category, merchant, labels; the base amount as the payment's base amount × owed ÷ paid, so a fully owed payment nets to exactly 0); the linked income of a split payment received (the payment as a transfer from the balance, its base amount shared the same way); the rules (an expense's owed part: a `lent` account in the currency paid, 0 < owed ≤ paid; a payment received: 0 < paid back < received); the last expense taken from a balance; the balance's words (Owes you, You owe, Settled).
+  - [ ] 15a.3 API: create, edit, delete and Inbox confirm take an optional owed part (an existing balance, or a new name) or paid-back part and write both entries, the labels and a new balance in one batch. The linked entry can't be edited or deleted alone. A known id still answers 200 (13.2). Undo of an Inbox confirm removes both. Locked months refuse both.
+  - [ ] 15a.4 A new balance opens at 0 on the first of the payment's month; an earlier entry moves that start back.
+  - [ ] 15a.5 Linked entries are left out of possible duplicates and of statement matching.
+  - [ ] 15a.6 Tests with the four cases and a split payment received over two months: spending, budgets, balances and a tally with 0 unaccounted; a foreign spend on a rupee card; an estimate later corrected to the actual charge.
+- **15b Forms**
+  - [ ] 15b.1 "Someone owes me part of this" in the shared transaction form (Add, Edit, Inbox item, phone and Mac): who, how much, note, and "Your expense: …". Without it the form takes no extra tap. On an income, "Part of this pays back what I'm owed" with "Your income: …"; an edit opens as the income it was entered as.
+  - [ ] 15b.2 Lend asks for the person; another currency prefills the amount received at the latest rate. Get repaid picks among the balances.
+  - [ ] 15b.3 Offline: the payment and its owed part are one outbox operation, shown in lists, balances and spending while they wait. A new balance made offline is created with it.
+- **15c Balances and lists**
+  - [ ] 15c.1 "Owed" in place of "Lent" on every page, in ⌘K, Net worth and the README; the Owed group in Accounts sorted by name, settled balances collapsed.
+  - [ ] 15c.2 The balance's page: Got paid back (asking what the rest is when more arrives than is owed), Use for an expense, Lend more, Write off; Pay back when negative; the hint when more is taken than it holds.
+  - [ ] 15c.3 Transactions: one row per payment with "AED 200 owed by ‹name›"; the linked entry only on the balance's page and in its account filter; totals, drill-downs and paging agree with Stats.
+  - [ ] 15c.4 CSV column for the payment a linked entry belongs to; Download backup carries the new column.
+- **15d Month close**
+  - [ ] 15d.1 Owed balances are filled with the app's figure, editable, each with its last entry.
+- **15e Finish**
+  - [ ] 15e.1 E2E for the four cases and a split payment received on the phone and the Mac, from Add and from an Inbox item, offline too; screens looked at; bundle budget.
+  - [ ] 15e.2 DESIGN.md, README.md, Definition of Done, completion record.
+  - [ ] 15e.3 🙋 Backup, migration, deploy.
+- **15f Money already owed at go-live** (production data, with the owner's approval and a backup; the figures live only in `data/owed-setup.md`, git-ignored, R10)
+  - [ ] 15f.1 🙋 Show the owner a before-and-after of every figure that changes: the new balance's opening, the imported month's entries, Counted Expense, Savings and Unaccounted, and net worth. Stats, the month page and the Net worth bridge are checked on a local copy of production first.
+  - [ ] 15f.2 Write it, read it back, then record the first live month's rent from the balance.
+  - [ ] 15f.3 🙋 The amount in today's Lent account: rename the account to the person who owes it, or split it over several.
+
+### 🧪 How you verify
+1. Add an expense of AED 300 for food, with 200 owed by "Test Co" → Home's spending rises by AED 100 (in INR), the bank balance falls by 300, and Accounts → Owed shows "Test Co owes you AED 200".
+2. Open that expense and change the amount owed to 300 → its spending is 0.
+3. On Test Co's page press **Got paid back** → the balance is Settled, the bank is up by 300, and neither income nor spending changed.
+4. Confirm a card SMS from the Inbox with the whole amount owed → it doesn't count as spending. Import a statement with that payment later → it reads "Already in the app".
+5. Open the agent's balance, **Use for an expense**, one month's rent → this month's Rent rises, the bank doesn't change, and the balance falls.
+6. Pay with a rupee card in AED, all of it owed → spending is exactly ₹0.
+7. With AED 420 owed by Test Co, add an income of AED 10,000 and set 420 as paid back → income rises by 9,580, the bank by 10,000, and Test Co is Settled. Import a statement with that credit → "Already in the app".
+8. With AED 420 owed, press **Got paid back** and enter 500 → it asks what the other 80 is.
+9. Delete the test entries → every balance is back where it was.
+
+### Completion record
+- Completed on:
+- What was built (key files):
+- New dependencies:
+- Deviations from this plan (and SPEC updates):
+- Known issues / follow-ups:
+- Owner verified on:
 
 ---
 
@@ -1598,6 +1671,9 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Phase 15 started (SPEC v0.64): the shared contract. The end-to-end runner has seven groups instead of four, about equally long |
+| 2026-12-24 | UX_PLAN's U8b deployed (`67d4fb2`, no migration) after all 313 E2E tests passed |
+| 2026-12-24 | Phase 15 planned (SPEC v0.63): Owed, a balance per person or company for money lent, reimbursable spending, deposits and rent paid ahead. Phase 14's "Split expenses" moved to it. Not started: waiting for the owner's OK |
 | 2026-12-24 | Phase 12e built, status 🔍 (SPEC v0.61): the Axis bank parser. 12d and 12f still wait for the owner's statements |
 | 2026-12-24 | Phases 11, 12a–12c and 13 deployed: backup, migrations `0013` and `0014`, all 302 E2E tests passed on the deployed commit. The first run of that suite failed because the Mac hibernated half-way (empty battery) |
 | 2026-12-24 | Phase 13e built (SPEC v0.60): the Inbox offline, Sync first, the offline cold start tested; the deploy is now item 13.9 |

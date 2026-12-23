@@ -2448,7 +2448,7 @@ Two fixes from using the Inbox. On the Mac, Confirm on an item's card now saves 
 5. The same on the iPhone.
 
 ### Completion record
-- Completed on: 2026-12-24 (one session)
+- Completed on: 2026-12-24 (one session); deployed 2026-12-24 (commit `67d4fb2`, no migration)
 - What was built (key files):
   - Core and data: `duplicateWindow(...dates)`; `data/transactions.ts` `currentTransactions` and `useFindDuplicates`; `data/offline.ts` `heldRange` (the newest cached answer that holds the dates in full).
   - The form: `draftFromForm`, `duplicateDetail`, `typeAndAccounts` (`lib/transaction-form.ts`); `InboxDuplicate` in `transaction-form.tsx`; the check, the question and one submit at a time in `use-transaction-form.ts`. `InboxFormState.inbox.candidates` is gone: the form finds its own matches.
