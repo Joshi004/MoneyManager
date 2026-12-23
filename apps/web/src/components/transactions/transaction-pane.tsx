@@ -9,19 +9,14 @@ import {
   InlineClose,
   TransactionForm,
 } from '@/components/transaction-form/transaction-form';
+import { useFormTransaction } from '@/components/transaction-form/use-form-transaction';
 import {
   PanelContent,
   PanelHeader,
   PanelTitle,
   ResponsivePanel,
 } from '@/components/ui/responsive-panel';
-import {
-  ApiError,
-  useInstruments,
-  useTransaction,
-  useTransactions,
-  type AccountWithBalance,
-} from '@/data';
+import { ApiError, useInstruments, useTransactions, type AccountWithBalance } from '@/data';
 
 interface PaneProps {
   /** The transaction in `?txn=`. */
@@ -53,14 +48,16 @@ function PaneBody({
   onClose?: () => void;
   header: (title: string) => ReactNode;
 }) {
-  const existing = useTransaction(id);
+  const { query: existing, data } = useFormTransaction(id);
   // Recently used categories come from the latest transactions, as in the Edit panel.
   const recent = useTransactions({ limit: 50 });
   const instruments = useInstruments();
   const amountRef = useRef<HTMLInputElement>(null);
 
-  if (existing.isLoadingError) {
-    const gone = existing.error instanceof ApiError && existing.error.status === 404;
+  const gone =
+    existing.isLoadingError && existing.error instanceof ApiError && existing.error.status === 404;
+  // Deleted or discarded: a sheet already on its way out keeps showing its form.
+  if (existing.isLoadingError && (!data || (gone && chrome === 'inline'))) {
     return (
       <>
         {header(gone ? 'Not found' : 'Edit transaction')}
@@ -77,7 +74,7 @@ function PaneBody({
       </>
     );
   }
-  if (!existing.data) {
+  if (!data) {
     return (
       <>
         {header('Edit transaction')}
@@ -89,19 +86,18 @@ function PaneBody({
   }
   return (
     <TransactionForm
-      // A save or another device's edit starts the form again from what is stored.
-      key={`${existing.data.id}:${existing.data.updatedAt}`}
+      key={data.id}
       chrome={chrome}
       titleId={titleId}
       onClose={onClose}
       data={{
-        existing: existing.data,
+        existing: data,
         inbox: undefined,
         accounts,
         categories,
         instruments: instruments.data ?? [],
       }}
-      sourceMessages={existing.data.sourceMessages ?? []}
+      sourceMessages={data.sourceMessages ?? []}
       recentCategoryIds={(recent.data ?? []).map((t) => t.categoryId)}
       amountRef={amountRef}
       onDone={onDone}

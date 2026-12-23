@@ -9,4 +9,4 @@ export { STATEMENT_BYTES_MAX, readTables } from './read';
 export { matchStatementAccount } from './account';
 export { missingFromDraft, statementTransaction, typesFor } from './draft';
 export { ledgerWindow, linesWindow, matchesToSend, reconcile } from './match';
-export { align, comparePointOf } from './align';
+export { align, comparePointOf, statementBalanceOn } from './align';

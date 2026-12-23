@@ -27,23 +27,23 @@ async function persistedCache(page: Page): Promise<string> {
   );
 }
 
-test('no banner while all is well; More shows how fresh the data is and refreshes it', async ({
+test('no banner while all is well; More shows how fresh the data is and syncs', async ({
   page,
 }) => {
   await page.goto('/more');
   await expect(page.getByTestId('sync-status')).toBeHidden();
-  const refresh = page.getByRole('button', { name: 'Refresh' });
-  await expect(refresh).toContainText(/Updated just now/);
+  const sync = page.getByRole('button', { name: 'Sync now' });
+  await expect(sync).toContainText(/Updated just now/);
 
   const refetch = page.waitForRequest((r) => r.url().includes('/api/'));
-  await refresh.click();
+  await sync.click();
   await refetch;
-  await expect(refresh).toContainText(/Updated just now/);
+  await expect(sync).toContainText(/Updated just now/);
 });
 
 test('a refresh that fails shows "Couldn\'t refresh" with Retry', async ({ page }) => {
   await page.goto('/more');
-  await expect(page.getByRole('button', { name: 'Refresh' })).toContainText(/Updated/);
+  await expect(page.getByRole('button', { name: 'Sync now' })).toContainText(/Updated/);
 
   await page.route('**/api/**', (route) =>
     route.fulfill({
@@ -52,7 +52,7 @@ test('a refresh that fails shows "Couldn\'t refresh" with Retry', async ({ page 
       body: JSON.stringify({ error: { code: 'UNAVAILABLE', message: 'Down' } }),
     }),
   );
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Sync now' }).click();
   const banner = page.getByTestId('sync-status');
   await expect(banner).toContainText("Couldn't refresh");
   // The data already on screen stays.
@@ -113,6 +113,7 @@ test.describe('on a phone', () => {
       // The form closes and the entry is in the list.
       await expect(page.getByLabel('Amount')).toBeHidden();
       await expect(saved).toHaveCount(1);
+      await expect(page.getByTestId('sync-status')).toHaveText('Offline · 1 waiting');
     } finally {
       await context.setOffline(false);
     }
@@ -130,12 +131,12 @@ test.describe('on a phone', () => {
 
 test('an expired login shows "Log in again", which reloads the app', async ({ page }) => {
   await page.goto('/more');
-  await expect(page.getByRole('button', { name: 'Refresh' })).toContainText(/Updated/);
+  await expect(page.getByRole('button', { name: 'Sync now' })).toContainText(/Updated/);
   await expect(page.getByTestId('session-expired')).toBeHidden();
 
   // Cloudflare Access answers 401 once its session has ended.
   await page.route('**/api/**', (route) => route.fulfill({ status: 401, body: '' }));
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Sync now' }).click();
   const banner = page.getByTestId('session-expired');
   await expect(banner).toContainText('Session expired');
   // The data already on screen stays visible behind the banner, which is the only one.

@@ -2,6 +2,9 @@ import type {
   Account,
   AccountBalanceAt,
   LiveMonthDetail,
+  MonthListItem,
+  MonthTally,
+  ReportResponse,
   ResetBalanceResult,
   SpendingResponse,
   Transaction,
@@ -10,6 +13,7 @@ import {
   UNACCOUNTED_ID,
   VALUE_CHANGE_ID,
   addMonths,
+  bridgeFromTally,
   currentMonth,
   lastDayOfMonth,
   todayLocal,
@@ -37,6 +41,7 @@ const undo = (id: string, r: ResetBalanceResult) =>
     transactionId: r.transaction?.id ?? null,
     openingChange: r.openingChange,
     openingBalance: r.openingBalance,
+    start: r.start,
   });
 const at = async (id: string, date: string) =>
   (await api<AccountBalanceAt>('GET', `/accounts/${id}/balance?date=${date}`)).body;
@@ -225,6 +230,8 @@ async function importedAccount(over: Record<string, unknown> = {}) {
   await spend(IN_LAST, 2_000_00);
   await spend(`${CURRENT}-01`, 2_000_00);
   for (const m of [PREV, LAST]) await importMonth(m);
+  // The balance the sheet starts from has no close row, as in the real import.
+  await importSnapshot(account.id, addMonths(PREV, -1), 61_000_00);
   await importSnapshot(account.id, PREV, 60_000_00);
   await importSnapshot(account.id, LAST, 50_000_00);
   return account;
@@ -246,7 +253,9 @@ describe('Reset balance', () => {
       startOffset: -53_000_00,
       expected: 48_000_00,
       anchor: { month: LAST, balance: 50_000_00 },
-      neverChecked: false,
+      // The sheet's figure is not a check (SPEC v0.59).
+      neverChecked: true,
+      sheet: { month: LAST, balance: 50_000_00, corrected: null, flows: -2_000_00 },
       month: 'open',
       openingBlockedBy: null,
     });
@@ -260,6 +269,8 @@ describe('Reset balance', () => {
     expect(res.body).toEqual({
       openingChange: 53_000_00,
       openingBalance: 53_000_00,
+      // The bank agrees with the sheet.
+      start: { month: LAST, balance: 50_000_00, previous: null },
       transaction: null,
     });
     expect(await balanceOf(a.id)).toBe(48_000_00);
@@ -376,6 +387,147 @@ describe('Reset balance', () => {
       expect(await balanceOf(a.id)).toBe(57_200_00);
       expect([await spent(LAST), await spent(CURRENT)]).toEqual([2_300_00, 500_00]);
     });
+
+    describe('money missing in December, moved there from the reset (SPEC v0.58)', () => {
+      const move = (accountId: string, entryId: string) =>
+        api<Transaction & Err>('POST', `/months/${LAST}/adjustments/move`, { accountId, entryId });
+      const undoMove = (entryId: string, transactionId: string) =>
+        api<Err | null>('POST', `/months/${LAST}/adjustments/move/undo`, {
+          entryId,
+          transactionId,
+        });
+      const covered = async () =>
+        (await api<LiveMonthDetail>('GET', `/months/${LAST}`)).body.coveredGaps;
+      const state = async (id: string) => ({
+        december: await rowOf(LAST, id),
+        january: (await rowOf(CURRENT, id)).expected,
+        balance: await balanceOf(id),
+        spent: [await spent(LAST), await spent(CURRENT)],
+      });
+      /** The reset on 5 January, then December's actual balance: ₹300 missing. */
+      async function resetFirst(balance: number) {
+        const a = await december();
+        const res = await update(a.id, { date: JANUARY_5, balance, note: 'Cash' });
+        expect(await covered()).toBeUndefined();
+        await closeDecember(a.id, 57_700_00);
+        return { a, entry: res.body.transaction! };
+      }
+
+      it('all of it: both months, the balance and the spending are right, and Undo restores', async () => {
+        const { a, entry } = await resetFirst(57_200_00);
+        expect(await covered()).toEqual([
+          {
+            accountId: a.id,
+            entry: {
+              id: entry.id,
+              date: JANUARY_5,
+              effect: -300_00,
+              note: 'Cash',
+              monthEnd: false,
+              locked: false,
+            },
+            remaining: 0,
+          },
+        ]);
+        const before = await state(a.id);
+        const moved = await move(a.id, entry.id);
+        expect(moved.status).toBe(201);
+        expect(moved.body).toMatchObject({
+          type: 'expense',
+          amount: 300_00,
+          categoryId: UNACCOUNTED_ID,
+          isAdjustment: true,
+        });
+        expect(moved.body.note).toMatch(/^Month-end gap, .*: Cash$/);
+        expect(await covered()).toBeUndefined();
+        const after = await state(a.id);
+        expect(after).toMatchObject({
+          december: { unaccounted: 0 },
+          january: 57_200_00,
+          balance: 57_200_00,
+          spent: [2_300_00, 500_00],
+        });
+        // Once only.
+        expect((await move(a.id, entry.id)).status).toBe(409);
+
+        expect((await undoMove(entry.id, moved.body.id)).status).toBe(204);
+        expect(await state(a.id)).toEqual(before);
+        expect((await undoMove(entry.id, moved.body.id)).status).toBe(409);
+
+        // Again, then December locks and January opens from it.
+        expect((await move(a.id, entry.id)).status).toBe(201);
+        expect((await api('POST', `/months/${LAST}/lock`, {})).status).toBe(200);
+        expect((await state(a.id)).january).toBe(57_200_00);
+      });
+
+      it('part of it: what is missing in January stays there', async () => {
+        const { a, entry } = await resetFirst(57_100_00);
+        expect((await covered())![0]!.remaining).toBe(-100_00);
+        const before = await state(a.id);
+        const moved = await move(a.id, entry.id);
+        expect(await state(a.id)).toMatchObject({
+          december: { unaccounted: 0 },
+          january: 57_100_00,
+          balance: 57_100_00,
+          spent: [2_300_00, 600_00],
+        });
+        expect((await undoMove(entry.id, moved.body.id)).status).toBe(204);
+        expect(await state(a.id)).toEqual(before);
+        const back = (await api<Transaction>('GET', `/transactions/${entry.id}`)).body;
+        expect(back).toMatchObject({ amount: 400_00, baseAmount: 400_00, note: 'Cash' });
+      });
+
+      it('is refused when the entry doesn’t hold the gap, or its month is locked', async () => {
+        const { a, entry } = await resetFirst(57_400_00);
+        expect(await covered()).toMatchObject([{ entry: { effect: -100_00 }, remaining: null }]);
+        const before = await state(a.id);
+        expect((await move(a.id, entry.id)).status).toBe(409);
+        expect((await move(a.id, a.id)).status).toBe(409);
+        expect(await state(a.id)).toEqual(before);
+
+        // Larger, but January is locked by now.
+        await api('PATCH', `/transactions/${entry.id}`, { amount: 400_00 });
+        await env.DB.prepare(
+          `INSERT INTO month_closes (id, month, status, kind, created_at, updated_at)
+           VALUES ('january', ?, 'locked', 'full', '2026-12-18', '2026-12-18')`,
+        )
+          .bind(CURRENT)
+          .run();
+        expect(await covered()).toMatchObject([{ entry: { locked: true }, remaining: -100_00 }]);
+        const refused = await move(a.id, entry.id);
+        expect(refused.status).toBe(409);
+        expect(refused.body.error!.message).toContain('is locked');
+      });
+
+      it('an Undo is refused once the entry was edited', async () => {
+        const { a, entry } = await resetFirst(57_100_00);
+        const moved = await move(a.id, entry.id);
+        await new Promise((r) => setTimeout(r, 5));
+        await api('PATCH', `/transactions/${entry.id}`, { note: 'ATM' });
+        const before = await state(a.id);
+        expect((await undoMove(entry.id, moved.body.id)).status).toBe(409);
+        expect(await state(a.id)).toEqual(before);
+      });
+
+      it('nothing is covered when the balance came before the reset; the gap goes first', async () => {
+        const a = await december();
+        await closeDecember(a.id, 57_700_00);
+        const body = { date: JANUARY_5, balance: 57_100_00, note: 'Cash' };
+        const refused = await update(a.id, body);
+        expect(refused.status).toBe(409);
+        expect(refused.body.error!.message).toContain('First record the gaps');
+
+        await api('POST', `/months/${LAST}/adjustments`, { accountId: a.id });
+        expect((await update(a.id, body)).body.transaction).toMatchObject({ amount: 100_00 });
+        expect(await covered()).toBeUndefined();
+        expect(await state(a.id)).toMatchObject({
+          december: { unaccounted: 0 },
+          january: 57_100_00,
+          balance: 57_100_00,
+          spent: [2_300_00, 600_00],
+        });
+      });
+    });
   });
 
   it('asks an account never checked which part it is', async () => {
@@ -395,6 +547,7 @@ describe('Reset balance', () => {
     expect(start.body).toEqual({
       openingChange: -18_000_00,
       openingBalance: -18_000_00,
+      start: null,
       transaction: null,
     });
     const spending = (await api<SpendingResponse>('GET', `/spending?month=${CURRENT}`)).body;
@@ -416,7 +569,7 @@ describe('Reset balance', () => {
     expect(again.status).toBe(400);
   });
 
-  it('corrects only the starting balance in an imported month, and never its actual balance', async () => {
+  it('in the last imported month it corrects the start; nothing of the sheet changes', async () => {
     const a = await importedAccount();
     const before = await figures();
     const res = await update(a.id, {
@@ -425,9 +578,213 @@ describe('Reset balance', () => {
       note: 'Statement',
     });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ openingChange: 52_000_00, transaction: null });
+    expect(res.body).toMatchObject({
+      openingChange: 52_000_00,
+      start: { month: LAST, balance: 49_000_00, previous: null },
+      transaction: null,
+    });
     expect((await at(a.id, lastDayOfMonth(LAST))).ledger).toBe(49_000_00);
-    expect(await figures()).toEqual(before);
+    const after = await figures();
+    expect(after.list).toEqual(before.list);
+    expect(after.details.slice(0, 2)).toEqual(before.details.slice(0, 2));
+    expect([after.spending, after.reports]).toEqual([before.spending, before.reports]);
+    expect(await rowOf(CURRENT, a.id)).toMatchObject({ opening: 49_000_00, expected: 47_000_00 });
+
+    // An earlier imported month says nothing about where the live ones start.
+    const early = await update(a.id, { date: `${PREV}-20`, balance: 1_00, note: 'Old' });
+    expect(early.body).toMatchObject({ start: null, transaction: null });
+  });
+
+  describe('the first check of imported accounts (SPEC v0.59)', () => {
+    // LAST plays November (imported), CURRENT December, the first live month.
+    const sheetTotal = 32_000_00 + 9_000_00;
+    /** The sheet had the bank net of the card's ₹18,000 debt, and nothing for the card. */
+    async function household() {
+      const opened = { openingBalance: 0, openingDate: `${PREV}-01` };
+      const bank = await createAccount({ name: 'Bank', ...opened });
+      const wallet = await createAccount({ name: 'Wallet', type: 'wallet', ...opened });
+      const card = await createAccount({
+        name: 'Card',
+        type: 'credit_card',
+        ...opened,
+        openingDate: TODAY,
+      });
+      const spend = (accountId: string, date: string, amount: number) =>
+        createTxn({ type: 'expense', accountId, amount, categoryId: categoryId('Food'), date });
+      await spend(bank.id, IN_LAST, 2_000_00);
+      await spend(bank.id, TODAY, 1_000_00);
+      await spend(card.id, TODAY, 500_00);
+      for (const m of [PREV, LAST]) await importMonth(m);
+      await env.DB.prepare(
+        `UPDATE month_closes SET total_cash = ?, legacy_total_cash = ?, asset_value = 0 WHERE month = ?`,
+      )
+        .bind(sheetTotal, sheetTotal, LAST)
+        .run();
+      await importSnapshot(bank.id, LAST, 32_000_00);
+      await importSnapshot(wallet.id, LAST, 9_000_00);
+      return { bank, wallet, card };
+    }
+    const totals = async (m = CURRENT) =>
+      (await api<LiveMonthDetail>('GET', `/months/${m}`)).body.tally;
+    const correct = (id: string, balance: number) =>
+      update(id, { date: TODAY, balance, note: 'Bank app', mode: 'opening' });
+    const LIVE = { income: 0, countedExpense: 1_500_00, unaccountedSpend: 0 };
+
+    it('two mismatches that offset each other: no spending, no gap, no change of net worth', async () => {
+      const { bank, card } = await household();
+      const before = await figures();
+      const wasTally = await totals();
+      const first = await correct(bank.id, 49_000_00);
+      expect(first.body).toEqual({
+        openingChange: 52_000_00,
+        openingBalance: 52_000_00,
+        start: { month: LAST, balance: 50_000_00, previous: null },
+        transaction: null,
+      });
+      const half = await totals();
+      expect(half.totals).toMatchObject({ ...LIVE, startCorrected: 18_000_00 });
+      expect(half.legacy).toMatchObject({ totalReduction: 1_500_00, deficit: 0, marketGain: 0 });
+
+      const second = await correct(card.id, -18_500_00);
+      expect(second.body).toMatchObject({ openingChange: -18_000_00, start: null });
+      const both = await totals();
+      expect(both.totals).toMatchObject({ ...LIVE, closingTotalCash: sheetTotal - 1_500_00 });
+      expect(both.totals.startCorrected).toBeUndefined();
+      expect(both.accounts.map((r) => [r.name, r.startCorrected])).toEqual([
+        ['Bank', 18_000_00],
+        ['Card', -18_000_00],
+        ['Wallet', undefined],
+      ]);
+      expect(both.legacy).toMatchObject({ totalReduction: 1_500_00, deficit: 0 });
+      expect(await balanceOf(bank.id)).toBe(49_000_00);
+      // Net worth: from the sheet's total to today's by what was spent, and by nothing else.
+      const bridge = (tally: MonthTally) => bridgeFromTally(tally, { opening: sheetTotal });
+      expect(bridge(half)).toMatchObject({ startCorrected: 18_000_00, residual: 0 });
+      expect(bridge(both)).toMatchObject({
+        saved: -1_500_00,
+        marketGain: 0,
+        unaccounted: 0,
+        startCorrected: 0,
+        residual: 0,
+        closing: sheetTotal - 1_500_00,
+      });
+
+      // Nothing of the imported months, the spending or Stats moved.
+      const after = await figures();
+      expect(after.list).toEqual(before.list);
+      expect(after.details.slice(0, 2)).toEqual(before.details.slice(0, 2));
+      expect(after.spending).toEqual(before.spending);
+      expect(after.reports).toEqual(before.reports);
+
+      // Undo, in any order: exactly as it was.
+      expect((await undo(bank.id, first.body)).status).toBe(204);
+      expect((await undo(card.id, second.body)).status).toBe(204);
+      expect(await figures()).toEqual(before);
+      expect(await totals()).toEqual(wasTally);
+      expect((await at(bank.id, TODAY)).neverChecked).toBe(true);
+      expect((await undo(bank.id, first.body)).status).toBe(409);
+    });
+
+    it('afterwards it is checked: the next reset is unaccounted, and the start stays', async () => {
+      const { bank } = await household();
+      await correct(bank.id, 49_000_00);
+      expect(await at(bank.id, TODAY)).toMatchObject({
+        neverChecked: false,
+        startOffset: 0,
+        anchor: { month: LAST, balance: 50_000_00 },
+      });
+      expect((await correct(bank.id, 40_000_00)).status).toBe(400);
+      const next = await update(bank.id, { date: TODAY, balance: 48_900_00, note: 'Cash' });
+      expect(next.body).toMatchObject({
+        openingChange: 0,
+        start: null,
+        transaction: { type: 'expense', amount: 100_00 },
+      });
+      expect((await rowOf(CURRENT, bank.id)).expected).toBe(48_900_00);
+    });
+
+    it('“Record as unaccounted” still counts in the live month', async () => {
+      const { bank } = await household();
+      const res = await update(bank.id, { date: TODAY, balance: 30_000_00, note: 'Cash' });
+      expect(res.body).toMatchObject({ start: null, transaction: { amount: 1_000_00 } });
+      expect((await totals()).totals).toMatchObject({ countedExpense: 2_500_00 });
+    });
+
+    it('the first live month closes without a gap, keeps the line, and then blocks an Undo', async () => {
+      // PREV plays November here, LAST December, CURRENT January.
+      const a = await createAccount({ openingBalance: 0, openingDate: `${PREV}-01` });
+      const food = { type: 'expense', accountId: a.id, categoryId: categoryId('Food') };
+      await createTxn({ ...food, amount: 2_000_00, date: IN_LAST });
+      await importMonth(PREV);
+      await env.DB.prepare(
+        `UPDATE month_closes SET total_cash = 6000000, legacy_total_cash = 6000000, asset_value = 0`,
+      ).run();
+      await importSnapshot(a.id, PREV, 60_000_00);
+      const first = await update(a.id, {
+        date: IN_LAST,
+        balance: 50_000_00,
+        note: 'Statement',
+        mode: 'opening',
+      });
+      expect(first.body.start).toEqual({ month: PREV, balance: 52_000_00, previous: null });
+      await api('PUT', `/months/${LAST}/snapshots`, {
+        balances: [{ accountId: a.id, balance: 50_000_00 }],
+      });
+      expect(await rowOf(LAST, a.id)).toMatchObject({ expected: 50_000_00, unaccounted: 0 });
+      expect((await api('POST', `/months/${LAST}/lock`, {})).status).toBe(200);
+
+      const list = (await api<MonthListItem[]>('GET', '/months')).body;
+      expect(list.find((m) => m.month === LAST)!.headline).toMatchObject({
+        countedExpense: 2_000_00,
+        unaccountedSpend: 0,
+        marketGain: 0,
+        startCorrected: -8_000_00,
+      });
+      const report = (await api<ReportResponse>('GET', `/reports?from=${PREV}&to=${LAST}`)).body;
+      expect(report.months[1]).toMatchObject({
+        savings: -2_000_00,
+        bridge: { saved: -2_000_00, startCorrected: -8_000_00, residual: 0, unaccounted: 0 },
+      });
+
+      const locked = await undo(a.id, first.body);
+      expect(locked.status).toBe(409);
+      expect(locked.body?.error?.message).toContain('was locked since');
+
+      // The second reset, in January, is January's.
+      const second = await update(a.id, { date: TODAY, balance: 49_700_00, note: 'Cash' });
+      expect(second.body).toMatchObject({
+        openingChange: 0,
+        start: null,
+        transaction: { type: 'expense', amount: 300_00 },
+      });
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(49_700_00);
+    });
+
+    it('running the import again keeps the corrected start', async () => {
+      const { bank } = await household();
+      await correct(bank.id, 49_000_00);
+      // What scripts/import writes for a row it had before (sql.ts): never `corrected_balance`.
+      await env.DB.prepare(
+        `INSERT INTO account_snapshots (id, month, account_id, balance, source, created_at, updated_at)
+         VALUES ('again', ?, ?, 3200000, 'import', 'n', 'n')
+         ON CONFLICT(month, account_id) DO UPDATE SET id = excluded.id, balance = excluded.balance, source = excluded.source`,
+      )
+        .bind(LAST, bank.id)
+        .run();
+      expect(await rowOf(CURRENT, bank.id)).toMatchObject({ opening: 50_000_00 });
+      expect(await balanceOf(bank.id)).toBe(49_000_00);
+    });
+
+    it('a figure entered in an unlocked imported month replaces the correction', async () => {
+      const { bank } = await household();
+      await correct(bank.id, 49_000_00);
+      await api('POST', `/months/${LAST}/unlock`, { reason: 'Typed wrong' });
+      const put = await api('PUT', `/months/${LAST}/snapshots`, {
+        balances: [{ accountId: bank.id, balance: 51_000_00 }],
+      });
+      expect(put.status).toBe(200);
+      expect((await rowOf(CURRENT, bank.id)).opening).toBe(51_000_00);
+    });
   });
 
   it('a locked live month blocks a corrected start only if it opens from it', async () => {

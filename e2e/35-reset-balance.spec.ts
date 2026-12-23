@@ -5,7 +5,7 @@
  * the API, so it also runs on its own. Synthetic data only (R10).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectToast } from './helpers';
+import { expectToast, importMonth } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -240,6 +240,51 @@ test('a month still open in between is said, with the way to close it; it does n
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('an imported account: the cash sheet’s figure was off, so this month has no spending from it', async ({
+    page,
+  }) => {
+    const NAME = 'E2E Reset Imported';
+    const id = await createAccount(page, { name: NAME, openingDate: `${month(-1)}-01` });
+    await spend(page, id, 200_00);
+    // The sheet had ₹5,000 at the end of last month; the bank says ₹4,100 today.
+    const restore = importMonth(month(-1), { [id]: 5_000_00 });
+    try {
+      const before = await monthFigures(page, id);
+      const spent = async () =>
+        (await page.request.get(`/api/spending?month=${month(0)}`)).json() as Promise<unknown>;
+      const spentBefore = await spent();
+      const dialog = await openReset(page, id);
+      await dialog.getByLabel('Balance', { exact: true }).fill('4100');
+      await expect(dialog.getByTestId('value-sheet')).toContainText('The cash sheet had ₹5,000 on');
+      await expect(dialog.getByTestId('value-sheet')).toContainText('it was ₹4,300.');
+      const start = dialog.getByRole('radio', { name: /Correct the starting balance/ });
+      await expect(start).toBeChecked();
+      await expect(dialog.getByTestId('value-preview')).toContainText(
+        'Starting balance set to ₹4,300 on',
+      );
+      await expect(dialog.getByTestId('value-start')).toContainText('Not spending or income');
+      await dialog.getByRole('radio', { name: /Record as unaccounted/ }).check();
+      await expect(dialog.getByTestId('value-preview')).toContainText(
+        '₹700 recorded as unaccounted',
+      );
+      await start.check();
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(width).toBeLessThanOrEqual(375);
+      await dialog.getByLabel('Reason').fill('Bank app');
+      await dialog.getByRole('button', { name: 'Reset balance' }).tap();
+      await expect(dialog).toBeHidden();
+      await expect(hero(page)).toContainText('₹4,100');
+      expect((await monthFigures(page, id)).row.expected).toBe(4_100_00);
+      expect(await spent()).toEqual(spentBefore);
+
+      await undo(page, NAME).tap();
+      await expectToast(page, `${NAME} is as it was`);
+      expect(await monthFigures(page, id)).toEqual(before);
+    } finally {
+      restore();
+    }
+  });
 
   test('a card never checked: typed as outstanding, the starting balance preselected, Undo', async ({
     page,

@@ -1,10 +1,17 @@
 import type { Category, Transaction } from '@mm/core';
-import { ArrowLeftRightIcon, CoinsIcon, LockIcon, TrendingUpIcon } from 'lucide-react';
-import { Fragment } from 'react';
+import {
+  ArrowLeftRightIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  CoinsIcon,
+  LockIcon,
+  TrendingUpIcon,
+} from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CategoryIcon } from '@/components/category-icon';
 import { InstitutionLogo } from '@/components/institution-logo';
-import { useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
+import { useEntryState, useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
 import { dayLabel, eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import {
@@ -53,6 +60,36 @@ function SubtitlePiece({ part }: { part: SubtitlePart }) {
 }
 
 /**
+ * The small icon after a row's title, one at a time: refused by the server, waiting on this
+ * device (Phase 13d), or in a locked month.
+ */
+export function RowMark({
+  entry,
+  locked,
+}: {
+  entry?: 'waiting' | 'rejected' | null | undefined;
+  locked: boolean;
+}) {
+  if (entry === 'rejected') {
+    return (
+      <CircleAlertIcon
+        className="size-3.5 shrink-0 text-destructive"
+        aria-label="Not recorded"
+        data-testid="txn-rejected"
+      />
+    );
+  }
+  const Icon = entry ? ClockIcon : LockIcon;
+  return entry || locked ? (
+    <Icon
+      className="size-3.5 shrink-0 text-muted-foreground"
+      aria-label={entry ? 'Waiting to sync' : 'In a locked month'}
+      data-testid={entry ? 'txn-waiting' : 'txn-locked'}
+    />
+  ) : null;
+}
+
+/**
  * A transaction as one row of the ledger (UX_PLAN U3.7, U9.1): icon, title, time · category ·
  * account, labels, and the amount; what it shows comes from `rowParts` (lib/transaction-row.ts).
  * One renderer for saved transactions and Inbox drafts (U8.1), so an item looks exactly like what
@@ -64,8 +101,10 @@ export function TransactionRowView({
   accounts,
   categories,
   locked = false,
+  entry,
   showDate = false,
   pageAccountId,
+  subtitle,
   href,
   onClick,
   className,
@@ -76,9 +115,13 @@ export function TransactionRowView({
   accounts: readonly RowAccount[];
   categories: readonly Category[];
   locked?: boolean;
+  /** Waiting on this device, or refused by the server (`useEntryState`). */
+  entry?: 'waiting' | 'rejected' | null;
   showDate?: boolean;
   /** The account whose page lists the row: not repeated in the subtitle (U10.3). */
   pageAccountId?: string;
+  /** In place of the category, account and note (the statement review's rows). */
+  subtitle?: ReactNode;
   href?: string;
   onClick?: () => void;
   className?: string;
@@ -112,26 +155,24 @@ export function TransactionRowView({
           <span className="truncate" data-testid="row-title">
             {row.title}
           </span>
-          {locked ? (
-            <LockIcon
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-label="In a locked month"
-              data-testid="txn-locked"
-            />
-          ) : null}
+          <RowMark entry={entry} locked={locked} />
         </span>
         <span className="block truncate text-sm text-muted-foreground" data-testid="row-subtitle">
           {showDate ? <span data-testid="txn-date">{dayLabel(txn.date)} · </span> : null}
           {txn.occurredAt ? (
             <span data-testid="txn-time">{eventTime(txn.occurredAt, txn.utcOffset)} · </span>
           ) : null}
-          {row.subtitle.map((p, i) => (
-            <Fragment key={i}>
-              {i > 0 ? ' · ' : null}
-              <SubtitlePiece part={p} />
-            </Fragment>
-          ))}
-          {txn.note ? ` · ${txn.note}` : ''}
+          {subtitle ?? (
+            <>
+              {row.subtitle.map((p, i) => (
+                <Fragment key={i}>
+                  {i > 0 ? ' · ' : null}
+                  <SubtitlePiece part={p} />
+                </Fragment>
+              ))}
+              {txn.note ? ` · ${txn.note}` : ''}
+            </>
+          )}
         </span>
         {txn.labels.length > 0 || txn.source === 'import' ? (
           <span className="mt-0.5 flex flex-wrap gap-1">
@@ -218,12 +259,14 @@ export function TransactionRow({
   pageAccountId?: string;
 }) {
   const locked = useLockedMonths()(txn.date);
+  const entry = useEntryState(txn.id);
   return (
     <TransactionRowView
       txn={txn}
       accounts={accounts}
       categories={categories}
       locked={locked}
+      entry={entry}
       showDate={showDate}
       pageAccountId={pageAccountId}
       href={`/transactions/${txn.id}`}

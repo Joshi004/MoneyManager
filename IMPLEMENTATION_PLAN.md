@@ -40,8 +40,8 @@ It has two readers:
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
 | 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ✅, 10c ⬜ | 10a, 10b: 2026-12-21 |
-| 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🟨 | |
-| 12 | Statement parsers beyond the first (12a–12c; three wait for samples) | D | S each | ⬜ | |
+| 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🔍 built 2026-12-23; the deploy and the owner's check are open | |
+| 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c 🔍; 12d–12f ⬜, waiting for the owner's statements | |
 | 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🟨 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
@@ -1271,7 +1271,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 
 ## Phase 11: Statement import (framework, review and Reset balance)
 
-**Status:** 🟨 · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
+**Status:** 🔍 built 2026-12-23; deploy (11g.4) and the owner's check open · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
 
 ### In plain words
 You pick a bank or card statement, as the Excel file your bank gives you. The app reads it **in your browser**: the file isn't uploaded or kept. It checks that the statement adds up, then shows what it would add before anything is saved:
@@ -1320,42 +1320,62 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - [x] 11e.2 `GET /api/accounts/:id/balance`, `POST /api/accounts/:id/value` and its undo.
 - [x] 11e.3 The sheet (outside the main chunk), its preview in words, Undo; E2E 35, and 15, 28 and 29 adjusted for the label only.
 
+- [x] 11e.4 The first check of an imported account (SPEC v0.59): the cash sheet's month-end balance is not a check; the corrected start is stored beside it (`account_snapshots.corrected_balance`, migration `0014`), the first live month opens from it, Net worth names it "Starting balances corrected", the balance card names the sheet's figure and what moved after a statement's period, and an import re-run keeps it. Rehearsed 2026-12-23 on a private copy of production with the owner's real files (HDFC, both Mashreq accounts, SBI): added, reset, undone; no December income or spending from any reset. It found that the sheet's starting month (no close row) counted as a check, fixed with tests in the import's real shape.
+
 **11f Review screen**
 - [x] 11f.1 `/statements`: pick, review, add in groups of 25, done with Undo; every state of SPEC §6.8; separate phone and Mac layouts; keyboard.
 - [x] 11f.2 Entry points: account page, Inbox menu, More, sidebar, ⌘K.
 - [x] 11f.3 `check-bundle.mjs`: a budget of its own for the SheetJS chunk (135 kB). E2E 36 and screens.
 
 **11g Balance on the review, month close, finish**
-- [ ] 11g.1 Balance card on the review: compare, explain, Reset balance.
-- [ ] 11g.2 **Import statement** in `BalanceRow` (`components/month-close/balance-section.tsx`); "Use ₹X as ‹Month›'s closing balance" saved through `useSaveSnapshots` with source `statement`.
-- [ ] 11g.3 DESIGN.md, README.md, Definition of Done, completion records of 11 and 12.
-- [ ] 11g.4 🙋 Deploy with approval (migration `0013`; backup first, R7).
+- [x] 11g.1 Balance card on the review: compare, explain, what is left after adding, Reset balance opened with date, balance and reason filled in (SPEC v0.58). Leaving with choices open asks first, also from the card and the sheet. Rows no longer repeat the statement's own account.
+- [x] 11g.2 **Import statement** in `BalanceRow` (`components/month-close/balance-section.tsx`); "Use ₹X as ‹Month›'s closing balance" saved through `useSaveSnapshots` with source `statement`.
+- [x] 11g.2a A month's gap that a later reset or gap entry already covers says so in the month close and moves to its month, with Undo (SPEC v0.58): core `coveredGap`, `POST /api/months/:month/adjustments/move` and its undo.
+- [x] 11g.3 DESIGN.md (§25), README.md, Definition of Done, completion records of 11 and 12.
+- [ ] 11g.4 🙋 Deploy with approval (migrations `0013` and `0014`; backup first, R7).
 
 ### 🧪 How you verify
-1. Import the current HDFC statement → it adds up, and the number of rows equals the statement's.
-2. Transactions captured by SMS or entered by hand show under "Already in the app", not "To add".
+After the deploy, with the files in `data/Statements/`. Everything up to November is imported and locked, so only December rows can be added:
+
+| File | What to expect |
+|---|---|
+| HDFC bank | October to 22 December 2026. **Has December rows.** October and November show under Closed months |
+| Mashreq personal, Mashreq business | 23 November to 23 December 2026. **Both have December rows** |
+| SBI | September to 30 November 2026: **no December rows**, so "nothing to add" is the right answer. Use the Excel file as SBI gave it: the Numbers copy is refused |
+| HDFC card (both files) | October to December **2025**: closed months, nothing to add. For December 2026, download the current bill |
+
+1. Open Import statement and pick the HDFC bank file → "The figures add up", and the number of rows equals the statement's.
+2. December payments captured by SMS or typed in show under "Already in the app", not "To add".
 3. Press Add, then Undo → the list, the balance and the Inbox are as before. Add again.
-4. Import the same file again → "All N rows are already in the app".
-5. Import both Mashreq statements → the salary between them is one transfer.
-6. If the balance differs, read the explanation and use Reset balance → the review says "Matches".
-7. At the end of December, close the month with Import statement → the row reads Matched.
-8. *(Local test)* Change one amount in a copy of a statement and import it → it is refused and the row is named.
+4. Import the same file again → "All N rows are already in the app" (the ones in closed months are counted apart).
+5. Import both Mashreq files → the salary between the two accounts is one transfer. The second file finds it under "Already in the app".
+6. Read the **Balance** card. The lines from the app's balance to the bank's add up. If something isn't explained, press Reset balance: date, balance and reason are filled in. Save → the card says "The app matches the bank", or lists only rows you left out and payments the bank hasn't posted.
+   - **The first reset of each account** asks what the difference is and names both figures: "The cash sheet had ₹A on 30 Nov. This balance means it was ₹B." **Correct the starting balance** is chosen already. Save → December shows no income or spending from it, and November's own figures haven't changed. If you correct several accounts, Net worth's December gets one line, "Starting balances corrected", with each account in its details; a bank account and a card whose errors offset each other add up to nothing there.
+   - **SBI:** the period ends on 30 November, but the bank prints a later day's balance. The card lists "After 30 Nov, not on this file", and a reset leaves that part out: those payments come with the next statement.
+7. In January: open December's close, press **Import statement** on an account and pick a statement that includes 31 December → "Use ₹X as December's closing balance" → the row reads Matched.
+8. *(Any time after an account is closed for a month)* Reset the balance in January before closing December, then enter December's real balance → the row says "Already covered by the balance reset on …" and offers to move it. Afterwards the money counts once, in December, and today's balance hasn't changed.
+9. *(Local test)* Change one amount in a copy of a statement and import it → it is refused and the row is named.
 
 ### Completion record
-- Completed on:
-- What was built (key files):
+- Completed on: 2026-12-23 (built and tested locally; not deployed)
+- What was built (key files): `packages/parsers/src/statements/` (reader, self-check, parsers, matching, drafts, `align`); `packages/core/src/{statements,balance-reset,covered-gap}.ts`; migrations `0013` and `0014`; `apps/api/src/routes/{statements,accounts,months}.ts`; web `routes/statements.tsx`, `components/statements/`, `lib/{statements,statement-balance}.ts`, `components/month-close/{balance-section,gaps-section,covered-gap}.tsx`; E2E 31, 35 and 36. DESIGN.md §15, §21, §25.
 - New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
 - Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
-- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds; the starting balance is measured at the account's latest actual balance in any earlier month (SPEC v0.56). 11f: Undo also puts back the transactions the import corrected, unless they changed since (SPEC v0.57); everything added from one opened file is one import with one Undo, also after going back to the rows left out; a statement whose digits fit no account asks which one, and suggests saving the digits.
+- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds; the starting balance is measured at the account's latest actual balance in any earlier month (SPEC v0.56). 11f: Undo also puts back the transactions the import corrected, unless they changed since (SPEC v0.57); everything added from one opened file is one import with one Undo, also after going back to the rows left out; a statement whose digits fit no account asks which one, and suggests saving the digits. 11g (SPEC v0.58): a gap that a later reset or gap entry already holds is moved to its month instead of being recorded again, only when the owner presses it, and what the entry holds beyond the gap stays on its day; an unrecorded gap of an open month keeps the starting balance from being corrected; Reset balance is offered only when no ticked row waits, and sets the bank's balance less rows left out and payments that post later; an earlier unaccounted entry of exactly the unexplained amount is named to delete instead of a reset; a possible match not decided counts as the same payment; no balance card in an imported month, before the account starts, or for a hidden balance; a locked month is explained only; Import statement shows in the month close only for a bank or card whose balance isn't matched yet, with no nudge. 11e.4 (SPEC v0.59): an imported month-end balance isn't a check, so an account's first reset corrects its starting balance unless the owner chooses unaccounted; the corrected figure is stored beside the sheet's; Net worth shows it as a line of its own; Undo is refused once a live month was locked on it; what moved after a statement's period is named and never reset.
 - Known issues / follow-ups:
-- Notes for the next phase:
+  - If the history import is run again with changed November transactions, an account's present balance moves with them while its corrected start stays. Reset balance then offers the difference.
+  - A transfer recorded earlier as an expense on one account and an income on the other isn't offered for joining: each half matches its own statement's row. Delete one half and make the other a transfer.
+  - SBI's original Excel file hasn't been tried, only a Numbers copy of it. If its layout differs, it is refused with a reason and nothing is recorded.
+  - Investments and redemptions found on a statement are added one at a time through Add.
+  - An `other` account's month-end difference that a later value change covers is recognised the same way, but has no E2E test.
+- Notes for the next phase: `/statements` is lazy; keep `@mm/parsers/statements` and `lib/{statements,statement-balance}.ts` out of the main chunk. 13e puts "Sync first" in front of importing, Reset balance and Lock.
 - Owner verified on:
 
 ---
 
 ## Phase 12: Statement parsers beyond the first
 
-**Status:** ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11 (11a for 12a–12c, which are built with 11b)
+**Status:** 🟨 12a–12c 🔍; 12d–12f ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11 (11a for 12a–12c, which are built with 11b)
 
 ### In plain words
 One small sub-phase per remaining bank or card. Each adds a parser that uses the machinery from Phase 11: one file, one entry in the registry and one synthetic fixture. The other three follow when you have their statements; nothing else waits for them.
@@ -1376,15 +1396,26 @@ One small sub-phase per remaining bank or card. Each adds a parser that uses the
 | 12f | Axis Flipkart card | | ⬜ waiting for the owner's statements | |
 
 ### 🤖 Checklist for each sub-phase
-- [ ] Detect and parse; the self-check passes on every sample, and the parser recognises only its own files.
-- [ ] Tests: the owner's files from `data/Statements/` (skipped if absent) plus synthetic statements, one test per known trap.
-- [ ] Credit cards: the balance is the amount owed; payments received match the bank-side card-payment transfers; foreign-currency lines keep their original amount and currency.
-- [ ] DESIGN.md's parser list updated; a line in the table above.
+Ticked for 12a–12c; 12d–12f start from it again.
+- [x] Detect and parse; the self-check passes on every sample, and the parser recognises only its own files.
+- [x] Tests: the owner's files from `data/Statements/` (skipped if absent) plus synthetic statements, one test per known trap.
+- [x] Credit cards: the balance is the amount owed; payments received match the bank-side card-payment transfers; foreign-currency lines keep their original amount and currency.
+- [x] DESIGN.md's parser list updated; a line in the table above.
 
 ### 🧪 How you verify (each sub-phase)
-1. Import the latest statement → it adds up, and the number of rows matches.
+1. Import the latest statement → it adds up, and the number of rows matches. Which of the files have December rows: the table in Phase 11's 🧪.
 2. Transactions captured by SMS show as already in the app, not duplicated.
 3. 🎉 **Milestone D** (after 12a–12c): month-end close is mostly "confirm, import a statement where it helps, lock".
+
+### Completion record (12a–12c)
+- Completed on: 2026-12-23 (built and tested locally with 11b; not deployed)
+- What was built (key files): `packages/parsers/src/statements/{hdfc-card,mashreq,sbi}.ts` and their entries in `registry.ts`; synthetic tests per bank in `packages/parsers/test/statements/`; `samples.test.ts` runs every file of the owner's locally and asserts counts and booleans only.
+- New dependencies: none beyond Phase 11's.
+- Deviations from this plan: none.
+- Decided by the agent for the owner (2026-12-23, to review): one parser for both Mashreq accounts; a Mashreq file without transactions is refused, since it prints no balance; a card's total due may differ from the rows by up to ₹1, as the bank rounds it.
+- Known issues / follow-ups: 12c has read only a Numbers copy of SBI's file. The two HDFC card samples are from 2025, so a current bill hasn't been tried. 12d–12f wait for statements.
+- Notes for the next phase: a new bank is one file, one id and one registry entry (DESIGN.md §25).
+- Owner verified on:
 
 ---
 
@@ -1410,7 +1441,7 @@ The app opens instantly and works without signal. You can add, edit and delete t
 - [x] 13.2 (13a) A known id answers 200 on create and confirm; labels in the create batch.
 - [x] 13.3 (13b) Outbox operations, folding, overlay and filters in core, with filter cases shared with the API's tests.
 - [x] 13.4 (13c) Outbox store, one write path, runner, offline window, overlay in the hooks; an HTML 5xx is no longer read as an expired session.
-- [ ] 13.5 (13d) Banner, sync sheet, row marks, Sync now in More and ⌘K, form and backup messages.
+- [x] 13.5 (13d) Banner, sync sheet, row marks, Sync now in More and ⌘K, form and backup messages.
 - [ ] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
 - [ ] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
 - [ ] 13.8 Deploy. DESIGN.md, README, Definition of Done, completion record.
@@ -1432,6 +1463,15 @@ The app opens instantly and works without signal. You can add, edit and delete t
   - Saving an edit that changes nothing sends nothing; in a locked month it is still refused.
   - Edits send only the changed fields, so another device's edit of other fields stands.
   - The main chunk grew by about 9 kB gzip against the planned 6 kB; it is within the budget (320.3 of 326 kB).
+- Decided by the agent for the owner (2026-12-23, to review), 13d:
+  - A sync that finishes within a second shows no banner, so a normal online save looks as it did before.
+  - More and ⌘K have Sync now instead of Refresh. Offline, or with a refused entry, it opens the sync sheet instead.
+  - A refused delete offers "Keep transaction" instead of Discard: the transaction was never removed on the server.
+  - Discard always asks first. An entry deleted on another device can be added as new, with the typed text kept.
+  - The message about entries that may already be recorded stays until it is closed, since it can come long after the entry was typed.
+  - A form left open while a sync lands keeps what was typed, and saves only the fields that were changed.
+  - Rarely used panels (currency, category filter, investment fields, Inbox actions) load when needed, to make room in the main chunk.
+- Fixed in 13d: after ⌘Enter (save and add another) the saved amount could come back into the empty form, when the amount got the focus before the cleared form had rendered (since U16; E2E 34).
 - Known issues / follow-ups:
 - Owner verified on:
 
@@ -1525,6 +1565,8 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Phase 11 and 12a–12c built, status 🔍 (SPEC v0.54–v0.58): 11g added the balance on the review, a month's closing balance from a statement, and moving a gap that a later reset already covers (11g.2a, new). Open: deploy with migration `0013`, the owner's check, 12d–12f |
+| 2026-12-23 | Phase 11: 11e.4 added (SPEC v0.59): the first check of an imported account corrects its starting balance and records nothing in December. The deploy now needs migrations `0013` and `0014` |
 | 2026-12-23 | Phases 11 and 12 replanned (SPEC v0.54): Excel only, a review that adds straight to the ledger, Reset balance; sub-phases 11a–11g, with the parsers 12a–12c built alongside 11b; PNB, Axis bank and the Axis Flipkart card wait for the owner's statements |
 | 2026-12-23 | Phase 13 replanned (SPEC v0.53): an outbox over the cached data instead of a full local copy with delta sync; sub-phases 13a–13e |
 | 2026-12-23 | Milestone F built: U0–U16 🔍 in UX_PLAN.md (U3 🟨 for the owner's logo files and the Drawer trial), awaiting the owner's review and the deploys. Phase 14's "Worker CPU" gains the requests to measure after U6–U14; a new list, "Milestone F follow-ups (owner's feedback round)", under Phase 14 |

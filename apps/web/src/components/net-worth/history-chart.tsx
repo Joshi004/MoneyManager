@@ -16,7 +16,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { axisProps } from '@/lib/chart-format';
 import { useAxisMoney, useMoney } from '@/lib/format';
 import {
-  BRIDGE_TABLE_PARTS,
+  bridgeTableParts,
   RANGE_LABEL,
   changeText,
   niceTicks,
@@ -55,6 +55,7 @@ export default function HistoryChart({
   const axisMoney = useAxisMoney();
   const whole = (minor: number) => money(minor, base, { whole: true });
   const byMonth = useMemo(() => new Map(rows.map((r) => [r.month, r])), [rows]);
+  const tableParts = bridgeTableParts(rows);
   const data = useMemo(
     () =>
       points.map((p, i) => ({
@@ -134,7 +135,7 @@ export default function HistoryChart({
         />
       }
       table={{
-        columns: ['Month', 'Net worth', 'Change', ...BRIDGE_TABLE_PARTS.map((p) => p.label)],
+        columns: ['Month', 'Net worth', 'Change', ...tableParts.map((p) => p.label)],
         rows: rows.map((r) => [
           <button
             key={r.month}
@@ -147,7 +148,7 @@ export default function HistoryChart({
           </button>,
           r.status === 'notClosed' ? 'Not closed' : r.closing === null ? '—' : whole(r.closing),
           r.change === null ? '—' : signedAmount(r.change, whole),
-          ...BRIDGE_TABLE_PARTS.map((p) =>
+          ...tableParts.map((p) =>
             r.status === 'notClosed' ? '' : partCell(r.bridge, p.part, whole),
           ),
         ]),

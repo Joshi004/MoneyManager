@@ -5,6 +5,8 @@
 import {
   MonthAdjustmentSchema,
   MonthLockSchema,
+  MonthMoveGapSchema,
+  MonthMoveGapUndoSchema,
   MonthParamSchema,
   MonthPriceFetchQuerySchema,
   MonthPricesSchema,
@@ -17,19 +19,25 @@ import {
   closeHeadline,
   conflict,
   currentMonth,
+  entryReason,
   gapAdjustment,
+  gapNote,
   lastDayOfMonth,
   monthLabel,
   newId,
+  notFound,
   nowIso,
   validationError,
   type MonthListItem,
+  type MonthRate,
+  type TallyAccountRow,
+  type MonthTally,
 } from '@mm/core';
 import { and, eq, inArray, isNull, min } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { accountSnapshots, accounts, monthCloses, monthRates, transactions } from '../db/schema';
 import type { AppEnv } from '../env';
-import { getDb } from '../lib/db';
+import { getDb, type Db } from '../lib/db';
 import {
   assertMonthsOpen,
   ensureClose,
@@ -37,6 +45,7 @@ import {
   findClose,
   hasEnded,
   liveTally,
+  loadCoveredGaps,
   monthDetail,
   parseLog,
 } from '../lib/months';
@@ -47,6 +56,12 @@ import { validate } from '../lib/validator';
 export const monthsRoute = new Hono<AppEnv>();
 
 const LIST_MONTHS = 12;
+
+/** `startCorrected` of a stored tally. Only one month has it, so only that one is parsed. */
+const storedStart = (figuresJson: string | null) =>
+  figuresJson?.includes('"startCorrected"')
+    ? (JSON.parse(figuresJson) as MonthTally).totals.startCorrected
+    : undefined;
 
 /**
  * Closes with their status and stored headline figures, plus the last 12 ended months (from the
@@ -84,7 +99,7 @@ monthsRoute.get('/', async (c) => {
         kind: r?.kind ?? 'full',
         combinedInto: r?.combinedInto ?? null,
         // A locked month's stored figures, or an imported one's (kept while unlocked).
-        headline: r ? closeHeadline(r) : null,
+        headline: r ? closeHeadline({ ...r, startCorrected: storedStart(r.figuresJson) }) : null,
       };
     });
   return c.json(list);
@@ -133,7 +148,14 @@ monthsRoute.put(
         })
         .onConflictDoUpdate({
           target: [accountSnapshots.month, accountSnapshots.accountId],
-          set: { balance: b.balance, source: b.source, deletedAt: null, updatedAt: now },
+          // An imported month that was unlocked: the owner's own figure replaces a correction too.
+          set: {
+            balance: b.balance,
+            source: b.source,
+            correctedBalance: null,
+            deletedAt: null,
+            updatedAt: now,
+          },
         }),
     );
     await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
@@ -271,6 +293,66 @@ monthsRoute.put(
   },
 );
 
+/** The adjustment that records an account's gap on the month's last day, at its month-end rate. */
+function gapTransaction(
+  row: TallyAccountRow,
+  month: string,
+  baseCurrency: string,
+  rates: readonly MonthRate[],
+  reason: string | null | undefined,
+  now: string,
+) {
+  if (row.unaccounted === null) {
+    throw validationError(`Enter ${row.name}'s actual balance first`, 'accountId');
+  }
+  const adjustment = gapAdjustment(row.unaccounted);
+  if (!adjustment) throw validationError(`${row.name} has no gap to record`, 'accountId');
+
+  const foreign = row.currency !== baseCurrency;
+  const baseRate = foreign
+    ? (rates.find((r) => r.currency === row.currency)?.closingRate ?? null)
+    : null;
+  if (foreign && baseRate === null) {
+    throw validationError(`Enter the month-end rate for ${row.currency} first`, 'closingRate');
+  }
+  return {
+    id: newId(),
+    date: lastDayOfMonth(month),
+    type: adjustment.type,
+    status: 'confirmed' as const,
+    source: 'manual' as const,
+    accountId: row.accountId,
+    currency: row.currency,
+    amount: adjustment.amount,
+    // An `other` account's gap is the change of its value (SPEC v0.21).
+    categoryId: adjustmentCategoryId(row.type),
+    note: gapNote(row.inTotalCash, monthLabel(month), reason).slice(0, NOTE_MAX),
+    baseRate,
+    baseAmount: foreign
+      ? applyRate(adjustment.amount, row.currency, baseCurrency, baseRate!)
+      : adjustment.amount,
+    isAdjustment: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+/** The longest note a transaction takes. */
+const NOTE_MAX = 500;
+
+/** An adjustment's new amount, with its base amount at the rate it was saved with. */
+async function resized(db: Db, id: string, amount: number, baseCurrency: string) {
+  const [t] = await db
+    .select({ currency: transactions.currency, baseRate: transactions.baseRate })
+    .from(transactions)
+    .where(eq(transactions.id, id));
+  const { currency, baseRate } = t!;
+  if (currency === baseCurrency) return { amount, baseAmount: amount };
+  return {
+    amount,
+    baseAmount: baseRate === null ? null : applyRate(amount, currency, baseCurrency, baseRate),
+  };
+}
+
 /**
  * Record an account's remaining gap as "Unaccounted" (SPEC §6.2, §6.4): an expense when money is
  * missing, an income when there's more than expected, dated the month's last day and valued at
@@ -290,46 +372,106 @@ monthsRoute.post(
     const { tally, rates } = await liveTally(db, c.env, month, baseCurrency);
     const row = tally.accounts.find((r) => r.accountId === accountId);
     if (!row) throw validationError('That account isn’t part of this month', 'accountId');
-    if (row.unaccounted === null) {
-      throw validationError(`Enter ${row.name}'s actual balance first`, 'accountId');
-    }
-    const adjustment = gapAdjustment(row.unaccounted);
-    if (!adjustment) throw validationError(`${row.name} has no gap to record`, 'accountId');
-
-    const foreign = row.currency !== baseCurrency;
-    const baseRate = foreign
-      ? (rates.find((r) => r.currency === row.currency)?.closingRate ?? null)
-      : null;
-    if (foreign && baseRate === null) {
-      throw validationError(`Enter the month-end rate for ${row.currency} first`, 'closingRate');
-    }
-    const now = nowIso();
     const [created] = await db
       .insert(transactions)
-      .values({
-        id: newId(),
-        date,
-        type: adjustment.type,
-        status: 'confirmed',
-        source: 'manual',
-        accountId,
-        currency: row.currency,
-        amount: adjustment.amount,
-        // An `other` account's gap is the change of its value (SPEC v0.21).
-        categoryId: adjustmentCategoryId(row.type),
-        note: `${row.inTotalCash ? 'Month-end gap' : 'Month-end value'}, ${monthLabel(month)}${
-          reason ? `: ${reason}` : ''
-        }`,
-        baseRate,
-        baseAmount: foreign
-          ? applyRate(adjustment.amount, row.currency, baseCurrency, baseRate!)
-          : adjustment.amount,
-        isAdjustment: true,
-        createdAt: now,
-        updatedAt: now,
-      })
+      .values(gapTransaction(row, month, baseCurrency, rates, reason, nowIso()))
       .returning();
     return c.json({ ...created!, labels: [] }, 201);
+  },
+);
+
+/**
+ * Move a gap that a later adjustment already covers to its month (SPEC §6.4, v0.58): the gap is
+ * recorded here with that entry's reason, and the entry is deleted, or reduced to what is left of
+ * it, in one batch. What is covered, and by how much, is computed again (`coveredGap`).
+ */
+monthsRoute.post(
+  '/:month/adjustments/move',
+  validate('param', MonthParamSchema),
+  validate('json', MonthMoveGapSchema),
+  async (c) => {
+    const { month } = c.req.valid('param');
+    const { accountId, entryId } = c.req.valid('json');
+    const db = getDb(c.env.DB);
+    await assertMonthsOpen(db, [`${month}-01`]);
+    const { baseCurrency } = await readSettings(db);
+    const live = await liveTally(db, c.env, month, baseCurrency);
+    const row = live.tally.accounts.find((r) => r.accountId === accountId);
+    if (!row) throw validationError('That account isn’t part of this month', 'accountId');
+    const covered = (await loadCoveredGaps(db, live)).find((g) => g.accountId === accountId);
+    if (covered?.entry.id !== entryId || covered.remaining === null) {
+      throw conflict('The entry or the gap has changed since. Check the month again.', 'entryId');
+    }
+    const { entry, remaining } = covered;
+    await assertMonthsOpen(db, [entry.date]);
+
+    const now = nowIso();
+    const reason = entryReason(entry);
+    const created = gapTransaction(row, month, baseCurrency, live.rates, reason, now);
+    const rest = Math.abs(remaining);
+    const reduced =
+      remaining === 0
+        ? { deletedAt: now, updatedAt: now }
+        : { ...(await resized(db, entryId, rest, baseCurrency)), updatedAt: now };
+    const [stored] = await db.batch([
+      db.insert(transactions).values(created).returning(),
+      db.update(transactions).set(reduced).where(eq(transactions.id, entryId)),
+    ]);
+    return c.json({ ...stored[0]!, labels: [] }, 201);
+  },
+);
+
+/** Take a move back: refused (409) when either entry was changed, or a month locked, since. */
+monthsRoute.post(
+  '/:month/adjustments/move/undo',
+  validate('param', MonthParamSchema),
+  validate('json', MonthMoveGapUndoSchema),
+  async (c) => {
+    const { month } = c.req.valid('param');
+    const { entryId, transactionId } = c.req.valid('json');
+    const db = getDb(c.env.DB);
+    const rows = await db
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          inArray(transactions.id, [entryId, transactionId]),
+          eq(transactions.isAdjustment, true),
+        ),
+      );
+    const entry = rows.find((t) => t.id === entryId);
+    const moved = rows.find((t) => t.id === transactionId);
+    if (!entry || moved?.date !== lastDayOfMonth(month) || entry.accountId !== moved.accountId) {
+      throw notFound('Adjustment not found');
+    }
+    // The move gave both the same time; any change since has a later one.
+    const at = moved.createdAt;
+    if (
+      moved.deletedAt !== null ||
+      moved.updatedAt !== at ||
+      entry.updatedAt !== at ||
+      (entry.deletedAt ?? at) !== at
+    ) {
+      throw conflict('One of the two entries was changed since, so nothing was undone.');
+    }
+    await assertMonthsOpen(db, [moved.date, entry.date]);
+    const { baseCurrency } = await readSettings(db);
+    const now = nowIso();
+    const back =
+      entry.deletedAt === null
+        ? await resized(db, entryId, entry.amount + moved.amount, baseCurrency)
+        : { deletedAt: null };
+    await db.batch([
+      db
+        .update(transactions)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(eq(transactions.id, transactionId)),
+      db
+        .update(transactions)
+        .set({ ...back, updatedAt: now })
+        .where(eq(transactions.id, entryId)),
+    ]);
+    return c.body(null, 204);
   },
 );
 

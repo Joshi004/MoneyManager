@@ -4,8 +4,10 @@ import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { startKiteCheck, useSyncStatus } from '@/data';
+import { startKiteCheck, useOutboxStatus, useSyncStatus } from '@/data';
 import { buildCommands, filterCommands, type Command, type CommandAction } from '@/lib/commands';
+import { setSyncSheet } from '@/lib/sync';
+import { afterPanelEntry } from '@/lib/use-back-to-close';
 import { useDownloadBackup } from '@/lib/use-download-backup';
 import { useRunPriceUpdate } from '@/lib/use-price-update';
 
@@ -34,7 +36,8 @@ export default function CommandPalette({
   const highlighted = useRef<Command | undefined>(undefined);
   const navigate = useNavigate();
   const prices = useRunPriceUpdate();
-  const { refresh } = useSyncStatus();
+  const { online, refresh } = useSyncStatus();
+  const { attention } = useOutboxStatus();
   const backup = useDownloadBackup();
 
   const actions: Record<CommandAction, () => void> = {
@@ -53,7 +56,11 @@ export default function CommandPalette({
         (e: unknown) => toast.error(e instanceof Error ? e.message : 'Export failed', { id }),
       );
     },
-    refresh: () => void refresh(),
+    // As More's row: the sheet says what waits when a sync alone can't settle it.
+    refresh: () => {
+      if (online && attention.length === 0) void refresh();
+      else afterPanelEntry(() => setSyncSheet(true));
+    },
   };
 
   function close() {

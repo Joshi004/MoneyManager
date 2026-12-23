@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   actualFromInput,
   closeHref,
+  coveredText,
   differenceText,
   findItHref,
   inputFromActual,
@@ -147,5 +148,45 @@ describe('progressItems', () => {
     });
     expect(foreign.map((i) => i.section)).toEqual(['balances', 'rates', 'prices', 'gaps']);
     expect(foreign.at(-1)).toMatchObject({ count: '2', status: '2 to explain' });
+  });
+});
+
+describe('coveredText', () => {
+  const row = { unaccounted: 300_00, currency: 'INR', inTotalCash: true };
+  const covered = (effect: number, remaining: number | null, over = {}) => ({
+    accountId: 'a',
+    entry: {
+      id: 'e',
+      date: '2027-01-05',
+      effect,
+      note: 'Bank app',
+      monthEnd: false,
+      locked: false,
+      ...over,
+    },
+    remaining,
+  });
+  const rupees = (minor: number) => `₹${minor / 100}`;
+  const text = (c: ReturnType<typeof covered>, r = row) => coveredText(c, r, '2026-12', rupees);
+
+  it('names the entry, and what moving it does', () => {
+    expect(text(covered(-300_00, 0))).toBe(
+      'Already covered by the balance reset on 5 Jan 2027 (₹300). Move it here, so it counts once, in December.',
+    );
+    expect(text(covered(-400_00, -100_00))).toContain('(₹400). Move this part here');
+    expect(text(covered(-400_00, -100_00))).toContain('₹100 stays on 5 Jan 2027');
+  });
+
+  it('says what to do when it can’t be moved', () => {
+    expect(text(covered(-300_00, 0, { locked: true }))).toContain('January 2027 is locked');
+    expect(text(covered(-100_00, null))).toMatch(
+      /^The balance reset on 5 Jan 2027 \(₹100\) already/,
+    );
+    expect(text(covered(-100_00, null, { locked: true }))).toContain('Unlock January 2027, delete');
+  });
+
+  it('calls a gap of a close, and a value update, what they are', () => {
+    expect(text(covered(-300_00, 0, { monthEnd: true }))).toContain('the gap recorded on');
+    expect(text(covered(-300_00, 0), { ...row, inTotalCash: false })).toContain('the value update');
   });
 });

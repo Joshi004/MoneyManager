@@ -1,16 +1,10 @@
 import type { Category, Transaction } from '@mm/core';
-import {
-  ArrowDownIcon,
-  ArrowLeftRightIcon,
-  CoinsIcon,
-  LockIcon,
-  TrendingUpIcon,
-} from 'lucide-react';
+import { ArrowDownIcon, ArrowLeftRightIcon, CoinsIcon, TrendingUpIcon } from 'lucide-react';
 import { useId, type MouseEvent } from 'react';
 import { Link, type To } from 'react-router';
 import { CategoryIcon } from '@/components/category-icon';
-import { AccountName } from '@/components/transaction-row';
-import { useInstruments, type AccountWithBalance } from '@/data';
+import { AccountName, RowMark } from '@/components/transaction-row';
+import { useEntryState, useInstruments, type AccountWithBalance } from '@/data';
 import { dayLabel, eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { rowInstrument, rowParts, secondaryText } from '@/lib/transaction-row';
@@ -222,6 +216,7 @@ function LedgerRow({
   links: LedgerRowLinks;
 }) {
   const money = useMoney();
+  const entry = useEntryState(txn.id);
   const instruments = useInstruments({
     enabled: txn.instrumentId !== null || txn.folioId !== null,
   });
@@ -276,13 +271,7 @@ function LedgerRow({
           <span className="truncate font-medium" data-testid="row-title">
             {row.title}
           </span>
-          {locked ? (
-            <LockIcon
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-label="In a locked month"
-              data-testid="txn-locked"
-            />
-          ) : null}
+          <RowMark entry={entry} locked={locked} />
           {extra ? <span className="truncate text-muted-foreground">{extra}</span> : null}
           {txn.source === 'import' ? (
             <span

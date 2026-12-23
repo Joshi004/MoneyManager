@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { monthOf, scaledToDecimal, type TxnType } from '@mm/core';
 import {
   ChevronRightIcon,
+  CircleAlertIcon,
   CreditCardIcon,
   EllipsisIcon,
   HandCoinsIcon,
@@ -10,10 +11,18 @@ import {
   UndoDotIcon,
   XIcon,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Link, useNavigate } from 'react-router';
-import { CurrencySheet } from '@/components/currency-sheet';
-import { InboxFormActions } from '@/components/inbox/form-actions';
+import { CurrencySheet } from '@/components/lazy-panels';
 import { MoneyInput } from '@/components/money-input';
 import { LockedMonthBanner } from '@/components/month-lock';
 import { FieldError } from '@/components/states';
@@ -31,6 +40,7 @@ import { useMoney } from '@/lib/format';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
 import { isTypingTarget } from '@/lib/hotkeys';
 import { useLayout } from '@/lib/layout';
+import { reasonFor } from '@/lib/sync';
 import { duplicateText, lastAccountKind, refundHref } from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 import { AccountChip, AccountSheet } from './account-sheet';
@@ -40,8 +50,13 @@ import { CategoryPicker } from './category-picker';
 import { DateChip, DateSheet } from './date-sheet';
 import { DetailsSection } from './details-section';
 import { FromMessage } from './from-message';
-import { TradeFields } from './trade-fields';
 import { useTransactionForm, type TransactionFormData } from './use-transaction-form';
+
+// Rare enough to stay out of the main chunk (UX_PLAN U16.2).
+const TradeFields = lazy(() => import('./trade-fields').then((m) => ({ default: m.TradeFields })));
+const InboxFormActions = lazy(() =>
+  import('@/components/inbox/form-actions').then((m) => ({ default: m.InboxFormActions })),
+);
 
 /** The submit button's and Edit title's noun per type ("Add investment", "Edit refund"). */
 const NOUN: Record<TxnType, string> = {
@@ -142,6 +157,13 @@ export function TransactionForm({
   useEffect(() => {
     if (isNew) amountRef.current?.focus({ preventScroll: true });
   }, [isNew, amountRef]);
+  // Save and add another ends there too, in an effect: it runs once the cleared form has rendered.
+  // The amount's focus handler writes back the value it was rendered with, so focusing sooner (an
+  // animation frame can come first) would put the saved amount into the next entry.
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (added > 0) amountRef.current?.focus();
+  }, [added, amountRef]);
   const title = existing ? `Edit ${NOUN[form.type]}` : inbox ? 'Review message' : 'Add transaction';
   const amountCurrency = f.foreign ? form.originalCurrency : f.currency;
   const amountText = f.foreign ? form.originalAmount : form.amount;
@@ -164,10 +186,8 @@ export function TransactionForm({
     if (ok && another) {
       // The next one starts as Add does: on the Mac with the category search showing.
       setCategoriesOpen(!coarse);
-      // After the cleared form has rendered: the amount's focus handler reads its value, and
-      // focusing now (from the category search, say) would put the old amount back.
-      requestAnimationFrame(() => amountRef.current?.focus());
       setAmountActive(pad);
+      setAdded((n) => n + 1);
     }
   }
 
@@ -175,11 +195,13 @@ export function TransactionForm({
     ? 'Locked'
     : f.saving
       ? 'Saving…'
-      : existing
-        ? 'Save changes'
-        : inbox
-          ? 'Confirm'
-          : `Add ${NOUN[form.type]}`;
+      : f.gone
+        ? 'Add as new'
+        : existing
+          ? 'Save changes'
+          : inbox
+            ? 'Confirm'
+            : `Add ${NOUN[form.type]}`;
 
   const actions: { label: string; icon: ReactNode; destructive?: boolean; run: () => void }[] = [];
   if (existing?.type === 'expense' && form.type === 'expense') {
@@ -332,11 +354,26 @@ export function TransactionForm({
         }}
       >
         <div className={FORM_BODY}>
+          {f.refused ? (
+            <p
+              role="status"
+              data-testid="entry-refused"
+              className="flex gap-2 rounded-xl bg-destructive/10 px-3 py-2.5 text-sm"
+            >
+              <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+              <span>
+                <span className="font-medium">
+                  {f.refused.kind === 'delete' ? 'Not deleted.' : 'Not recorded.'}
+                </span>{' '}
+                {reasonFor(f.refused)}
+              </span>
+            </p>
+          ) : null}
           {locked && existing ? (
             // Its Unlock dialog has a form of its own: React bubbles that form's submit through
             // the portal to this one, which must not save.
             <div onSubmit={(e) => e.stopPropagation()}>
-              <LockedMonthBanner month={monthOf(existing.date)} />
+              <LockedMonthBanner month={f.lockedMonth} />
             </div>
           ) : null}
           {existing && sourceMessages.length > 0 ? <FromMessage messages={sourceMessages} /> : null}
@@ -467,18 +504,20 @@ export function TransactionForm({
             ) : null}
 
             {f.isTrade ? (
-              <TradeFields
-                isBuy={f.isBuy}
-                instruments={instruments}
-                currentFolioId={existing?.folioId ?? null}
-                form={form}
-                errors={errors}
-                set={f.set}
-                currency={f.currency}
-                unitWord={f.unitWord}
-                pendingAllowed={f.isBuy && f.folioChoice?.instrument.type === 'mf'}
-                held={f.folioChoice ? f.folioChoice.folio.quantity : null}
-              />
+              <Suspense fallback={null}>
+                <TradeFields
+                  isBuy={f.isBuy}
+                  instruments={instruments}
+                  currentFolioId={existing?.folioId ?? null}
+                  form={form}
+                  errors={errors}
+                  set={f.set}
+                  currency={f.currency}
+                  unitWord={f.unitWord}
+                  pendingAllowed={f.isBuy && f.folioChoice?.instrument.type === 'mf'}
+                  held={f.folioChoice ? f.folioChoice.folio.quantity : null}
+                />
+              </Suspense>
             ) : null}
 
             {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
@@ -540,13 +579,15 @@ export function TransactionForm({
           {inbox ? (
             // Ignore and Merge beside Confirm (UX_PLAN U8.3).
             <div className="flex gap-2">
-              <InboxFormActions
-                inbox={inbox}
-                accounts={data.accounts}
-                categories={categories}
-                disabled={f.saving}
-                onDone={onDone}
-              />
+              <Suspense fallback={null}>
+                <InboxFormActions
+                  inbox={inbox}
+                  accounts={data.accounts}
+                  categories={categories}
+                  disabled={f.saving}
+                  onDone={onDone}
+                />
+              </Suspense>
               <Button type="submit" size="lg" className="flex-1" disabled={f.saving || locked}>
                 {submitLabel}
               </Button>

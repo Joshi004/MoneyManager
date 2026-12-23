@@ -170,6 +170,32 @@ test('Add: N, the amount, the category by type-ahead, ⌘Enter and Enter save', 
   );
 });
 
+test('Add: ⌘Enter clears the form even when a frame is drawn before it has rendered', async ({
+  page,
+}) => {
+  await page.goto('/transactions');
+  await page.getByRole('link', { name: /^New transaction/ }).click();
+  const add = page.getByRole('dialog', { name: 'Add transaction' });
+  const amount = add.getByLabel('Amount', { exact: true });
+  await expect(amount).toBeFocused();
+  await page.keyboard.type('250');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('gro');
+  await page.keyboard.press('Enter');
+  await expect(add.getByTestId('category-chosen')).toHaveText('Groceries');
+  // A busy page: the next frame comes before React's render of the cleared form.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = (callback) => {
+      queueMicrotask(() => callback(performance.now()));
+      return 0;
+    };
+  });
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expectToast(page, 'Added');
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveValue('');
+});
+
 test('Inbox: j/k move, Enter confirms, ⌘Z undoes, I ignores', async ({ page, request }) => {
   const res = await request.post('/api/inbox', {
     data: {

@@ -34,7 +34,13 @@ import { cardAmount } from '@/lib/accounts';
 import { monthLabel, shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { actualFromInput, closeHref, inputFromActual } from '@/lib/month-close';
-import { firstOpenMonth, resetText, startText } from '@/lib/reset-balance';
+import {
+  firstOpenMonth,
+  resetText,
+  sheetStartText,
+  sheetText,
+  startText,
+} from '@/lib/reset-balance';
 import { useDirty } from '@/lib/use-dirty';
 
 /** What a caller already knows, e.g. from a statement. The balance is signed: a debt is negative. */
@@ -42,6 +48,8 @@ export interface ResetPrefill {
   date?: string;
   balance?: number;
   note?: string;
+  /** The statement's last day, when the balance is for a later one: payments since aren't on it. */
+  fileEnds?: string;
 }
 
 /**
@@ -104,7 +112,9 @@ export function ResetBalanceSheet({
           mode: asks ? mode : 'auto',
         })
       : null;
-  const changes = reset !== null && (reset.openingChange !== 0 || reset.adjustment !== null);
+  const changes =
+    reset !== null &&
+    (reset.openingChange !== 0 || reset.adjustment !== null || reset.start !== null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -134,6 +144,7 @@ export function ResetBalanceSheet({
             transactionId: result.transaction?.id ?? null,
             openingChange: result.openingChange,
             openingBalance: result.openingBalance,
+            start: result.start,
           });
           toast.success(`${account.name} is as it was`);
         } catch (err) {
@@ -207,7 +218,19 @@ export function ResetBalanceSheet({
             </div>
           </div>
 
-          {asks && changes ? <PartChoice mode={mode} onChange={setMode} /> : null}
+          {prefill?.fileEnds && date === prefill.date ? (
+            <p className="text-footnote text-muted-foreground" data-testid="value-file-ends">
+              Payments after {shortDate(prefill.fileEnds)} aren’t on this file, so the balance
+              leaves out what the bank has since then. They come with the next statement.
+            </p>
+          ) : null}
+          {asks && changes && typed?.ok && typed.actual !== at?.expected ? (
+            <PartChoice
+              mode={mode}
+              onChange={setMode}
+              sheet={at ? sheetText(at, typed.actual, account, money) : null}
+            />
+          ) : null}
 
           {dateError ? null : (
             <div className="space-y-2 rounded-xl bg-muted px-4 py-3 text-subhead">
@@ -275,10 +298,24 @@ const CHOICES: { mode: ResetMode; label: string; detail: string }[] = [
 ];
 
 /** The question for an account that was never checked: which part the difference is. */
-function PartChoice({ mode, onChange }: { mode: ResetMode; onChange: (mode: ResetMode) => void }) {
+function PartChoice({
+  mode,
+  onChange,
+  sheet,
+}: {
+  mode: ResetMode;
+  onChange: (mode: ResetMode) => void;
+  /** Why it is asked, for an account whose start is the cash sheet's figure. */
+  sheet: string | null;
+}) {
   return (
     <fieldset>
       <legend className="mb-1.5 text-sm font-medium">What is the difference?</legend>
+      {sheet ? (
+        <p className="mb-2 text-subhead" data-testid="value-sheet">
+          {sheet}
+        </p>
+      ) : null}
       <div className="divide-y rounded-xl border border-input bg-card">
         {CHOICES.map((c) => (
           <label
@@ -294,7 +331,11 @@ function PartChoice({ mode, onChange }: { mode: ResetMode; onChange: (mode: Rese
             />
             <span className="min-w-0">
               <span className="block text-subhead font-medium">{c.label}</span>
-              <span className="block text-footnote text-muted-foreground">{c.detail}</span>
+              <span className="block text-footnote text-muted-foreground">
+                {sheet && c.mode === 'opening'
+                  ? 'The cash sheet’s figure was off. Not spending or income.'
+                  : c.detail}
+              </span>
             </span>
           </label>
         ))}
@@ -346,12 +387,14 @@ function Preview({
             {reset ? resetText(reset, account, money) : 'Type the real balance to compare.'}
           </p>
         )}
-        {reset && !reset.problem && reset.openingChange !== 0 ? (
+        {reset && !reset.problem && (reset.start || reset.openingChange !== 0) ? (
           <p className="text-footnote text-muted-foreground" data-testid="value-start">
-            {startText(reset.openingChange, account, money)}
+            {reset.start
+              ? sheetStartText(reset.start)
+              : startText(reset.openingChange, account, money)}
           </p>
         ) : null}
-        {changes && at.month === 'imported' && reset ? (
+        {changes && at.month === 'imported' && reset && !reset.start ? (
           <ImportedNote account={account} at={at} openingChange={reset.openingChange} />
         ) : null}
         {unclosed ? (

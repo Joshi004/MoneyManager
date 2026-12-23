@@ -1,6 +1,6 @@
 import { formatMoney } from '@mm/core';
 import { describe, expect, it } from 'vitest';
-import { firstOpenMonth, resetText, startText } from './reset-balance';
+import { firstOpenMonth, resetText, sheetStartText, sheetText, startText } from './reset-balance';
 
 const money = (minor: number, currency: string) => formatMoney(minor, currency);
 const bank = { type: 'bank', currency: 'INR' } as const;
@@ -20,6 +20,20 @@ describe('resetText', () => {
     expect(resetText({ openingChange: 0, adjustment: null }, bank, money)).toBe(
       'Same as the app’s balance.',
     );
+  });
+
+  it('an imported account’s first check names the day its start is set for (SPEC v0.59)', () => {
+    const card = { type: 'credit_card', currency: 'INR' } as const;
+    const start = { month: '2025-11', balance: -4_300_00, previous: null };
+    expect(resetText({ openingChange: 900_00, adjustment: null, start }, card, money)).toBe(
+      'Starting balance set to ₹4,300 on 30 Nov 2025.',
+    );
+    expect(sheetStartText(start)).toMatch(/^December 2025 opens from it\./);
+    const sheet = { month: '2025-11', balance: -5_000_00, corrected: null, flows: -200_00 };
+    expect(sheetText({ sheet }, -4_500_00, card, money)).toBe(
+      'The cash sheet had ₹5,000 on 30 Nov 2025. This balance means it was ₹4,300.',
+    );
+    expect(sheetText({ sheet: null }, 0, card, money)).toBeNull();
   });
 
   it('an `other` account changes its value', () => {
@@ -43,7 +57,13 @@ it('startText shows a card as outstanding', () => {
 });
 
 describe('firstOpenMonth', () => {
-  const at = { date: '2027-01-05', month: 'open', anchor: null, neverChecked: false } as const;
+  const at = {
+    date: '2027-01-05',
+    month: 'open',
+    anchor: null,
+    neverChecked: false,
+    sheet: null,
+  } as const;
   const item = (month: string, status: 'open' | 'locked', kind: 'full' | 'snapshot_only') => ({
     month,
     status,
@@ -70,5 +90,9 @@ describe('firstOpenMonth', () => {
     expect(firstOpenMonth({ openingDate: '2026-12-10' }, at, months)).toBe('2026-12');
     expect(firstOpenMonth({ openingDate: '2027-01-01' }, at, months)).toBeNull();
     expect(firstOpenMonth(account, { ...at, neverChecked: true }, months)).toBeNull();
+    // An imported one may still record it as unaccounted, so the hint matters.
+    const sheet = { month: '2026-10', balance: 0, corrected: null, flows: 0 };
+    const imported = { ...at, neverChecked: true, anchor: { month: '2026-10', balance: 0 }, sheet };
+    expect(firstOpenMonth(account, imported, months)).toBe('2026-11');
   });
 });

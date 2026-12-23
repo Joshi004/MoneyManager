@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import type { AccountBalanceAt, LiveMonthDetail } from '../../packages/core/src';
 import {
   hdfcBankGrid,
   hdfcCardGrid,
@@ -6,7 +7,14 @@ import {
   type BuildRow,
   type Grid,
 } from '../../packages/parsers/test/statements/build';
-import { filterBy, filterChip, setCurrency, showAllCategories } from '../helpers';
+import {
+  fillTxn,
+  filterBy,
+  filterChip,
+  openDetails,
+  setCurrency,
+  showAllCategories,
+} from '../helpers';
 
 /** Today's month, YYYY-MM, in local time. */
 export function thisMonth(): string {
@@ -39,6 +47,44 @@ export interface ScreenPage {
   onPage?: boolean;
   /** Steps before it loads, e.g. answering an API call with made-up data. */
   before?: (page: Page) => Promise<void>;
+}
+
+/** Two expenses added without a connection from the list (Phase 13d); they are never sent. */
+async function addTwoOffline(page: Page) {
+  // The offline copy and the sync sheet's code are fetched a few seconds after the start.
+  await page.waitForTimeout(4_000);
+  await page.waitForLoadState('networkidle');
+  await page.context().setOffline(true);
+  for (const [amount, category, merchant] of [
+    ['420', 'Food', 'Airport Cafe'],
+    ['1150', 'Transport', 'City Taxi'],
+  ] as const) {
+    await page.getByRole('link', { name: /^(Add|New) transaction/ }).click();
+    await fillTxn(page, { type: 'Expense', amount, category, account: 'Everyday Savings' });
+    await openDetails(page);
+    await page.getByRole('textbox', { name: 'Merchant', exact: true }).fill(merchant);
+    await page.getByRole('button', { name: 'Add expense' }).click();
+    await expect(page.getByLabel('Amount', { exact: true })).toBeHidden();
+  }
+  await expect(page.getByTestId('sync-status')).toContainText('2 waiting');
+  // Toasts stay while the pointer is over them (bottom right on the desktop).
+  await page.mouse.move(5, 5);
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10_000 });
+}
+
+/** One of them refused (its month was locked meanwhile), the other still waiting. */
+async function refuseOne(page: Page) {
+  await addTwoOffline(page);
+  let first = true;
+  await page.route('**/api/transactions', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (!first) return route.abort('failed');
+    first = false;
+    const message = 'December 2026 is locked. Unlock it to change its transactions.';
+    return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message } } });
+  });
+  await page.context().setOffline(false);
+  await expect(page.getByTestId('sync-status')).toContainText('1 entry needs attention');
 }
 
 /** For a page whose URL opens a panel: wait for it (the runner waits for its entrance). */
@@ -138,6 +184,26 @@ const statementAnswers =
     );
   };
 
+/** Everyday Savings on the statement's last day, only in this page's answers (Phase 11g). */
+const balanceAnswer = (over: Partial<AccountBalanceAt>) => async (page: Page) => {
+  await page.route('**/api/accounts/*/balance?**', async (route) => {
+    const at = (await (await route.fetch()).json()) as AccountBalanceAt;
+    await route.fulfill({
+      json: { ...at, startOffset: 0, openingBlockedBy: null, laterCount: 2, ...over },
+    });
+  });
+};
+/** On the phone the balance folds away: unfold it. */
+async function showBalance(page: Page) {
+  const card = page.getByTestId('balance-card');
+  await expect(card).toHaveAttribute('aria-busy', 'false');
+  if (await card.evaluate((el) => el.tagName === 'DETAILS' && !(el as HTMLDetailsElement).open))
+    await card.locator('summary').click();
+}
+
+/** The cash sheet's figure for the month before the statement; the bank had ₹1,00,000. */
+const SHEET_HAD = 99_400_00;
+
 const statementScreens: ScreenPage[] = [
   { name: 'statements', path: '/statements' },
   {
@@ -228,6 +294,74 @@ const statementScreens: ScreenPage[] = [
       await expect(page.getByTestId('statement-nothing')).toBeVisible();
     },
   },
+  // The balance (11g): the sum with the ticked rows, then with none ticked and money that no row
+  // explains, its Reset sheet, and in one line when it matches.
+  {
+    name: 'statements-balance',
+    path: '/statements',
+    onPage: true,
+    before: async (page) => {
+      await statementAnswers()(page);
+      await balanceAnswer({ ledger: 2_72_514_00, expected: 2_72_514_00 })(page);
+    },
+    act: async (page) => {
+      await reviewStatement(page);
+      await showBalance(page);
+    },
+  },
+  ...(['statements-reset', 'statements-reset-sheet'] as const).map((name): ScreenPage => ({
+    name,
+    path: '/statements',
+    onPage: true,
+    before: balanceAnswer({
+      ledger: 2_77_050_00,
+      expected: 2_76_450_00,
+      startOffset: 600_00,
+      anchor: { month: lastMonth(), balance: 99_400_00 },
+    }),
+    act: async (page) => {
+      await pickStatement(page, savingsStatement(STATEMENT.slice(0, 3)));
+      await showBalance(page);
+      if (name === 'statements-reset') return;
+      await page.getByRole('button', { name: 'Reset balance' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    },
+  })),
+  // The first check of an imported account (v0.59): the cash sheet's figure was off by ₹600.
+  ...(['statements-sheet', 'statements-sheet-reset'] as const).map((name): ScreenPage => ({
+    name,
+    path: '/statements',
+    onPage: true,
+    before: balanceAnswer({
+      ledger: 2_76_150_00,
+      expected: 2_76_150_00,
+      anchor: { month: lastMonth(), balance: SHEET_HAD },
+      neverChecked: true,
+      sheet: {
+        month: lastMonth(),
+        balance: SHEET_HAD,
+        corrected: null,
+        flows: 2_76_150_00 - SHEET_HAD,
+      },
+    }),
+    act: async (page) => {
+      await pickStatement(page, savingsStatement(STATEMENT.slice(0, 3)));
+      await showBalance(page);
+      if (name === 'statements-sheet') return;
+      await page.getByRole('button', { name: 'Reset balance' }).click();
+      await expect(page.getByTestId('value-sheet')).toBeVisible();
+    },
+  })),
+  {
+    name: 'statements-match',
+    path: '/statements',
+    onPage: true,
+    before: balanceAnswer({ ledger: 2_76_750_00, expected: 2_76_750_00 }),
+    act: async (page) => {
+      await pickStatement(page, savingsStatement(STATEMENT.slice(0, 3)));
+      await expect(page.getByTestId('balance-card')).toContainText('The app matches the bank');
+    },
+  },
   // Every month of the period is locked: a normal answer. (A card needs one to pick from.)
   {
     name: 'statements-closed',
@@ -296,6 +430,34 @@ export function screenPages(ids: {
       act: async (page) => {
         await page.context().setOffline(true);
         await expect(page.getByTestId('sync-status')).toBeVisible();
+      },
+    },
+    // Offline entry (Phase 13d): two entries waiting in the list, the sync sheet and the list with
+    // one of them refused, and the refused one's form.
+    { name: 'offline-waiting', path: '/transactions', onPage: true, act: addTwoOffline },
+    { name: 'sync-refused', path: '/transactions', onPage: true, act: refuseOne },
+    {
+      name: 'sync-sheet',
+      path: '/transactions',
+      onPage: true,
+      act: async (page) => {
+        await refuseOne(page);
+        await page.getByTestId('sync-status').getByRole('button').first().click();
+        await expect(page.getByTestId('sync-attention')).toBeVisible();
+      },
+    },
+    {
+      name: 'edit-refused',
+      path: '/transactions',
+      onPage: true,
+      act: async (page) => {
+        await refuseOne(page);
+        await page.getByTestId('sync-status').getByRole('button').first().click();
+        await page
+          .getByTestId('sync-attention')
+          .getByRole('button', { name: 'Edit', exact: true })
+          .click();
+        await expect(page.getByTestId('entry-refused')).toBeVisible();
       },
     },
     {
@@ -736,6 +898,38 @@ export function screenPages(ids: {
         await expect(page.getByRole('dialog', { name: /^Record .* as unaccounted/ })).toBeVisible();
       },
     },
+    // A gap that a later balance reset already covers (11g), only in this page's answers.
+    ...(['balances', 'gaps'] as const).map((section) => ({
+      name: `month-close-covered-${section}`,
+      path: `/months/${monthsAgo(4)}/close?section=${section}`,
+      onPage: true,
+      before: async (page: Page) => {
+        await page.route(`**/api/months/${monthsAgo(4)}`, async (route) => {
+          if (route.request().method() !== 'GET') return route.fallback();
+          const month = (await (await route.fetch()).json()) as LiveMonthDetail;
+          const row = month.tally.accounts.find((a) => a.unaccounted)!;
+          const entry = {
+            id: '0194f000-0000-7000-8000-000000000009',
+            date: dayOf(9),
+            effect: row.unaccounted!,
+            note: 'Balance reset: Bank app',
+            monthEnd: false,
+            locked: false,
+          };
+          await route.fulfill({
+            json: {
+              ...month,
+              coveredGaps: [{ accountId: row.accountId, entry, remaining: 0 }],
+            },
+          });
+        });
+      },
+      act: async (page: Page) => {
+        const note = page.getByTestId('covered-gap').last();
+        await expect(note).toBeVisible();
+        await note.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      },
+    })),
     { name: 'months', path: '/months' },
     // The list's folded groups (the seed has neither): two months of last year beyond the recent
     // twelve and three imported months, both groups open. Then the /months/close entry.
@@ -839,6 +1033,30 @@ export function screenPages(ids: {
     },
     // Import statement (Phase 11f).
     ...statementScreens,
+    // From the close of the month left half-done: its closing balance.
+    {
+      name: 'statements-closing',
+      path: `/statements?accountId=${ids.savings}&month=${monthsAgo(4)}`,
+      onPage: true,
+      act: async (page) => {
+        await expect(page.getByTestId('statement-hint')).toBeVisible();
+        await pickStatement(
+          page,
+          hdfcBankGrid({
+            from: `${monthsAgo(4)}-01`,
+            to: `${monthsAgo(3)}-05`,
+            opening: 1_00_000_00,
+            number: '10000004821',
+            rows: [{ date: `${monthsAgo(4)}-06`, amount: -1_460_00, text: upi('CITY MALL', 11) }],
+          }),
+        );
+        await page.getByTestId('statement-item').getByRole('checkbox').uncheck();
+        await expect(page.getByTestId('closing-balance')).toBeVisible();
+        await page
+          .getByTestId('closing-balance')
+          .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      },
+    },
     // Settings, Backup & export and System status (U15): How to restore and Recent runs open.
     { name: 'settings', path: '/more/settings' },
     { name: 'backup', path: '/more/backup' },

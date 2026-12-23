@@ -99,7 +99,8 @@ export function LockedMonthBanner({ month }: { month: string }) {
     >
       <LockIcon className="size-4 shrink-0 text-muted-foreground" />
       <span className="flex-1">{monthLabel(month)} is locked, so this can't be changed.</span>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      {/* Inside the Edit form: without its type it would submit the form. */}
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
         Unlock month
       </Button>
       <UnlockMonthDialog month={month} open={open} onOpenChange={setOpen} />

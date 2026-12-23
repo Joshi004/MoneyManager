@@ -1,6 +1,7 @@
 import { TXN_TYPES, type Category, type Label } from '@mm/core';
 import { XIcon } from 'lucide-react';
 import { useState } from 'react';
+import { CategoryFilterSheet, OptionSheet } from '@/components/lazy-panels';
 import { AccountSheet } from '@/components/transaction-form/account-sheet';
 import { ChipScroller, FilterChip } from '@/components/ui/chip';
 import type { AccountWithBalance } from '@/data';
@@ -15,8 +16,6 @@ import {
 import { afterPanelEntry } from '@/lib/use-back-to-close';
 import { setOrDelete } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
-import { CategoryFilterSheet } from './category-filter-sheet';
-import { OptionSheet } from './option-sheet';
 
 type Filter = 'accountId' | 'categoryId' | 'type' | 'label';
 

@@ -1,9 +1,11 @@
-import type { Category, Transaction } from '@mm/core';
-import type { ReconciledRow } from '@mm/parsers/statements';
-import type * as React from 'react';
+import type { Transaction } from '@mm/core';
+import type { ReconciledRow, StatementRow } from '@mm/parsers/statements';
+import { Fragment, type ComponentProps, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { TransactionRow, TransactionRowView } from '@/components/transaction-row';
+import { AccountName, TransactionRowView } from '@/components/transaction-row';
 import { Chip } from '@/components/ui/chip';
+import { useLockedMonths } from '@/data';
+import { categoryPath } from '@/lib/categories';
 import { dayLabel, shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
@@ -17,6 +19,7 @@ import {
   type ViewRow,
 } from '@/lib/statements';
 import { accountName } from '@/lib/transaction-form';
+import type { RowTxn } from '@/lib/transaction-row';
 import { cn } from '@/lib/utils';
 import { FromInboxPill, MayPostPill, MissingChip } from './chips';
 
@@ -24,15 +27,60 @@ import { FromInboxPill, MayPostPill, MissingChip } from './chips';
 const UNDER = 'flex flex-wrap items-center gap-2 pr-3 pb-3 pl-[3.75rem]';
 
 /**
- * The statement's account needn't be repeated on every row, except on one with neither a merchant
- * nor a category to show in its place.
+ * A row of the review: the date, then what tells it apart here. That is the category, or the other
+ * account of a transfer; never the statement's own account, which is in the header. The bank's
+ * text (the note) follows where there is room, and names a row that has nothing else.
  */
-const pageAccount = (
-  t: { merchant?: string | null; categoryId?: string | null },
-  accountId: string,
-) => (t.merchant && t.categoryId ? accountId : undefined);
+function ReviewRow({
+  txn,
+  bankText,
+  review,
+  ...props
+}: {
+  txn: RowTxn;
+  /** What the bank printed, for a row without a merchant or category. */
+  bankText?: string;
+  review: Review;
+} & Pick<
+  ComponentProps<typeof TransactionRowView>,
+  'locked' | 'href' | 'onClick' | 'testId' | 'txnId'
+>) {
+  const phone = useLayout().layout === 'phone';
+  const { account, accounts, categories } = review;
+  const transfer = txn.type === 'transfer';
+  const out = txn.accountId === account.id;
+  const other = accounts.find((a) => a.id === (out ? txn.counterAccountId : txn.accountId));
+  const path = categoryPath(categories, txn.categoryId);
+  const merchant = txn.merchant || (transfer || path ? null : (bankText ?? null));
+  const parts: ReactNode[] = [<span data-testid="txn-date">{dayLabel(txn.date)}</span>];
+  if (transfer && other)
+    parts.push(
+      <>
+        {out ? 'To' : 'From'} <AccountName account={other} />
+      </>,
+    );
+  else if (txn.merchant && path) parts.push(path);
+  if (txn.type === 'refund') parts.push('Refund');
+  if (txn.note && txn.note !== merchant && (!phone || !(txn.merchant || transfer)))
+    parts.push(txn.note);
+  return (
+    <TransactionRowView
+      {...props}
+      txn={{ ...txn, merchant }}
+      accounts={accounts}
+      categories={categories}
+      subtitle={parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? ' · ' : null}
+          {part}
+        </Fragment>
+      ))}
+    />
+  );
+}
 
-const nameOf = (v: ViewRow) => v.draft?.merchant || v.r.row.party || v.r.row.description;
+const bankName = (row: StatementRow) => row.party || row.description;
+const nameOf = (v: ViewRow) => v.draft?.merchant || bankName(v.r.row);
 
 /** Where a trade gets its holding: the Inbox item's own form, or Add with what the row knows. */
 function holdingHref(review: Review, v: ViewRow): string {
@@ -65,13 +113,9 @@ export function AddRow({
   onFix: () => void;
 }) {
   const money = useMoney();
-  const { account, accounts, categories } = review;
+  const { account, accounts } = review;
   const { row } = v.r;
   const [missing] = v.missing;
-  // A phone's row has no room for both accounts of a transfer: name the other one in full.
-  const phone = useLayout().layout === 'phone';
-  const other = phone ? accounts.find((a) => a.id === v.draft?.otherAccountId) : undefined;
-  const otherSide = other ? `${row.amount > 0 ? 'From' : 'To'} ${accountName(other)}` : null;
   return (
     <li
       data-testid="statement-item"
@@ -96,18 +140,15 @@ export function AddRow({
         />
       </label>
       <div className="min-w-0 flex-1">
-        <TransactionRowView
+        <ReviewRow
           txn={rowFromStatement(row, v.draft!, account, accounts)}
-          accounts={accounts}
-          categories={categories}
-          showDate
-          pageAccountId={pageAccount(v.draft!, account.id)}
+          bankText={bankName(row)}
+          review={review}
           onClick={onOpen}
           testId="statement-row"
         />
-        {missing || otherSide || v.r.state === 'inbox' ? (
+        {missing || v.r.state === 'inbox' ? (
           <div className={UNDER}>
-            {otherSide ? <span className="w-full truncate text-subhead">{otherSide}</span> : null}
             {missing ? (
               <MissingChip
                 missing={missing}
@@ -145,7 +186,7 @@ export function CheckRow({
   onFix: () => void;
 }) {
   const money = useMoney();
-  const { account, accounts, categories, ledger } = review;
+  const { account, accounts, ledger } = review;
   const { r } = v;
   const recorded = ledger.get(r.transactionId);
   const amount = (minor: number) => money(Math.abs(minor), account.currency);
@@ -181,23 +222,18 @@ export function CheckRow({
       className={cn('px-1', failed && 'bg-destructive/5')}
     >
       {r.state === 'possible' ? (
-        <TransactionRowView
+        <ReviewRow
           txn={rowFromStatement(r.row, v.draft!, account, accounts)}
-          accounts={accounts}
-          categories={categories}
-          showDate
-          pageAccountId={pageAccount(v.draft!, account.id)}
+          bankText={bankName(r.row)}
+          review={review}
           onClick={onOpen}
           testId="statement-row"
         />
       ) : recorded ? (
         // As it would be once corrected; it opens as it is.
-        <TransactionRowView
+        <ReviewRow
           txn={{ ...recorded, ...(r.patch as Partial<Transaction>) }}
-          accounts={accounts}
-          categories={categories}
-          showDate
-          pageAccountId={pageAccount(recorded, account.id)}
+          review={review}
           href={`/transactions/${recorded.id}`}
           testId="statement-row"
         />
@@ -265,27 +301,21 @@ export function AppOnlyRow({
 }
 
 function SavedRow({ txn, review }: { txn: Transaction; review: Review }) {
+  const locked = useLockedMonths()(txn.date);
   return (
-    <TransactionRow
+    <ReviewRow
       txn={txn}
-      accounts={review.accounts}
-      categories={review.categories as Category[]}
-      showDate
-      pageAccountId={pageAccount(txn, review.account.id)}
+      review={review}
+      locked={locked}
+      href={`/transactions/${txn.id}`}
+      testId="txn-row"
+      txnId={txn.id}
     />
   );
 }
 
 /** The bank's own words, for a row that has no transaction to show. */
-function BankRow({
-  r,
-  review,
-  detail,
-}: {
-  r: ReconciledRow;
-  review: Review;
-  detail?: React.ReactNode;
-}) {
+function BankRow({ r, review, detail }: { r: ReconciledRow; review: Review; detail?: ReactNode }) {
   const money = useMoney();
   const { row } = r;
   return (

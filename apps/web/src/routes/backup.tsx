@@ -32,6 +32,7 @@ import {
   useCategories,
   useInstruments,
   useNow,
+  useOutboxStatus,
   useReport,
   useSettings,
 } from '@/data';
@@ -62,6 +63,7 @@ export function BackupPage() {
   const all = useReport({});
   const downloadBackup = useDownloadBackup();
   const now = useNow(30_000);
+  const { count: waiting } = useOutboxStatus();
 
   const lastBackupAt = settings?.lastBackupAt ?? null;
   const status = backupStatus(lastBackupAt, now);
@@ -235,6 +237,16 @@ export function BackupPage() {
               <p className="pl-11 text-subhead text-muted-foreground pointer-fine:pl-10">
                 {busy === i.job && progress ? progress : i.hint}
               </p>
+              {i.job === 'backup' && waiting > 0 ? (
+                <p
+                  data-testid="backup-waiting"
+                  className="pl-11 text-subhead font-medium text-warning pointer-fine:pl-10"
+                >
+                  {waiting === 1
+                    ? '1 entry is waiting and isn’t in this backup'
+                    : `${waiting} entries are waiting and aren’t in this backup`}
+                </p>
+              ) : null}
             </div>
           </li>
         ))}

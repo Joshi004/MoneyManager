@@ -8,6 +8,7 @@
 import type { ImportedMonthView } from './imported-month';
 import { accountBalance, countsTowardBalance, transactionEffect } from './balance';
 import type { BalanceTransaction } from './balance';
+import type { CoveredGap } from './covered-gap';
 import { DIVIDEND_ID, INTEREST_ID, SALARY_ID } from './categories';
 import { addMonths, lastDayOfMonth } from './dates';
 import { applyRate } from './fx';
@@ -45,6 +46,11 @@ export interface TallyInput {
   categories: readonly SummaryCategory[];
   /** Actual closing balances of the previous month, by account id. */
   previousSnapshots: ReadonlyMap<string, number>;
+  /**
+   * After an imported month: the cash sheet's own balances, which `previousSnapshots` may correct
+   * (SPEC §6.1, v0.59). Null when the previous month is live.
+   */
+  sheetBalances?: ReadonlyMap<string, number> | null;
   /** Actual closing balances of this month, by account id. */
   snapshots: ReadonlyMap<string, number>;
   /** This month's month-end rate per foreign currency ("1 currency = x base", scaled). */
@@ -99,6 +105,13 @@ export interface TallyAccountRow {
   unaccountedBase: number | null;
   /** Foreign accounts only; 0 for base-currency accounts. */
   fxRevaluation: number;
+  /**
+   * After an imported month, on a Total Cash account: `openingBase` − the cash sheet's figure (0
+   * where it had none). Left out when they agree (SPEC v0.59).
+   */
+  startCorrected?: number;
+  /** With `startCorrected`: the sheet had no balance for the account. */
+  notOnSheet?: boolean;
 }
 
 export interface TallyTotals {
@@ -124,6 +137,8 @@ export interface TallyTotals {
   impliedOutflow: number;
   impliedSpend: number;
   unaccountedSpend: number;
+  /** The rows' `startCorrected`, added up: not income, spending or a gain. Left out when 0. */
+  startCorrected?: number;
 }
 
 /** The old cash sheet's figures as the app reads them (SPEC §6.4 legacy table, v0.7). */
@@ -251,6 +266,12 @@ export function computeTally(input: TallyInput): MonthTally {
     const foreign = a.currency !== base;
     const openingBase = toBase(opening, a.currency, input.openingRates);
     const expectedBase = toBase(expected, a.currency, input.closingRates);
+    const onSheet = input.sheetBalances?.get(a.id);
+    // `other` accounts aside: the sheet's net worth never counted them.
+    const startCorrected =
+      input.sheetBalances && isTotalCashType(a.type)
+        ? openingBase - toBase(onSheet ?? 0, a.currency, input.openingRates)
+        : 0;
     return {
       accountId: a.id,
       name: a.name,
@@ -271,6 +292,9 @@ export function computeTally(input: TallyInput): MonthTally {
       unaccountedBase:
         unaccounted === null ? null : toBase(unaccounted, a.currency, input.closingRates),
       fxRevaluation: foreign ? expectedBase - openingBase - flowsBase : 0,
+      ...(startCorrected === 0
+        ? {}
+        : { startCorrected, ...(onSheet === undefined ? { notOnSheet: true } : {}) }),
     };
   });
 
@@ -332,7 +356,12 @@ export function computeTally(input: TallyInput): MonthTally {
 
   // Legacy Total Cash = Total Cash, card debt included (SPEC v0.7).
   const legacyTotalCash = closingTotalCash;
-  const previousTotalCash = input.previous?.legacyTotalCash ?? openingTotalCash;
+  // The sheet's total with the corrected starting balances, so they aren't money that left.
+  const startCorrected = sum(tcRows.map((r) => r.startCorrected ?? 0));
+  const previousTotalCash =
+    input.previous?.legacyTotalCash == null
+      ? openingTotalCash
+      : input.previous.legacyTotalCash + startCorrected;
   const fixedIncome = incomeIn([SALARY_ID]);
   const totalReduction = previousTotalCash + income - legacyTotalCash;
   let previousAssetValue = input.previous?.assetValue ?? 0;
@@ -374,6 +403,7 @@ export function computeTally(input: TallyInput): MonthTally {
       impliedOutflow,
       impliedSpend,
       unaccountedSpend: impliedSpend - countedExpense,
+      ...(startCorrected === 0 ? {} : { startCorrected }),
     },
     legacy: {
       previousTotalCash,
@@ -498,6 +528,8 @@ export interface MonthDetail {
   holdings: MonthHolding[];
   canLock: boolean;
   lockBlockers: string[];
+  /** An open live month's gaps that a later adjustment already covers (SPEC v0.58). */
+  coveredGaps?: CoveredGap[];
 }
 
 /** A month with a live or stored tally: what the Close Month wizard works on. */
@@ -517,6 +549,8 @@ export interface MonthHeadline {
   marketGain: number | null;
   /** The month-end net worth: Total Cash + Asset Value (0 when not stored), as in reports. */
   cashAssetEq: number;
+  /** The first live month after imported ones: `TallyTotals.startCorrected`, when not 0. */
+  startCorrected?: number;
 }
 
 /** The columns of a `month_closes` row its headline reads (the months list and reports). */
@@ -531,6 +565,8 @@ export interface HeadlineCloseRow {
   unaccountedSpend: number | null;
   assetValue: number | null;
   marketGain: number | null;
+  /** `totals.startCorrected` of the stored tally, if any. */
+  startCorrected?: number | null;
 }
 
 /**
@@ -551,6 +587,7 @@ export function closeHeadline(r: HeadlineCloseRow): MonthHeadline | null {
     marketGain: r.marketGain ?? null,
     // The month-end net worth, by the same rule as reports (SPEC v0.41).
     cashAssetEq: r.totalCash + (r.assetValue ?? 0),
+    ...(r.startCorrected ? { startCorrected: r.startCorrected } : {}),
   };
 }
 

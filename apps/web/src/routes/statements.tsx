@@ -3,8 +3,10 @@
  * against the app, add what is missing. The file is read on this device and never leaves it;
  * nothing is sent before Add. Full screen on a phone, like closing a month.
  *
- * `?accountId=` (from an account's page) is only a hint: the file says which account it is for.
+ * `?accountId=` (from an account's page or a month's close) is only a hint: the file says which
+ * account it is for. `?month=` (from a month's close) is the month whose closing balance is wanted.
  */
+import { MONTH_RE, lastDayOfMonth } from '@mm/core';
 import { matchStatementAccount, readStatement, STATEMENT_BYTES_MAX } from '@mm/parsers/statements';
 import type { ParsedStatement } from '@mm/parsers/statements';
 import { useRef, useState } from 'react';
@@ -17,7 +19,9 @@ import { ReviewStep } from '@/components/statements/review-step';
 import { Button } from '@/components/ui/button';
 import { GroupedList } from '@/components/ui/grouped-list';
 import { useAccounts, useSettings } from '@/data';
+import { monthName, shortDate } from '@/lib/dates';
 import { useLayout } from '@/lib/layout';
+import { closeHref } from '@/lib/month-close';
 import { refusalOf, sha256Hex } from '@/lib/statements';
 
 interface OpenedFile {
@@ -29,6 +33,11 @@ interface OpenedFile {
 
 export function StatementsPage() {
   const { layout } = useLayout();
+  const [params] = useSearchParams();
+  const wanted = params.get('month') ?? '';
+  const month = MONTH_RE.test(wanted) ? wanted : null;
+  const from = useAccounts().data?.find((a) => a.id === params.get('accountId'));
+  const home = month ? closeHref(month, 'balances') : '/more';
   const [opened, setOpened] = useState<OpenedFile | null>(null);
   const [reading, setReading] = useState(false);
   const [refusal, setRefusal] = useState<ReturnType<typeof refusalOf> | null>(null);
@@ -55,17 +64,27 @@ export function StatementsPage() {
     <div>
       <LargeTitleHeader
         title="Import statement"
-        {...(layout === 'phone' ? { dismiss: '/more' } : { back: '/more' })}
+        {...(layout === 'phone' ? { dismiss: home } : { back: home })}
       />
       {opened ? (
         <OpenedStatement
           key={opened.n}
           statement={opened.statement}
           hash={opened.hash}
+          month={month}
           onAnotherFile={() => setOpened(null)}
         />
       ) : (
-        <PickStep reading={reading} refusal={refusal} onFile={(file) => void open(file)} />
+        <PickStep
+          reading={reading}
+          refusal={refusal}
+          hint={
+            month && from
+              ? `For ${from.name}. A statement that includes ${shortDate(lastDayOfMonth(month))} also gives ${monthName(month)}’s closing balance.`
+              : null
+          }
+          onFile={(file) => void open(file)}
+        />
       )}
     </div>
   );
@@ -75,10 +94,12 @@ export function StatementsPage() {
 function OpenedStatement({
   statement,
   hash,
+  month,
   onAnotherFile,
 }: {
   statement: ParsedStatement;
   hash: string;
+  month: string | null;
   onAnotherFile: () => void;
 }) {
   const [params] = useSearchParams();
@@ -117,6 +138,7 @@ function OpenedStatement({
             match.accountId === null && candidates.length > 1 ? () => setChosen(null) : null
           }
           onAnotherFile={onAnotherFile}
+          month={month}
         />
       </>
     );

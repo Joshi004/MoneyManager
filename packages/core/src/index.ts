@@ -8,6 +8,7 @@ export * from './budgets';
 export * from './categories';
 export * from './category-names';
 export * from './category-style';
+export * from './covered-gap';
 export * from './dates';
 export * from './duplicates';
 export * from './errors';

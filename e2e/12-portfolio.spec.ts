@@ -90,7 +90,8 @@ test('add an instrument, invest from its page, edit the price, record a split', 
   });
 
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'Add instrument' }).click();
+  // The empty list offers a second one once it has loaded; the page's own comes first.
+  await page.getByRole('button', { name: 'Add instrument' }).first().click();
   const instrumentDialog = page.getByRole('dialog', { name: 'Add instrument' });
   await page.getByLabel('Name').fill('Delta Power');
   await page.getByLabel('NSE symbol').fill('delta');

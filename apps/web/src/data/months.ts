@@ -3,10 +3,12 @@ import type {
   MonthDetail,
   MonthListItem,
   MonthLockInput,
+  MonthMoveGapInput,
+  MonthMoveGapUndo,
   MonthPriceFetch,
   MonthPricesInput,
   MonthRatesInput,
-  MonthSnapshotsInput,
+  MonthSnapshotsPut,
   Transaction,
 } from '@mm/core';
 import { monthOf } from '@mm/core';
@@ -99,7 +101,7 @@ function useMonthMutation<Input>(month: string, call: (input: Input) => Promise<
 }
 
 export function useSaveSnapshots(month: string) {
-  return useMonthMutation(month, (input: MonthSnapshotsInput) =>
+  return useMonthMutation(month, (input: MonthSnapshotsPut) =>
     request<MonthDetail>('PUT', `/months/${month}/snapshots`, { body: input }),
   );
 }
@@ -169,5 +171,30 @@ export function useRecordGap(month: string) {
       request<Transaction>('POST', `/months/${month}/adjustments`, { body: input }),
     scope: monthScope(month),
     onSuccess: () => invalidate({ detail: true }),
+  });
+}
+
+/**
+ * Move a gap that a later entry already covers to this month (SPEC v0.58): recorded here, and
+ * taken out of that entry. Undo answers with the two ids.
+ */
+export function useMoveGap(month: string) {
+  const invalidate = useInvalidateMonths(month);
+  return useMutation({
+    mutationFn: (input: MonthMoveGapInput) =>
+      request<Transaction>('POST', `/months/${month}/adjustments/move`, { body: input }),
+    scope: monthScope(month),
+    // Also after a refusal: the entry or the gap has changed since.
+    onSettled: () => invalidate({ detail: true }),
+  });
+}
+
+export function useUndoMoveGap(month: string) {
+  const invalidate = useInvalidateMonths(month);
+  return useMutation({
+    mutationFn: (input: MonthMoveGapUndo) =>
+      request<void>('POST', `/months/${month}/adjustments/move/undo`, { body: input }),
+    scope: monthScope(month),
+    onSettled: () => invalidate({ detail: true }),
   });
 }

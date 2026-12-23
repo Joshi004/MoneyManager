@@ -53,7 +53,7 @@ test('More lists Planning, Setup and Data', async ({ page }) => {
   for (const [group, items] of [
     ['Planning', ['Budgets', 'Stats', 'Month close']],
     ['Setup', ['Categories', 'Settings']],
-    ['Data', ['Backup & export', 'System status', 'Refresh']],
+    ['Data', ['Backup & export', 'System status', 'Sync now']],
   ] as const) {
     const section = page.getByRole('region', { name: group });
     for (const item of items) await expect(section.getByText(item, { exact: true })).toBeVisible();

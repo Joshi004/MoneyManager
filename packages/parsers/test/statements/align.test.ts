@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import {
   align,
   comparePointOf,
+  statementBalanceOn,
   matchesToSend,
   missingFromDraft,
   reconcile,
@@ -33,6 +34,7 @@ function balanceAt(
   ledger: readonly LedgerTransaction[],
   date: string,
   november: number | null = null,
+  neverChecked = false,
 ): AccountBalanceAt {
   const at = (day: string) => accountBalance(account, ledger, day);
   const startOffset = november === null ? 0 : at('2026-11-30') - november;
@@ -42,7 +44,16 @@ function balanceAt(
     expected: at(date) - startOffset,
     startOffset,
     anchor: november === null ? null : { month: '2026-11', balance: november },
-    neverChecked: false,
+    neverChecked,
+    sheet:
+      november !== null && neverChecked
+        ? {
+            month: '2026-11',
+            balance: november,
+            corrected: null,
+            flows: at(date) - at('2026-11-30'),
+          }
+        : null,
     month: 'open',
     openingBlockedBy: null,
     laterCount: 0,
@@ -52,15 +63,17 @@ function balanceAt(
 
 const explain = (
   given: ReconcileInput,
-  over: { opening?: number; november?: number; selected?: string[] } = {},
+  over: { opening?: number; november?: number; sheet?: boolean; selected?: string[] } = {},
 ) => {
   const account = { ...given.account, openingBalance: over.opening ?? 0 };
-  const { date } = comparePointOf(given.statement);
+  const { date, source } = comparePointOf(given.statement);
+  const at = (day: string) => balanceAt(account, given.ledger, day, over.november, over.sheet);
   return align({
     statement: given.statement,
     account,
     reconciliation: reconcile(given),
-    balance: balanceAt(account, given.ledger, date, over.november),
+    balance: at(date),
+    endLedger: source === 'as_of' ? at(given.statement.to).ledger : null,
     ledger: given.ledger,
     selected: new Set(over.selected),
   });
@@ -115,8 +128,9 @@ describe('the lines', () => {
       difference: -910,
       unexplained: 0,
       afterAdding: 39610,
-      // The bank's 39,200, before the two payments not on the statement and with the later one.
-      resetTo: 39200 - 90 + 300,
+      // Every line is about a row or a transaction: a reset has nothing to correct.
+      resetTo: 40110,
+      unsettledBefore: false,
       mayPostCount: 1,
     });
   });
@@ -139,6 +153,67 @@ describe('the lines', () => {
     });
     expect(got.lines).toEqual([{ kind: 'starting_balance', amount: 3800, count: 0 }]);
     expect([got.difference, got.unexplained]).toEqual([4000, 200]);
+    expect(got.resetTo).toBe(4500);
+  });
+
+  it('a reset leaves out what rows and later payments explain, so they aren’t counted twice', () => {
+    const s = statement([row('2026-12-10', -500), row('2026-12-15', -40)], { opening: 5000 });
+    const ledger = [txn('2026-12-15', 40), txn('2026-12-22', 70)];
+    const got = explain(input(s, { ledger }), { opening: 1000, november: 4800 });
+    // The bank has 4,460: without the row to add (−500), and before the payment of 70.
+    expect(got.resetTo).toBe(4460 + 500 - 70);
+    expect(got.resetTo - got.app).toBe(3800 + got.unexplained);
+  });
+
+  it('the first check of an imported account: the sheet’s figure is what was off (v0.59)', () => {
+    const s = statement([row('2026-12-15', -500)], { opening: 5000 });
+    const given = input(s, { ledger: [txn('2026-12-15', 500)] });
+    const got = explain(given, { opening: 1000, november: 4800, sheet: true });
+    expect(got.lines).toEqual([
+      { kind: 'starting_balance', amount: 3800, count: 0 },
+      { kind: 'sheet_balance', amount: 200, count: 0 },
+    ]);
+    expect(got).toMatchObject({ unexplained: 0, resetTo: 4500 });
+    // From 10 December the file can't tell: it stays unexplained, and is reset all the same.
+    const late = { ...given, statement: { ...s, from: '2026-12-10' } };
+    expect(explain(late, { opening: 1000, november: 4800, sheet: true })).toMatchObject({
+      lines: [{ kind: 'starting_balance' }],
+      unexplained: 200,
+      resetTo: 4500,
+    });
+  });
+
+  it('a balance printed after the period: what moved since is no part of the reset (v0.59)', () => {
+    // September to November, all imported; downloaded on 20 December with ₹900 spent since, of
+    // which the app has ₹300. The sheet had ₹4,000, the bank ₹4,500 at the end of November.
+    const s = statement([row('2026-11-20', -500)], {
+      opening: 5000,
+      from: '2026-09-01',
+      to: '2026-11-30',
+      asOf: { date: '2026-12-20', balance: 3600 },
+    });
+    const given = input(s, { ledger: [txn('2026-12-05', 300)] });
+    const first = explain(given, { opening: 1000, november: 4000, sheet: true });
+    expect(first.lines).toEqual([
+      { kind: 'starting_balance', amount: 3000, count: 0 },
+      { kind: 'sheet_balance', amount: 500, count: 0 },
+      { kind: 'after_period', amount: -600, count: 0 },
+    ]);
+    // ₹4,500 at the end of November and the ₹300 the app knows of: December's ₹600 stay missing.
+    expect(first).toMatchObject({ unexplained: 0, resetTo: 4200 });
+    // Once corrected, only that is left, and there is nothing to reset.
+    const after = explain(given, { opening: 4500, november: 4500 });
+    expect(after.lines).toEqual([{ kind: 'after_period', amount: -600, count: 0 }]);
+    expect(after).toMatchObject({ unexplained: 0, resetTo: 4200 });
+  });
+
+  it('a row of the period recorded after it isn’t counted among what moved since', () => {
+    const s = statement([row('2026-12-15', -500)], {
+      to: '2026-12-15',
+      asOf: { date: '2026-12-20', balance: -500 },
+    });
+    const got = explain(input(s, { ledger: [txn('2026-12-16', 500)] }));
+    expect(got).toMatchObject({ difference: 0, lines: [], unexplained: 0 });
   });
 
   it('a row to add before the anchor’s month end is not explained twice', () => {
@@ -146,6 +221,23 @@ describe('the lines', () => {
     const got = explain(input(s, { months: [] }), { opening: 1000, november: 500 });
     expect(got.lines).toEqual([{ kind: 'rows_to_add', amount: -500, count: 1 }]);
     expect(got.unexplained).toBe(0);
+    expect(got.unsettledBefore).toBe(true);
+  });
+});
+
+describe('the bank’s balance on a day', () => {
+  it('is known from the day before the statement to its last', () => {
+    const s = statement([row('2026-12-10', -500), row('2026-12-10', 200), row('2026-12-15', -40)], {
+      opening: 5000,
+      from: '2026-12-01',
+    });
+    const on = (date: string) => statementBalanceOn(s, date);
+    expect(on('2026-11-29')).toBeNull();
+    expect(on('2026-11-30')).toBe(5000);
+    expect(on('2026-12-10')).toBe(4700);
+    expect(on('2026-12-14')).toBe(4700);
+    expect(on(s.to)).toBe(s.closing);
+    expect(on('2027-01-31')).toBeNull();
   });
 });
 
@@ -271,7 +363,12 @@ describe('on random ledgers', () => {
       // A wrong starting balance and a wrong November figure; the closing is off now and then.
       const leak = r.chance(0.3) ? r.int(-900, 900) : 0;
       const { statement: s } = given;
-      const off = { ...given, statement: { ...s, closing: s.closing + leak } };
+      const closing = s.closing + leak;
+      // Now and then the bank prints a later balance; what moved since is a line of its own.
+      const asOf = r.chance(0.3)
+        ? { date: '2026-12-28', balance: closing + r.int(-900, 900) }
+        : null;
+      const off = { ...given, statement: { ...s, closing, asOf } };
       const opening = s.opening + (r.chance(0.5) ? r.int(-900, 900) : 0);
       const got = explain(off, { opening, november: s.opening });
       const sum = got.lines.reduce((total, l) => total + l.amount, 0);

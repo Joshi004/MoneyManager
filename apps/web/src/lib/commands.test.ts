@@ -47,6 +47,8 @@ describe('filterCommands', () => {
     expect(labels('limits')[0]).toBe('Budgets');
     expect(labels('statement')[0]).toBe('Import statement');
     expect(labels('excel')).toContain('Import statement');
+    expect(labels('refresh')[0]).toBe('Sync now');
+    expect(labels('sync')[0]).toBe('Sync now');
   });
   it('ranks a word of the label above a keyword', () => {
     const l = labels('month');

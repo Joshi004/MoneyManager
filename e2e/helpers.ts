@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Wait for a toast with this text (sonner). */
@@ -439,4 +441,52 @@ export async function unlockMonth(page: Page, label: string, reason: string) {
   await dialog.getByRole('button', { name: 'Unlock month' }).click();
   await expectToast(page, `${label} unlocked`);
   await expect(dialog).toBeHidden();
+}
+
+/** Rows of a SQL command on the database this run's server uses. */
+function sql<T>(command: string): T[] {
+  const state = join('.wrangler', process.env.E2E_STATE ?? 'e2e-state');
+  const out = execFileSync(
+    'pnpm',
+    // prettier-ignore
+    ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', state, '--json', '--command', command],
+    {
+      cwd: join('apps', 'api'),
+      encoding: 'utf8',
+      env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+    },
+  );
+  const parsed = JSON.parse(out.slice(out.indexOf('['))) as { results?: T[] }[];
+  return parsed.flatMap((r) => r.results ?? []);
+}
+
+/**
+ * Make a month one of the cash sheet's, with these balances (minor units, by account id), as the
+ * history import leaves it. The returned function puts the month's close back for later tests.
+ */
+export function importMonth(month: string, balances: Record<string, number>): () => void {
+  const [was] = sql<{ status: string; kind: string }>(
+    `SELECT status, kind FROM month_closes WHERE month = '${month}'`,
+  );
+  const total = Object.values(balances).reduce((sum, b) => sum + b, 0);
+  const now = new Date().toISOString();
+  sql(
+    [
+      `INSERT INTO month_closes (id, month, status, kind, total_cash, legacy_total_cash, asset_value, unlock_log_json, created_at, updated_at)
+       VALUES ('imported-${month}', '${month}', 'locked', 'snapshot_only', ${total}, ${total}, 0, '[]', '${now}', '${now}')
+       ON CONFLICT(month) DO UPDATE SET status = 'locked', kind = 'snapshot_only', total_cash = ${total}, legacy_total_cash = ${total}, asset_value = 0`,
+      ...Object.entries(balances).map(
+        ([id, balance]) =>
+          `INSERT INTO account_snapshots (id, month, account_id, balance, source, created_at, updated_at)
+           VALUES ('imported-${month}-${id}', '${month}', '${id}', ${balance}, 'import', '${now}', '${now}')`,
+      ),
+    ].join('; '),
+  );
+  return () => {
+    sql(
+      was
+        ? `UPDATE month_closes SET status = '${was.status}', kind = '${was.kind}', total_cash = NULL, legacy_total_cash = NULL, asset_value = NULL WHERE month = '${month}'`
+        : `DELETE FROM month_closes WHERE month = '${month}'`,
+    );
+  };
 }

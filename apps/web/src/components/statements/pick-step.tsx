@@ -22,10 +22,13 @@ const SUPPORTED = new Intl.ListFormat('en-GB').format(PARSERS.map((p) => p.label
 export function PickStep({
   reading,
   refusal,
+  hint,
   onFile,
 }: {
   reading: boolean;
   refusal: { message: string; next: string | null } | null;
+  /** What it is for, when a month's close opened the page. */
+  hint: string | null;
   onFile: (file: File) => void;
 }) {
   const online = useOnline();
@@ -68,6 +71,11 @@ export function PickStep({
             Any period, whenever you like. The file is read on this device; it isn’t uploaded or
             kept.
           </p>
+          {hint ? (
+            <p className="text-subhead" data-testid="statement-hint">
+              {hint}
+            </p>
+          ) : null}
         </div>
         {refusal ? (
           <div

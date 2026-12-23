@@ -14,6 +14,7 @@ import {
   oldestRateDate,
   openedInMonth,
   parseMonth,
+  bridgeTableParts,
   partCell,
   parsePart,
   parseRange,
@@ -67,6 +68,16 @@ describe('waterfallRows', () => {
       ['other', 2_000_00, 'up'],
     ]);
     expect(w.rows.at(-1)!.label).toBe('Other changes');
+  });
+
+  it('Starting balances corrected has a row, and a table column, only when there is one', () => {
+    const corrected = netWorthBridge({ ...figures, startCorrected: 5_000_00 });
+    const row = waterfallRows(corrected)!.rows.find((r) => r.key === 'start');
+    expect(row).toMatchObject({ label: 'Starting balances corrected', value: 5_000_00 });
+    const labels = (bridge: typeof corrected | null) =>
+      bridgeTableParts([{ bridge: null }, { bridge }]).map((p) => p.label);
+    expect(labels(corrected).slice(-3)).toEqual(['Unaccounted', 'Starting balances', 'Other']);
+    expect(labels(netWorthBridge(figures))).not.toContain('Starting balances');
   });
 
   it('has a scale for a fall and for no change, and nothing without an opening', () => {

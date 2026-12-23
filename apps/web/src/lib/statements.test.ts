@@ -44,7 +44,7 @@ import {
   doneText,
   editType,
   forAlign,
-  hasChoices,
+  hasOpenChoices,
   newSession,
   nothingToAdd,
   periodText,
@@ -234,8 +234,16 @@ describe('the review as shown', () => {
     expect(all.ticked).toHaveLength(3);
     expect(addLabel(all.ticked)).toBe('Add 3');
     const choices = { ...NO_CHOICES, edits, unticked: { [transfer.key]: true } };
-    expect(viewReview(a.review(), choices).ticked).toHaveLength(2);
-    expect([hasChoices(NO_CHOICES), hasChoices(choices)]).toEqual([false, true]);
+    const view = viewReview(a.review(), choices);
+    expect(view.ticked).toHaveLength(2);
+    expect([hasOpenChoices(NO_CHOICES, view), hasOpenChoices(choices, view)]).toEqual([
+      false,
+      true,
+    ]);
+    // Once its rows are recorded, a choice can't be lost any more.
+    const keys = [first.key, last.key, transfer.key];
+    const saved = viewReview(a.review(), choices, { saved: keys, ids: {} });
+    expect(hasOpenChoices(choices, saved)).toBe(false);
   });
 
   it('shows a row recorded a moment ago as already in the app', () => {
@@ -279,6 +287,7 @@ describe('the review as shown', () => {
     const result = align({
       statement: review.statement,
       account: HDFC,
+      endLedger: null,
       balance: { ledger: -500, startOffset: 0 } as never,
       ledger: [...review.ledger.values()],
       ...given,

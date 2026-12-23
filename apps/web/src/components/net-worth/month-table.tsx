@@ -3,7 +3,7 @@ import { ChevronRightIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { Card, CardTitle } from '@/components/ui/misc';
 import { useMoney } from '@/lib/format';
-import { BRIDGE_TABLE_PARTS, partCell, shortMonth, type MonthRow } from '@/lib/net-worth';
+import { bridgeTableParts, partCell, shortMonth, type MonthRow } from '@/lib/net-worth';
 
 /**
  * The Mac's Month by month table (SPEC §6.6, v0.41; UX_PLAN U11, decision 14): the history
@@ -23,7 +23,8 @@ export function MonthTable({
   const money = useMoney();
   const whole = (minor: number) => money(minor, base, { whole: true });
   const cell = 'px-3 py-2 text-right whitespace-nowrap';
-  const columns = ['Opening', ...BRIDGE_TABLE_PARTS.map((p) => p.label), 'Closing'];
+  const parts = bridgeTableParts(rows);
+  const columns = ['Opening', ...parts.map((p) => p.label), 'Closing'];
 
   return (
     <Card className="flex flex-col gap-3 p-4 pointer-fine:p-3" aria-labelledby="nw-month-table">
@@ -75,7 +76,7 @@ export function MonthTable({
                     <td className={clsx(cell, 'text-muted-foreground')}>
                       {r.bridge?.opening == null ? '—' : whole(r.bridge.opening)}
                     </td>
-                    {BRIDGE_TABLE_PARTS.map(({ part }) => {
+                    {parts.map(({ part }) => {
                       const text = partCell(r.bridge, part, whole);
                       return (
                         <td

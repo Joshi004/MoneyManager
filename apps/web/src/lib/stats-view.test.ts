@@ -226,7 +226,14 @@ describe('Where it went', () => {
 
 describe('Net worth', () => {
   it('names the two largest drivers of a month', () => {
-    const point = { saved: 62_000, market: -91_000, currency: null, unaccounted: 0, other: 5 };
+    const point = {
+      saved: 62_000,
+      market: -91_000,
+      currency: null,
+      unaccounted: 0,
+      start: 0,
+      other: 5,
+    };
     expect(topParts(point).map((p) => [p.name, p.value])).toEqual([
       ['Market', -91_000],
       ['Saved', 62_000],

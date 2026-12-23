@@ -27,17 +27,19 @@ function fail(message: string): never {
 
 /**
  * INSERT … ON CONFLICT(<target>) DO UPDATE every column except created_at. `targetWhere` names a
- * partial unique index's condition, e.g. `deleted_at IS NULL`.
+ * partial unique index's condition, e.g. `deleted_at IS NULL`; `keep` the columns an existing row
+ * keeps.
  */
 export function upsert(
   table: string,
   row: Record<string, Value>,
   target: readonly string[],
   targetWhere?: string,
+  keep: readonly string[] = [],
 ): string {
   const cols = Object.keys(row);
   const updates = cols
-    .filter((c) => c !== 'created_at' && !target.includes(c))
+    .filter((c) => c !== 'created_at' && !target.includes(c) && !keep.includes(c))
     .map((c) => `${c} = excluded.${c}`);
   return (
     `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((c) => lit(row[c]!)).join(', ')})` +
@@ -103,9 +105,13 @@ export function batchSql(batch: ImportBatch, meta: BatchMeta): string {
           ...std,
         },
         ['id'],
+        undefined,
+        // Reset balance may have corrected it (SPEC §6.5, v0.59).
+        ['opening_balance'],
       ),
     );
   }
+  // `corrected_balance` isn't written, so an account's corrected starting balance stays.
   for (const s of batch.snapshots) {
     out.push(
       upsert(

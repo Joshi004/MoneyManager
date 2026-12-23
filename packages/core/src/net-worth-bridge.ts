@@ -1,7 +1,8 @@
 /**
  * Why net worth changed (SPEC §6.9, v0.41; UX_PLAN U11): a month's bridge from the previous
  * month-end net worth (CashAsset Eq) to this month's, through what was saved, the market, currency
- * moves and unaccounted money, with a residual ("Other changes") so it always adds up.
+ * moves, unaccounted money and, in the first live month, corrected starting balances (v0.59), with
+ * a residual ("Other changes") so it always adds up.
  *
  * The identity behind it (§6.4): ΔCashAsset Eq = income − counted expense − unaccounted spend +
  * FX effect + market gain. Net invested moves money between cash and assets and cancels out.
@@ -11,13 +12,14 @@ import { addMonths } from './dates';
 import type { MonthDetail, MonthListItem, MonthTally } from './tally';
 
 /** The steps between the opening and the closing figure, in display order. */
-export type BridgePart = 'saved' | 'market' | 'currency' | 'unaccounted' | 'other';
+export type BridgePart = 'saved' | 'market' | 'currency' | 'unaccounted' | 'start' | 'other';
 
 export const BRIDGE_PARTS: readonly BridgePart[] = [
   'saved',
   'market',
   'currency',
   'unaccounted',
+  'start',
   'other',
 ];
 
@@ -34,6 +36,8 @@ export interface BridgeFigures {
   unaccountedSpend: number | null;
   fxEffect: number | null;
   marketGain: number | null;
+  /** Starting balances that differ from the cash sheet's (SPEC v0.59); 0 when left out. */
+  startCorrected?: number | null;
   /** The current month: the closing figure is today's. */
   soFar?: boolean;
   /** An imported month: the sheet's figures. */
@@ -51,6 +55,8 @@ export interface NetWorthBridge {
   fxEffect: number | null;
   /** − unaccounted spend: its effect on net worth. */
   unaccounted: number | null;
+  /** Starting balances corrected; 0 in every month but the first live one after imported ones. */
+  startCorrected: number;
   /** closing − opening − the known parts ("Other changes"); null without both anchors. */
   residual: number | null;
   closing: number | null;
@@ -71,6 +77,8 @@ export function bridgePartValue(bridge: NetWorthBridge, part: BridgePart): numbe
       return bridge.fxEffect;
     case 'unaccounted':
       return bridge.unaccounted;
+    case 'start':
+      return bridge.startCorrected;
     case 'other':
       return bridge.residual;
   }
@@ -81,11 +89,13 @@ export function netWorthBridge(f: BridgeFigures): NetWorthBridge {
   const saved = f.income !== null && f.spending !== null ? f.income - f.spending : null;
   // `0 - x` rather than `-x`, so no part is ever −0.
   const unaccounted = f.unaccountedSpend === null ? null : 0 - f.unaccountedSpend;
+  const startCorrected = f.startCorrected ?? 0;
   const known: [BridgePart, number | null][] = [
     ['saved', saved],
     ['market', f.marketGain],
     ['currency', f.fxEffect],
     ['unaccounted', unaccounted],
+    ['start', startCorrected],
   ];
   const residual =
     f.opening === null || f.closing === null
@@ -100,6 +110,7 @@ export function netWorthBridge(f: BridgeFigures): NetWorthBridge {
     marketGain: f.marketGain,
     fxEffect: f.fxEffect,
     unaccounted,
+    startCorrected,
     residual,
     closing: f.closing,
     soFar: f.soFar ?? false,
@@ -148,6 +159,7 @@ export function bridgeFromHeadlines(
     unaccountedSpend: h?.unaccountedSpend ?? null,
     fxEffect: h && !imported ? h.fxEffect : null,
     marketGain: h?.marketGain ?? null,
+    startCorrected: h?.startCorrected ?? 0,
     imported,
   });
 }
@@ -169,6 +181,7 @@ export function bridgeFromTally(
     unaccountedSpend: tally.totals.unaccountedSpend,
     fxEffect: tally.totals.fxEffect,
     marketGain: tally.legacy.marketGain,
+    startCorrected: tally.totals.startCorrected ?? 0,
     soFar: opts.soFar ?? false,
   });
 }
@@ -206,6 +219,7 @@ const PART_NAME: Record<BridgePart, string> = {
   market: 'market',
   currency: 'currency',
   unaccounted: 'unaccounted',
+  start: 'starting balances corrected',
   other: 'other changes',
 };
 
@@ -239,6 +253,8 @@ export function bridgeSentence(
         return `currency ${signed(v)}`;
       case 'unaccounted':
         return v <= 0 ? `${money(-v)} unaccounted` : `${money(v)} more than recorded`;
+      case 'start':
+        return `starting balances corrected ${signed(v)}`;
       case 'other':
         return `other changes ${signed(v)}`;
     }
@@ -300,9 +316,17 @@ export interface BridgeBreakdown {
   } | null;
   /** Each Total Cash account's gap, signed as its effect on net worth. Null for imported months. */
   unaccounted: { accounts: { accountId: string; name: string; amount: number }[] } | null;
+  /** The accounts that open from another balance than the cash sheet's, in base currency. */
+  start: {
+    accountId: string;
+    name: string;
+    /** Null when the sheet had no balance for it. */
+    sheet: number | null;
+    opening: number;
+  }[];
   /** Null for imported months. */
   other: {
-    /** The tally's implied opening − the stored opening: accounts opened in the month. */
+    /** The tally's implied opening − the stored one, without `start`: accounts opened in the month. */
     openingDifference: number | null;
     /** The closing used − the tally's month-end figure: today's balances, rates and prices. */
     draftDifference: number;
@@ -333,6 +357,7 @@ export function bridgeBreakdown(
       market: null,
       currency: null,
       unaccounted: null,
+      start: [],
       other: null,
     };
   }
@@ -375,8 +400,19 @@ export function bridgeBreakdown(
         .filter((r) => r.unaccountedBase !== null && r.unaccountedBase !== 0)
         .map((r) => ({ accountId: r.accountId, name: r.name, amount: 0 - r.unaccountedBase! })),
     },
+    start: tally.accounts
+      .filter((r) => r.startCorrected !== undefined)
+      .map((r) => ({
+        accountId: r.accountId,
+        name: r.name,
+        sheet: r.notOnSheet ? null : r.openingBase - r.startCorrected!,
+        opening: r.openingBase,
+      })),
     other: {
-      openingDifference: bridge.opening === null ? null : tallyOpening(tally) - bridge.opening,
+      openingDifference:
+        bridge.opening === null
+          ? null
+          : tallyOpening(tally) - bridge.opening - bridge.startCorrected,
       draftDifference: bridge.closing === null ? 0 : bridge.closing - tally.legacy.cashAssetEq,
     },
   };

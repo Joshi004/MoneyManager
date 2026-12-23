@@ -564,6 +564,8 @@ export interface NetWorthPoint {
   market: number | null;
   currency: number | null;
   unaccounted: number | null;
+  /** Starting balances corrected (SPEC v0.59): only in the first live month. */
+  start: number | null;
   other: number | null;
   /** closing − opening; null without both. */
   change: number | null;
@@ -587,6 +589,7 @@ export function netWorthSeries(months: readonly ReportMonth[]): NetWorthPoint[] 
         market: b?.marketGain ?? null,
         currency: b?.fxEffect ?? null,
         unaccounted: b?.unaccounted ?? null,
+        start: b?.startCorrected ?? null,
         other: b?.residual ?? null,
         change: b && b.opening !== null && b.closing !== null ? b.closing - b.opening : null,
         imported: m.kind === 'imported',

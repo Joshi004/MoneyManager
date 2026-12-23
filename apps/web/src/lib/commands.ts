@@ -30,7 +30,7 @@ export interface Command {
 /**
  * The ⌘K palette's items (UX_PLAN U4.6, §5.3): every sidebar page plus Paste messages and Kite check,
  * then the actions: add an expense, income or transfer, close last month, update prices, check
- * with Kite, download a backup, refresh.
+ * with Kite, download a backup, sync now.
  */
 export function buildCommands(): Command[] {
   const pages: Command[] = SIDEBAR_GROUPS.flatMap((g) =>
@@ -119,10 +119,10 @@ export function buildCommands(): Command[] {
     },
     {
       id: 'refresh',
-      label: 'Refresh data',
+      label: 'Sync now',
       kind: 'action',
       icon: RefreshCwIcon,
-      keywords: 'sync reload update',
+      keywords: 'refresh data reload update send waiting offline',
       action: 'refresh',
     },
   ];

@@ -394,6 +394,11 @@ export interface AlignInput {
   reconciliation: Reconciliation;
   /** GET /api/accounts/:id/balance on the ComparePoint's date. */
   balance: AccountBalanceAt;
+  /**
+   * With a point after the period (`as_of`): the app's balance on the statement's last day
+   * (`ledger` of the same endpoint). Null when the point is that day.
+   */
+  endLedger: number | null;
   /** The ledger given to `reconcile`, for matched transactions dated after that day. */
   ledger: readonly LedgerTransaction[];
   /** The keys of the rows ticked in the review: `afterAdding` counts these only. */
@@ -413,13 +418,20 @@ export type AlignLineKind =
    * The starting balance is off: `−startOffset`, less what the other lines already explain in
    * the anchor's month or before it (adding those rows shrinks the offset).
    */
-  | 'starting_balance';
+  | 'starting_balance'
+  /**
+   * The cash sheet's last month-end figure isn't the bank's (SPEC v0.59): only while no live month
+   * has checked the account, and only when the statement has the bank's figure for that day.
+   */
+  | 'sheet_balance'
+  /** With an `as_of` point: what moved after the period, less what the app has for those days. */
+  | 'after_period';
 
 export interface AlignLine {
   kind: AlignLineKind;
   /** Signed: what the line moves the app's balance by to reach the bank's. Never 0. */
   amount: number;
-  /** How many rows or transactions; 0 for `starting_balance`. */
+  /** How many rows or transactions; 0 for the lines that aren't about any. */
   count: number;
 }
 
@@ -431,17 +443,33 @@ export interface Alignment {
   difference: number;
   /** In AlignLineKind's order, without zero lines. */
   lines: AlignLine[];
-  /** What no line explains: the amount Reset balance would record as unaccounted. */
+  /** What no line explains: what Reset balance records as unaccounted, unless the start is off. */
   unexplained: number;
   /** `app` once the ticked rows are added. */
   afterAdding: number;
   /**
-   * The balance to prefill Reset balance with: the bank's, less `app_only` and `dated_later`, so
-   * payments that post later aren't recorded twice. Right once the rows to add are added.
+   * The balance to prefill Reset balance with: the bank's, less what the lines about rows and
+   * transactions explain, and less what moved after the period. So a reset records the starting
+   * balance and the unexplained part only: a row added later, or a payment that posts later, isn't
+   * counted twice.
    */
   resetTo: number;
+  /**
+   * Rows or transactions of the anchor's month or before it are still to settle: until then the
+   * starting balance can't be told from them, and a reset would split the difference wrongly.
+   */
+  unsettledBefore: boolean;
   /** App-only transactions that may post later ("Matches once 2 recent payments post"). */
   mayPostCount: number;
 }
 
 export type Align = (input: AlignInput) => Alignment;
+
+/**
+ * The bank's balance at the end of a day, or null for a day the statement can't tell: before the
+ * day before `from`, or after `to`. For a month's closing balance, and to check an earlier one.
+ */
+export type StatementBalanceOn = (
+  statement: Pick<ParsedStatement, 'from' | 'to' | 'opening' | 'rows'>,
+  date: string,
+) => number | null;

@@ -95,6 +95,8 @@ export function useStatementReview(accountId: string, period: Days, windows: Sta
   return {
     data: query.isFetchedAfterMount ? query.data : undefined,
     error: query.isFetchedAfterMount && !query.data ? query.error : null,
+    /** The figures are being read again: what is shown may be about to change. */
+    fetching: query.isFetching,
     retry: () => void query.refetch(),
     refresh: async () => {
       await qc.cancelQueries({ queryKey: options.queryKey });

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   accountBalanceAt,
   balanceReset,
+  liveBalance,
+  lockedSince,
   openingBlocker,
   type AccountBalanceAtInput,
   type MonthState,
@@ -80,9 +82,12 @@ function applied(
   target: number,
   mode: ResetMode = 'auto',
 ): AccountBalanceAtInput {
-  const { openingChange, adjustment } = reset(input, target, mode);
+  const { openingChange, adjustment, start } = reset(input, target, mode);
   return {
     ...input,
+    snapshots: input.snapshots.map((s) =>
+      s.month === start?.month ? { ...s, corrected: start.balance } : s,
+    ),
     account: {
       ...input.account,
       openingBalance: input.account.openingBalance + openingChange,
@@ -102,8 +107,10 @@ function applied(
 }
 
 function tally(input: AccountBalanceAtInput, month: string): MonthTally {
-  const snapshotsOf = (m: string) =>
-    new Map(input.snapshots.filter((s) => s.month === m).map((s) => [A, s.balance]));
+  const snapshotsOf = (m: string, read = liveBalance) =>
+    new Map(input.snapshots.filter((s) => s.month === m).map((s) => [A, read(s)]));
+  const before = addMonths(month, -1);
+  const sheet = input.closes.some((c) => c.month === before && c.kind === 'snapshot_only');
   return computeTally({
     month,
     baseCurrency: 'INR',
@@ -125,7 +132,8 @@ function tally(input: AccountBalanceAtInput, month: string): MonthTally {
       counterBaseAmount: null,
     })),
     categories,
-    previousSnapshots: snapshotsOf(addMonths(month, -1)),
+    previousSnapshots: snapshotsOf(before),
+    sheetBalances: sheet ? snapshotsOf(before, (s) => s.balance) : null,
     snapshots: snapshotsOf(month),
     closingRates: {},
     openingRates: {},
@@ -141,7 +149,9 @@ describe('accountBalanceAt', () => {
       startOffset: -5_800_00,
       expected: 4_800_00,
       anchor: { month: '2026-11', balance: 5_000_00 },
-      neverChecked: false,
+      // The sheet's figure is not a check (v0.59).
+      neverChecked: true,
+      sheet: { month: '2026-11', balance: 5_000_00, corrected: null, flows: -200_00 },
       month: 'open',
       openingBlockedBy: null,
       laterCount: 0,
@@ -195,6 +205,37 @@ describe('accountBalanceAt', () => {
     expect(never({ snapshots: [{ month: '2026-12', balance: 0 }] })).toBe(false);
     expect(never({ transactions: [txn({ isAdjustment: true })] })).toBe(false);
   });
+
+  it('imported balances and adjustments are no checks; a corrected start and live ones are', () => {
+    const at = (over: Partial<AccountBalanceAtInput>) => accountBalanceAt(importedAccount(over));
+    const gap = (date: string) => ({ transactions: [txn({ date, isAdjustment: true })] });
+    expect(at({}).neverChecked).toBe(true);
+    expect(at(gap('2026-11-30')).neverChecked).toBe(true);
+    // The balances the sheet starts from: the import stores them without a close row.
+    const first = [
+      { month: '2026-09', balance: 7_000_00 },
+      { month: '2026-11', balance: 5_000_00 },
+    ];
+    expect(at({ snapshots: first })).toMatchObject({
+      neverChecked: true,
+      sheet: { month: '2026-11', balance: 5_000_00 },
+    });
+    for (const over of [
+      gap('2026-12-02'),
+      { snapshots: [{ month: '2026-12', balance: 1 }], date: '2027-01-05' },
+      { closes: [imported('2026-11'), full('2026-12', 'locked')], date: '2027-01-05' },
+    ]) {
+      expect(at(over)).toMatchObject({ neverChecked: false, sheet: null });
+    }
+    const corrected = at({ snapshots: [{ month: '2026-11', balance: 5_000_00, corrected: 9 }] });
+    expect(corrected).toMatchObject({
+      neverChecked: false,
+      anchor: { month: '2026-11', balance: 9 },
+      sheet: { balance: 5_000_00, corrected: 9 },
+    });
+    // Before the sheet's last month its figure says nothing about the date.
+    expect(at({ date: '2026-10-20' }).sheet).toBeNull();
+  });
 });
 
 describe('balanceReset', () => {
@@ -202,17 +243,25 @@ describe('balanceReset', () => {
     const input = ownAccount({ transactions: [txn({ isAdjustment: true }), txn()] });
     expect(reset(input, 500_00)).toEqual({
       openingChange: 0,
+      start: null,
       adjustment: { type: 'expense', amount: 300_00, categoryId: UNACCOUNTED_ID },
       problem: null,
     });
     expect(reset(input, 900_00).adjustment).toMatchObject({ type: 'income', amount: 100_00 });
-    expect(reset(input, 800_00)).toEqual({ openingChange: 0, adjustment: null, problem: null });
+    expect(reset(input, 800_00)).toEqual({
+      openingChange: 0,
+      start: null,
+      adjustment: null,
+      problem: null,
+    });
   });
 
   it('only the starting balance is off: no adjustment, and no month changes', () => {
     const input = importedAccount();
+    // The bank agrees with the sheet: stored as checked.
     expect(reset(input, 4_800_00)).toEqual({
       openingChange: 5_800_00,
+      start: { month: '2026-11', balance: 5_000_00, previous: null },
       adjustment: null,
       problem: null,
     });
@@ -231,6 +280,7 @@ describe('balanceReset', () => {
   it('never checked: the owner chooses the starting balance or unaccounted', () => {
     expect(reset(ownAccount(), 300_00, 'opening')).toEqual({
       openingChange: -500_00,
+      start: null,
       adjustment: null,
       problem: null,
     });
@@ -238,7 +288,10 @@ describe('balanceReset', () => {
       openingChange: 0,
       adjustment: { type: 'expense', amount: 500_00 },
     });
-    expect(() => reset(importedAccount(), 300_00, 'opening')).toThrow('checked before');
+    const checked = ownAccount({ transactions: [txn({ isAdjustment: true })] });
+    expect(() => reset(checked, 300_00, 'opening')).toThrow('checked before');
+    const corrected = applied(importedAccount(), 300_00, 'opening');
+    expect(() => reset(corrected, 200_00, 'opening')).toThrow('checked before');
   });
 
   it('a card in debt: more owed is spending', () => {
@@ -265,6 +318,7 @@ describe('balanceReset', () => {
     for (const mode of ['auto', 'opening'] as const) {
       expect(reset(input, 5_000_00, mode)).toEqual({
         openingChange: 5_800_00,
+        start: { month: '2026-11', balance: 5_000_00, previous: null },
         adjustment: null,
         problem: null,
       });
@@ -312,6 +366,34 @@ describe('balanceReset', () => {
     expect(openingBlocker(input)).toBeNull();
   });
 
+  it('a gap not recorded yet in an open month keeps the start from changing (v0.58)', () => {
+    // December's balance is in, ₹300 less than expected; the start is off by ₹5,800 as well.
+    const input = importedAccount({
+      date: '2027-01-05',
+      snapshots: [
+        { month: '2026-11', balance: 5_000_00 },
+        { month: '2026-12', balance: 4_500_00 },
+      ],
+      closes: [imported('2026-11'), full('2026-12', 'open')],
+    });
+    expect(tally(input, '2026-12').accounts[0]!.unaccounted).toBe(300_00);
+    expect(accountBalanceAt(input).openingBlockedBy).toBe('2026-12');
+    expect(reset(input, 4_500_00).problem).toMatchObject({ month: '2026-12' });
+
+    // Recorded at the close: the start can be corrected, and everything is right.
+    const gap = txn({ date: '2026-12-31', amount: 300_00, isAdjustment: true });
+    const recorded = { ...input, transactions: [...input.transactions, gap] };
+    expect(reset(recorded, 4_500_00)).toEqual({
+      openingChange: 5_800_00,
+      start: null,
+      adjustment: null,
+      problem: null,
+    });
+    const after = applied(recorded, 4_500_00);
+    expect(accountBalanceAt(after)).toMatchObject({ ledger: 4_500_00, expected: 4_500_00 });
+    expect(tally(after, '2026-12').accounts[0]!.unaccounted).toBe(0);
+  });
+
   it('5 January with December open: the start is measured at November, the rest is January’s', () => {
     const input = importedAccount({ date: '2027-01-05' });
     expect(accountBalanceAt(input)).toMatchObject({
@@ -320,8 +402,10 @@ describe('balanceReset', () => {
       expected: 4_800_00,
       openingBlockedBy: null,
     });
+    // The bank agrees with the sheet: stored as checked.
     expect(reset(input, 4_800_00)).toEqual({
       openingChange: 5_800_00,
+      start: { month: '2026-11', balance: 5_000_00, previous: null },
       adjustment: null,
       problem: null,
     });
@@ -393,7 +477,7 @@ describe('balanceReset', () => {
         date: `2026-12-${String(1 + rand(31)).padStart(2, '0')}`,
       });
       const target = rand(9_000_00) - 3_000_00;
-      const mode = !checked && rand(2) === 0 ? 'opening' : 'auto';
+      const mode = rand(2) === 0 ? 'opening' : 'auto';
       const after = applied(input, target, mode);
       expect(accountBalanceAt(after)).toMatchObject({
         ledger: target,
@@ -416,10 +500,120 @@ describe('balanceReset', () => {
       };
       const next = addMonths(anchorMonth, 1);
       if (checked) expect(tally(startOnly, next)).toEqual(tally(input, next));
+      // Correcting the start: no transaction, whatever the sheet said.
+      if (mode === 'opening') expect(after.transactions).toHaveLength(transactions.length);
       expect(tally(startOnly, '2026-12').totals).toMatchObject({
         countedExpense: tally(input, '2026-12').totals.countedExpense,
         income: tally(input, '2026-12').totals.income,
       });
     }
+  });
+});
+
+describe('the first check of an imported account (SPEC v0.59)', () => {
+  it('corrects the start, so December opens and closes right, and records nothing', () => {
+    // The sheet had ₹5,000 at the end of November; the bank ₹4,100 on 20 December.
+    const input = importedAccount();
+    expect(reset(input, 4_100_00, 'opening')).toEqual({
+      openingChange: 5_100_00,
+      start: { month: '2026-11', balance: 4_300_00, previous: null },
+      adjustment: null,
+      problem: null,
+    });
+    const after = applied(input, 4_100_00, 'opening');
+    const december = tally(after, '2026-12');
+    expect(december.accounts[0]).toMatchObject({
+      opening: 4_300_00,
+      expected: 4_100_00,
+      startCorrected: -700_00,
+    });
+    expect(december.totals).toMatchObject({
+      income: 0,
+      countedExpense: 200_00,
+      unaccountedSpend: 0,
+      startCorrected: -700_00,
+    });
+    expect(accountBalanceAt(after)).toMatchObject({ neverChecked: false, startOffset: 0 });
+  });
+
+  it('“Record as unaccounted” keeps the sheet’s figure', () => {
+    expect(reset(importedAccount(), 4_100_00)).toMatchObject({
+      openingChange: 5_800_00,
+      start: null,
+      adjustment: { type: 'expense', amount: 700_00 },
+    });
+  });
+
+  it('a later reset is unaccounted, in December and in January', () => {
+    const after = applied(importedAccount(), 4_100_00, 'opening');
+    expect(reset(after, 4_000_00)).toMatchObject({
+      openingChange: 0,
+      start: null,
+      adjustment: { type: 'expense', amount: 100_00 },
+    });
+    const january = { ...after, date: '2027-01-08' };
+    expect(accountBalanceAt(january).anchor).toEqual({ month: '2026-11', balance: 4_300_00 });
+    expect(reset(january, 4_050_00)).toMatchObject({
+      openingChange: 0,
+      adjustment: { type: 'expense', amount: 50_00 },
+    });
+  });
+
+  it('on the sheet’s last days it sets the same start, again while no live month checked it', () => {
+    const input = importedAccount({ date: '2026-11-30' });
+    const after = applied(input, 4_300_00);
+    expect(after.snapshots).toEqual([{ month: '2026-11', balance: 5_000_00, corrected: 4_300_00 }]);
+    expect(tally(after, '2026-12').accounts[0]!.expected).toBe(4_100_00);
+    expect(reset(after, 4_400_00)).toMatchObject({
+      openingChange: 100_00,
+      start: { month: '2026-11', balance: 4_400_00, previous: 4_300_00 },
+    });
+    // Nothing to do twice.
+    expect(reset(after, 4_300_00)).toMatchObject({ openingChange: 0, start: null });
+    const live = { ...after, snapshots: [...after.snapshots, { month: '2026-12', balance: 1 }] };
+    expect(reset(live, 4_400_00)).toMatchObject({ openingChange: 100_00, start: null });
+  });
+
+  it('a right ledger with a wrong sheet still needs the start (random ledgers)', () => {
+    let seed = 11;
+    const rand = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
+    for (let i = 0; i < 200; i++) {
+      const input = importedAccount({
+        account: { id: A, openingBalance: rand(9_000_00), openingDate: '2026-10-01' },
+        transactions: Array.from({ length: rand(10) }, () =>
+          txn({
+            type: rand(2) ? 'expense' : 'income',
+            date: `2026-${10 + rand(3)}-${String(1 + rand(28)).padStart(2, '0')}`,
+            amount: 1 + rand(900_00),
+          }),
+        ),
+        snapshots: [{ month: '2026-11', balance: rand(9_000_00) - 2_000_00 }],
+      });
+      const { ledger } = accountBalanceAt(input);
+      const target = rand(3) === 0 ? ledger : rand(9_000_00) - 3_000_00;
+      const after = applied(input, target, 'opening');
+      expect(after.transactions).toEqual(input.transactions);
+      expect(accountBalanceAt(after)).toMatchObject({ ledger: target, expected: target });
+      const [before, now] = [tally(input, '2026-12'), tally(after, '2026-12')];
+      const closed = {
+        ...after,
+        snapshots: [
+          ...after.snapshots,
+          { month: '2026-12', balance: accountBalanceAt({ ...after, date: '2026-12-31' }).ledger },
+        ],
+      };
+      expect(tally(closed, '2026-12').accounts[0]!.unaccounted).toBe(0);
+      expect(now.totals).toMatchObject({
+        income: before.totals.income,
+        countedExpense: before.totals.countedExpense,
+        unaccountedSpend: 0,
+      });
+    }
+  });
+
+  it('a lock since then is found from the first live month on', () => {
+    const closes = [imported('2026-11'), full('2027-01', 'locked'), full('2026-12', 'open')];
+    expect(lockedSince(closes, '2026-12')).toBe('2027-01');
+    expect(lockedSince(closes, '2027-02')).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { ImportConfigSchema, buildImportBatch, type ImportBatch } from '@mm/core';
 import { describe, expect, it } from 'vitest';
@@ -111,6 +112,58 @@ describe('SQL', () => {
     expect(lines.at(-1)).toMatch(/^INSERT INTO import_batches .*'batch-1', 'history'/);
     expect(sql).not.toMatch(/BEGIN|COMMIT/); // D1 refuses explicit transactions in --file
     expect(Math.max(...lines.map((l) => l.length))).toBeLessThan(100_000); // D1's statement limit
+  });
+
+  it('a re-run keeps an account’s corrected starting balance (SPEC §6.5, v0.59)', async () => {
+    const b = await fixtureBatch();
+    const sql = batchSql(b, { batchId: 'x', now: 'n', startedAt: 's', sourceHashes: {} });
+    const updates = (table: string) =>
+      sql
+        .split('\n')
+        .filter((l) => l.startsWith(`INSERT INTO ${table} `))
+        .map((l) => l.split(' DO UPDATE SET ')[1]!);
+    expect(updates('accounts').length).toBeGreaterThan(0);
+    for (const u of updates('accounts')) expect(u).not.toContain('opening_balance');
+    expect(updates('account_snapshots')[0]).toContain('balance = excluded.balance');
+    expect(sql).not.toContain('corrected_balance');
+  });
+
+  it('run twice on a real database, a corrected start survives and the sheet’s figures stay', async () => {
+    const db = new DatabaseSync(':memory:');
+    const migrations = join(fixtures, '..', '..', '..', 'apps', 'api', 'migrations');
+    for (const file of readdirSync(migrations)
+      .filter((f) => f.endsWith('.sql'))
+      .sort())
+      db.exec(readFileSync(join(migrations, file), 'utf8'));
+    db.exec('PRAGMA foreign_keys = OFF');
+    const b = await fixtureBatch();
+    const run = (batchId: string) =>
+      db.exec(batchSql(b, { batchId, now: batchId, startedAt: 'n', sourceHashes: {} }));
+    const last = b.snapshots.at(-1)!;
+    const stored = () => ({
+      start: db
+        .prepare('SELECT opening_balance AS opening FROM accounts WHERE id = ?')
+        .get(last.accountId),
+      sheet: db
+        .prepare(
+          'SELECT balance, corrected_balance AS corrected, deleted_at AS gone FROM account_snapshots WHERE month = ? AND account_id = ?',
+        )
+        .get(last.month, last.accountId),
+    });
+    run('first');
+    expect(stored()).toEqual({
+      start: { opening: 0 },
+      sheet: { balance: last.balance, corrected: null, gone: null },
+    });
+    db.exec(`UPDATE accounts SET opening_balance = 77700 WHERE id = '${last.accountId}'`);
+    db.exec(
+      `UPDATE account_snapshots SET corrected_balance = 12300 WHERE month = '${last.month}' AND account_id = '${last.accountId}'`,
+    );
+    run('second');
+    expect(stored()).toEqual({
+      start: { opening: 77700 },
+      sheet: { balance: last.balance, corrected: 12300, gone: null },
+    });
   });
 
   it('escapes quotes in text', async () => {

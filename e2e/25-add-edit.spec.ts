@@ -363,7 +363,8 @@ test('🧪 8: Invest from an instrument’s page records the shares and charges,
   page,
 }) => {
   await page.goto('/investments');
-  await page.getByRole('button', { name: 'Add instrument' }).click();
+  // The empty list offers a second one once it has loaded; the page's own comes first.
+  await page.getByRole('button', { name: 'Add instrument' }).first().click();
   const instrumentDialog = page.getByRole('dialog', { name: 'Add instrument' });
   await page.getByLabel('Name').fill('Echo Grid');
   await page.getByLabel('NSE symbol').fill('echogrid');

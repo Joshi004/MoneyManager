@@ -57,8 +57,12 @@ export const PART_LABEL: Record<BridgePart, string> = {
   market: 'Market',
   currency: 'Currency',
   unaccounted: 'Unaccounted',
+  start: 'Starting balances corrected',
   other: 'Other changes',
 };
+
+/** Shown only when they aren't zero. */
+const OPTIONAL_PARTS: ReadonlySet<BridgePart> = new Set(['start', 'other']);
 
 export interface WaterfallRow {
   key: BridgePart;
@@ -84,7 +88,8 @@ const SCALE_PADDING = 0.08;
 
 /**
  * The floating bars of a bridge (SPEC §6.9): one row per part in order, each from the running
- * total before it to the one after; Other changes only when it isn't zero. Null without both
+ * total before it to the one after; Starting balances corrected and Other changes only when they
+ * aren't zero. Null without both
  * anchors (no waterfall).
  */
 export function waterfallRows(bridge: NetWorthBridge): Waterfall | null {
@@ -94,7 +99,7 @@ export function waterfallRows(bridge: NetWorthBridge): Waterfall | null {
   let running = 0;
   for (const key of BRIDGE_PARTS) {
     const value = bridgePartValue(bridge, key);
-    if (key === 'other' && !value) continue;
+    if (OPTIONAL_PARTS.has(key) && !value) continue;
     const start = running;
     running += value ?? 0;
     rows.push({
@@ -265,10 +270,24 @@ export function monthRows(
   return rows;
 }
 
-/** The part columns of the month tables, in the bridge's order (Other changes as "Other"). */
-export const BRIDGE_TABLE_PARTS: readonly { part: BridgePart; label: string }[] = BRIDGE_PARTS.map(
-  (part) => ({ part, label: part === 'other' ? 'Other' : PART_LABEL[part] }),
-);
+const TABLE_LABEL: Partial<Record<BridgePart, string>> = {
+  start: 'Starting balances',
+  other: 'Other',
+};
+
+/**
+ * The part columns of the month tables, in the bridge's order. Starting balances corrected has
+ * one only when a month in the table has it: at most the first live month does.
+ */
+export function bridgeTableParts(
+  rows: readonly { bridge: NetWorthBridge | null }[],
+): { part: BridgePart; label: string }[] {
+  const corrected = rows.some((r) => r.bridge && r.bridge.startCorrected !== 0);
+  return BRIDGE_PARTS.filter((part) => part !== 'start' || corrected).map((part) => ({
+    part,
+    label: TABLE_LABEL[part] ?? PART_LABEL[part],
+  }));
+}
 
 /**
  * A part's cell in the month tables: signed whole amounts, "n/a" for a part the month has no
@@ -328,7 +347,7 @@ export function parseMonth(
 
 // ── The page's sheets and links ─────────────────────────────────────────────────────────────
 
-/** `?part=saved|market|currency|unaccounted|other`; anything else is no part (sheet closed). */
+/** `?part=saved|market|currency|unaccounted|start|other`; anything else is no part (sheet closed). */
 export function parsePart(value: string | null | undefined): BridgePart | null {
   return BRIDGE_PARTS.find((p) => p === value) ?? null;
 }

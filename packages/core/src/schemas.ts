@@ -430,14 +430,6 @@ export type MonthRateSource = 'fetched' | 'latest' | 'owner';
 
 export const MonthParamSchema = z.object({ month: MonthSchema });
 
-export const MonthSnapshotsSchema = z.object({
-  balances: z
-    .array(z.object({ accountId: IdSchema, balance: MinorSchema }))
-    .min(1, { message: 'Enter at least one balance' })
-    .max(200),
-});
-export type MonthSnapshotsInput = z.input<typeof MonthSnapshotsSchema>;
-
 /** Rates are "1 currency = x base", scaled by 10¹⁰ (see fx.ts). */
 const scaledRate = z.int().positive({ message: 'Enter a rate above zero' });
 export const MonthRatesSchema = z.object({
@@ -457,6 +449,13 @@ export type MonthRatesInput = z.input<typeof MonthRatesSchema>;
 /** Record a month-end gap; the reason (SPEC v0.45) is appended to the adjustment's note. */
 export const MonthAdjustmentSchema = z.object({ accountId: IdSchema, reason: optionalText(200) });
 export type MonthAdjustmentInput = z.input<typeof MonthAdjustmentSchema>;
+
+/** Move a gap already covered by a later adjustment to its month (`coveredGap`, SPEC v0.58). */
+export const MonthMoveGapSchema = z.object({ accountId: IdSchema, entryId: IdSchema });
+export type MonthMoveGapInput = z.input<typeof MonthMoveGapSchema>;
+/** Undo it: the entry it was part of, and the adjustment recorded in the month. */
+export const MonthMoveGapUndoSchema = z.object({ entryId: IdSchema, transactionId: IdSchema });
+export type MonthMoveGapUndo = z.input<typeof MonthMoveGapUndoSchema>;
 
 export const MonthLockSchema = z.object({ notes: optionalText(1000) });
 export type MonthLockInput = z.input<typeof MonthLockSchema>;

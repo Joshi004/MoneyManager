@@ -104,6 +104,11 @@ test('leave and come back: matched rows stay matched, and the progress counts th
   await page.goto(CLOSE);
   await expect(page.getByRole('heading', { name: `Close ${M3_LABEL}` })).toBeVisible();
   await expect(closeRow(page, BANK)).toContainText('Expected ₹88,000');
+  // Offered for a bank or a card, whose statements can be read.
+  const importLink = (name: string) =>
+    closeRow(page, name).getByRole('link', { name: 'Import statement' });
+  await expect(importLink(CARD)).toHaveAttribute('href', new RegExp(`month=${M3}$`));
+  await expect(importLink(WALLET)).toHaveCount(0);
   const before = await progressItem(page, 'Balances').textContent();
   await matchBalance(page, BANK);
   await matchBalance(page, WALLET);

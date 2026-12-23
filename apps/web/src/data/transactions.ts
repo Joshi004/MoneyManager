@@ -86,7 +86,22 @@ export function useTransactions(
       overlayTransactions(rows, ops, at, JSON.parse(filterKey) as TransactionQuery, categories),
     [rows, ops, at, filterKey, categories],
   );
-  return local && window ? answered(query, local, window.dataUpdatedAt) : withData(query, data);
+  // Offline, a list this device has nothing of: at least its own entries. The query stays paused,
+  // so the banner says that the rest loads later.
+  const own = useMemo(() => {
+    if (online || !categories) return undefined;
+    const rowsHere = overlayTransactions(
+      [],
+      ops,
+      0,
+      JSON.parse(filterKey) as TransactionQuery,
+      categories,
+    );
+    return rowsHere.length > 0 ? rowsHere : undefined;
+  }, [online, ops, filterKey, categories]);
+  if (local && window) return answered(query, local, window.dataUpdatedAt);
+  if (own && enabled && query.data === undefined) return answered(query, own, 0);
+  return withData(query, data);
 }
 
 /**
@@ -171,6 +186,16 @@ function shownTransaction(qc: QueryClient, id: string): Transaction | null {
   return overlayTransaction(id, held?.row, currentOps(), held?.at ?? 0) ?? null;
 }
 
+/**
+ * The transaction as the server has it: null for an entry it never took. A locked month refuses to
+ * change what is recorded there, not an entry that only this device knows.
+ */
+function recordedTransaction(id: string, shown: Transaction | null): Transaction | null {
+  const op = currentOps().find((o) => o.entityId === id && o.state !== 'sent');
+  if (!op) return shown;
+  return adds(op) ? null : (op.before ?? shown);
+}
+
 const stamp = () => ({ opId: newId(), createdAt: nowIso() });
 
 /** An entry this device couldn't store, whose answer never came: saved again, it keeps its id. */
@@ -203,12 +228,14 @@ async function updateEntry(
   const refused = currentOps().some((op) => op.entityId === id && op.state === 'rejected');
   if (Object.keys(body).length === 0 && !refused) {
     // Nothing to send. A locked month still says so, as the server does.
-    refuse(() => checkEntry(qc, null, before));
+    refuse(() => checkEntry(qc, null, recordedTransaction(id, before)));
     return { id, queued: false };
   }
   return saveOp(newOp({ ...stamp(), kind: 'update', entityId: id, body, row, before }), () => {
     if (!before) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
-    refuse(() => checkEntry(qc, entryRow(qc, input, before), before));
+    refuse(() =>
+      checkEntry(qc, entryRow(qc, input, before), recordedTransaction(id, before)),
+    );
   });
 }
 
@@ -216,7 +243,7 @@ async function deleteEntry(qc: QueryClient, id: string): Promise<SaveResult> {
   const before = shownTransaction(qc, id);
   return saveOp(newOp({ ...stamp(), kind: 'delete', entityId: id, before }), () => {
     if (!before) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
-    refuse(() => checkEntry(qc, null, before));
+    refuse(() => checkEntry(qc, null, recordedTransaction(id, before)));
   });
 }
 

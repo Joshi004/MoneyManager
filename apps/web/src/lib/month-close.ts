@@ -6,11 +6,14 @@ import {
   CLOSE_SECTIONS,
   evaluateAmount,
   lastDayOfMonth,
+  monthOf,
   toDecimalString,
   type CloseProgress,
   type CloseSection,
+  type CoveredGap,
   type TallyAccountRow,
 } from '@mm/core';
+import { monthLabel, monthName, shortDate } from './dates';
 
 type Money = (minor: number, currency: string) => string;
 type BalanceRow = Pick<TallyAccountRow, 'type' | 'currency'>;
@@ -59,6 +62,42 @@ export function differenceText(
   if (!row.inTotalCash) return gap < 0 ? `value up ${amount}` : `value down ${amount}`;
   return gap > 0 ? `${amount} unaccounted` : `${amount} more than expected`;
 }
+
+/**
+ * A gap that a later entry already covers (SPEC §6.4, v0.58), in words: what covers it, and what
+ * moving it does, or why it can't be moved and what to do instead.
+ */
+export function coveredText(
+  { entry, remaining }: CoveredGap,
+  row: Pick<TallyAccountRow, 'unaccounted' | 'currency' | 'inTotalCash'>,
+  month: string,
+  money: Money,
+): string {
+  const what = entry.monthEnd
+    ? 'the gap recorded'
+    : row.inTotalCash
+      ? 'the balance reset'
+      : 'the value update';
+  const by = `${what} on ${shortDate(entry.date)}`;
+  const size = money(Math.abs(entry.effect), row.currency);
+  const here = monthName(month);
+  if (remaining === null) {
+    return `${by[0]!.toUpperCase()}${by.slice(1)} (${size}) already includes this month, so recording this gap would count money twice. ${
+      entry.locked ? `Unlock ${monthLabel(monthOf(entry.date))}, delete` : 'Delete'
+    } that entry first, then record the gap here and reset the balance again.`;
+  }
+  const covered = `Already covered by ${by} (${size}).`;
+  if (entry.locked) {
+    return `${covered} ${monthLabel(monthOf(entry.date))} is locked: unlock it to move this part to ${here}.`;
+  }
+  return remaining === 0
+    ? `${covered} Move it here, so it counts once, in ${here}.`
+    : `${covered} Move this part here, so it counts once: ${money(Math.abs(remaining), row.currency)} stays on ${shortDate(entry.date)}.`;
+}
+
+/** Import statement for an account, to close a month with it. */
+export const importHref = (month: string, accountId: string) =>
+  `/statements?${new URLSearchParams({ accountId, month }).toString()}`;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

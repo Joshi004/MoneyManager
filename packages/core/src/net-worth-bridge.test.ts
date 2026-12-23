@@ -173,6 +173,74 @@ describe('the bridge from a live tally', () => {
     });
   });
 
+  it('the first live month: corrected starts have a line, and touch no other part (v0.59)', () => {
+    // The sheet had HDFC net of the card's ₹18,000 debt, and no card; AED 10,000 was AED 9,000.
+    const rates = { AED: decimalToScaled('23') };
+    const sheet = new Map([
+      ['hdfc', 82_000_00],
+      ['mashreq', 10_000_00],
+      ['gold', 50_000_00],
+    ]);
+    const input: TallyInput = {
+      month: M,
+      baseCurrency: 'INR',
+      accounts: [
+        account('hdfc', 'bank', 1_00_000_00),
+        account('card', 'credit_card', -18_000_00, { openingDate: `${M}-01` }),
+        account('mashreq', 'bank', 9_000_00, { currency: 'AED' }),
+        account('gold', 'other', 45_000_00),
+        // Its value was never on the sheet, nor in the sheet's total.
+        account('land', 'other', 7_000_00),
+      ],
+      transactions: [t({ type: 'expense', accountId: 'card', amount: 3_000_00 })],
+      categories,
+      previousSnapshots: sheet,
+      sheetBalances: sheet,
+      snapshots: new Map(),
+      openingRates: rates,
+      closingRates: rates,
+      portfolio: { value: 1_85_000_00, missingPrices: [] },
+      previous: { legacyTotalCash: 3_12_000_00, assetValue: 2_35_000_00 },
+    };
+    const opening = 3_12_000_00 + 2_35_000_00;
+    const wrong = computeTally(input);
+    // Before: only the card, which the sheet didn't have.
+    expect(wrong.totals.startCorrected).toBe(-18_000_00);
+    const corrected = new Map([
+      ['hdfc', 1_00_000_00],
+      ['mashreq', 9_000_00],
+      ['gold', 45_000_00],
+    ]);
+    const tally = computeTally({ ...input, previousSnapshots: corrected });
+    // HDFC and its card cancel out; AED 1,000 is left. Gold was never in the sheet's total.
+    expect(tally.totals.startCorrected).toBe(-23_000_00);
+    const b = bridgeFromTally(tally, { opening });
+    expect(b).toMatchObject({
+      saved: -3_000_00,
+      fxEffect: 0,
+      unaccounted: 0,
+      startCorrected: -23_000_00,
+      // Gold and land, which the sheet's Asset Value never counted.
+      residual: 52_000_00,
+    });
+    // The legacy figures compare with the corrected total.
+    expect(tally.legacy).toMatchObject({
+      previousTotalCash: 3_12_000_00 - 23_000_00,
+      totalReduction: 3_000_00,
+      deficit: 0,
+    });
+    const d = bridgeBreakdown({ tally, imported: null }, b);
+    expect(d.start).toEqual([
+      { accountId: 'hdfc', name: 'HDFC', sheet: 82_000_00, opening: 1_00_000_00 },
+      { accountId: 'card', name: 'CARD', sheet: null, opening: -18_000_00 },
+      { accountId: 'mashreq', name: 'MASHREQ', sheet: 2_30_000_00, opening: 2_07_000_00 },
+    ]);
+    expect(d.other!.openingDifference).toBe(52_000_00);
+    expect(bridgeSentence(b, { money: (m) => `₹${m / 100}`, openingLabel: '30 Nov' })).toContain(
+      'starting balances corrected −₹23000',
+    );
+  });
+
   it("uses today's figure for the open month, labelled so far, the difference as Other changes", () => {
     const tally = scenario();
     const today = tally.legacy.cashAssetEq + 3_000_00;

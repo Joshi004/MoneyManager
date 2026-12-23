@@ -1,4 +1,4 @@
-import { WalletIcon } from 'lucide-react';
+import { CloudOffIcon, WalletIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   Link,
@@ -15,6 +15,7 @@ import {
   FORM_PANEL,
   TransactionForm,
 } from '@/components/transaction-form/transaction-form';
+import { useFormTransaction } from '@/components/transaction-form/use-form-transaction';
 import type { InboxFormState } from '@/components/transaction-form/use-transaction-form';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
@@ -24,13 +25,7 @@ import {
   PanelTitle,
   ResponsivePanel,
 } from '@/components/ui/responsive-panel';
-import {
-  useAccounts,
-  useCategories,
-  useInstruments,
-  useTransaction,
-  useTransactions,
-} from '@/data';
+import { useAccounts, useCategories, useInstruments, useOnline, useTransactions } from '@/data';
 import { useFormOverPage } from '@/lib/form-background';
 import { cn } from '@/lib/utils';
 
@@ -54,7 +49,7 @@ export function TransactionFormPage() {
   const navigate = useNavigate();
   const overPage = useFormOverPage();
   const inbox = id ? undefined : inboxState(location.state);
-  const existing = useTransaction(id);
+  const { query: existing, data: transaction } = useFormTransaction(id);
   const accounts = useAccounts();
   const categories = useCategories();
   // Recently used categories come from the latest transactions, across months.
@@ -109,7 +104,8 @@ export function TransactionFormPage() {
   );
 
   const title = id ? 'Edit transaction' : inbox ? 'Review message' : 'Add transaction';
-  const queries = [accounts, categories, ...(id ? [existing] : [])];
+  const online = useOnline();
+  const queries = [accounts, categories, ...(id && !transaction ? [existing] : [])];
   const failed = queries.find((q) => q.isLoadingError);
 
   const header = (
@@ -118,7 +114,28 @@ export function TransactionFormPage() {
     </PanelHeader>
   );
   let content: React.ReactNode;
-  if (failed) {
+  if (!online && queries.some((q) => q.isPending && q.fetchStatus === 'paused')) {
+    // Nothing on this device yet (the first launch): a skeleton would wait for ever.
+    content = (
+      <>
+        {header}
+        <div className="px-5 pb-6">
+          <EmptyState
+            icon={<CloudOffIcon className="size-6" />}
+            title={
+              accounts.data && categories.data
+                ? 'This transaction loads when you’re back online'
+                : 'Connect once to load your accounts'
+            }
+          >
+            {accounts.data && categories.data
+              ? null
+              : 'After that you can add transactions without a connection.'}
+          </EmptyState>
+        </div>
+      </>
+    );
+  } else if (failed) {
     content = (
       <>
         {header}
@@ -160,15 +177,15 @@ export function TransactionFormPage() {
   } else {
     content = (
       <TransactionForm
-        key={existing.data?.id ?? inbox?.messageIds.join() ?? 'new'}
+        key={transaction?.id ?? inbox?.messageIds.join() ?? 'new'}
         data={{
-          existing: existing.data,
+          existing: transaction,
           inbox,
           accounts: accounts.data ?? [],
           categories: categories.data ?? [],
           instruments: instruments.data ?? [],
         }}
-        sourceMessages={existing.data?.sourceMessages ?? []}
+        sourceMessages={transaction?.sourceMessages ?? []}
         recentCategoryIds={(recent.data ?? []).map((t) => t.categoryId)}
         amountRef={amountRef}
         onDone={close}

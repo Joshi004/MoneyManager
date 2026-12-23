@@ -116,6 +116,15 @@ export default function NetWorthGallery() {
           onPart={() => {}}
         />
       </Case>
+      <Case name="The first live month: starting balances corrected">
+        <Bridge
+          bridge={netWorthBridge({ ...UP, closing: 1_24_05_000_00, startCorrected: 50_000_00 })}
+          base="INR"
+          openingMonth="2026-11"
+          closingLabel="Today"
+          onPart={() => {}}
+        />
+      </Case>
       <Case name="Down">
         <Bridge
           bridge={netWorthBridge(DOWN)}

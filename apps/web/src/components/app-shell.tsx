@@ -6,7 +6,7 @@ import {
   useOutlet,
   type Location,
 } from 'react-router';
-import { SessionExpiredBanner, UpdateAvailableBanner } from '@/components/app-status';
+import { SessionExpiredBanner, SyncCenter, UpdateAvailableBanner } from '@/components/app-status';
 import { KeysDialog } from '@/components/keys-dialog';
 import { NavRail } from '@/components/nav-rail';
 import { PageTransition } from '@/components/page-transition';
@@ -125,6 +125,7 @@ export function AppShell() {
         </Suspense>
       ) : null}
       <KeysDialog open={keys} onOpenChange={setKeys} />
+      <SyncCenter />
       <SessionExpiredBanner />
       <UpdateAvailableBanner />
       <Toaster />

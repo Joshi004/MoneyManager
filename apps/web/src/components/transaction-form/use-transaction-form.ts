@@ -1,14 +1,17 @@
 import {
   applyRate,
   categoryKindsFor,
+  changedInput,
   closestFirst,
   DIVIDEND_ID,
   duplicateWindow,
   evaluateAmount,
   foreignSide,
   impliedRate,
+  isGone,
   isTradeType,
   isValidDate,
+  monthOf,
   parseQuantity,
   possibleDuplicates,
   toDecimalString,
@@ -25,14 +28,17 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
+  addAsNew,
   ApiError,
   getLastAccountId,
+  isSessionExpired,
   setLastAccountId,
   useConfirmInbox,
   useCreateTransaction,
   useDeleteTransaction,
   useFxRate,
   useLockedMonths,
+  useOutboxStatus,
   useSetTransactionLabels,
   useSettings,
   useTransactions,
@@ -81,6 +87,18 @@ export interface TransactionFormData {
   instruments: InstrumentWithFolios[];
 }
 
+/** Saved: as before when the server has it, else where it is and what happens next. */
+function savedToast(done: string, queued: boolean) {
+  if (!queued) toast.success(done);
+  else {
+    toast(
+      isSessionExpired()
+        ? 'Saved on this device · sends after you log in again'
+        : 'Saved on this device · sends when connected',
+    );
+  }
+}
+
 const lastFor = (type: TxnType) => getLastAccountId(lastAccountKind(type));
 
 /**
@@ -115,6 +133,16 @@ export function useTransactionForm(
   // What "unsaved changes" compares with: the form as it opened, or as Save and add another left it.
   const [saved, setSaved] = useState(form);
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+  // The transaction as the form was filled from it. When it changes (a waiting entry is sent, an
+  // edit on another device), an untouched form follows; one with changes keeps what was typed and
+  // sends only that.
+  const [start, setStart] = useState(existing);
+  if (existing && existing.updatedAt !== start?.updatedAt && !dirty) {
+    const next = editState(existing, accounts);
+    setStart(existing);
+    setForm(next);
+    setSaved(next);
+  }
   // A new transaction follows the type's last account until an account is picked.
   const [accountPicked, setAccountPicked] = useState(
     Boolean(existing || inbox || params.get('accountId')),
@@ -339,9 +367,21 @@ export function useTransactionForm(
     );
   }
 
-  // In a locked month (SPEC §6.4) an existing transaction is read-only until it's unlocked.
+  // This device's own changes of the transaction that the server doesn't have (Phase 13d).
+  const { entries, attention } = useOutboxStatus();
+  const [unsent] = entries.filter((op) => op.entityId === existing?.id);
+  const refused = attention.find((op) => op.entityId === existing?.id);
+  const gone = Boolean(refused && isGone(refused));
+
+  // In a locked month (SPEC §6.4) an existing transaction is read-only until it's unlocked. What
+  // counts is the server's: an entry it never took can still move to another month.
   const isLocked = useLockedMonths();
-  const locked = Boolean(existing && isLocked(existing.date));
+  const recordedDate = !unsent
+    ? existing?.date
+    : unsent.kind === 'create' || unsent.kind === 'confirm'
+      ? undefined
+      : (unsent.before ?? existing)?.date;
+  const locked = Boolean(recordedDate && !gone && isLocked(recordedDate));
 
   /** Saves; `another` (⌘Enter on Add) keeps the form open for the next one. */
   async function submit(another = false) {
@@ -416,8 +456,17 @@ export function useTransactionForm(
       labelIds: form.labelIds,
     };
     try {
-      if (existing) await update.mutateAsync({ id: existing.id, ...body });
-      else if (inbox) {
+      if (existing) {
+        const { queued } = await update.mutateAsync({
+          id: existing.id,
+          ...changedInput(body, start ?? existing),
+        });
+        if (refused && gone) {
+          // The edit is in the entry now; the new one is sent (or waits) in its place.
+          addAsNew(refused.opId).catch(() => toast.error('Could not add it. Try again.'));
+          if (!navigator.onLine) savedToast('Added', true);
+        } else savedToast('Saved', queued);
+      } else if (inbox) {
         // The time, place and reference come from the message (v0.27).
         const d = inbox.draft;
         const transaction: TransactionCreate = {
@@ -435,12 +484,11 @@ export function useTransactionForm(
         });
         // Undo on every confirm (v0.38).
         undoConfirm([confirmed.id], 'Confirmed');
-      } else await create.mutateAsync(body);
+      } else savedToast('Added', (await create.mutateAsync(body)).queued);
       // Remember the account for the type (but not Lent or a card as a transfer source).
       if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
         setLastAccountId(lastAccountKind(form.type), form.accountId);
       }
-      if (!inbox) toast.success(existing ? 'Saved' : 'Added');
       if (another && !existing && !inbox) {
         // The next one: same type, account, currency and date; the rest starts again.
         const fresh: FormState = {
@@ -477,8 +525,9 @@ export function useTransactionForm(
   async function doDelete() {
     if (!existing) return false;
     try {
-      await remove.mutateAsync(existing.id);
-      toast.success('Deleted');
+      const { queued } = await remove.mutateAsync(existing.id);
+      if (queued) toast('Deleted on this device · sends when connected');
+      else toast.success('Deleted');
       onDone();
       return true;
     } catch (err) {
@@ -494,6 +543,7 @@ export function useTransactionForm(
     set('labelIds', labelIds);
     try {
       await setLabels.mutateAsync({ id: existing.id, labelIds });
+      setSaved((s) => ({ ...s, labelIds }));
       toast.success('Labels saved');
     } catch (err) {
       set('labelIds', previous);
@@ -544,7 +594,11 @@ export function useTransactionForm(
     shownRate,
     // State
     locked,
+    lockedMonth: recordedDate ? monthOf(recordedDate) : '',
     isLocked,
+    // Refused by the server: why, and whether it can only be added again
+    refused,
+    gone,
     saving,
     deleting: remove.isPending,
     labelsSaving: setLabels.isPending,

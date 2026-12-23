@@ -3,21 +3,26 @@
  * rates, and the lock rule. The figures are computed by packages/core tally.ts (R16).
  */
 import {
+  accountBalance,
   addMonths,
   computeTally,
   conflict,
+  coveredGap,
   crossRate,
   currentMonth,
   foreignCurrencies,
   importedMonthView,
   lastDayOfMonth,
+  liveBalance,
   lockBlockers,
   normalizeStoredTally,
   monthLabel,
   monthOf,
   newId,
   nowIso,
+  transactionEffect,
   valueMonthHoldings,
+  type CoveredGap,
   type ImportedMonthView,
   type MonthDetail,
   type MonthHolding,
@@ -25,7 +30,7 @@ import {
   type MonthTally,
   type UnlockEntry,
 } from '@mm/core';
-import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm';
 import {
   accountSnapshots,
   accounts,
@@ -315,6 +320,7 @@ async function loadTallyRows(db: Db, month: string) {
         month: accountSnapshots.month,
         accountId: accountSnapshots.accountId,
         balance: accountSnapshots.balance,
+        corrected: accountSnapshots.correctedBalance,
       })
       .from(accountSnapshots)
       .where(
@@ -322,14 +328,16 @@ async function loadTallyRows(db: Db, month: string) {
       ),
     findClose(db, previous),
   ]);
-  const snapshots = (m: string) =>
-    new Map(snapshotRows.filter((r) => r.month === m).map((r) => [r.accountId, r.balance]));
+  const snapshots = (m: string, read: (r: (typeof snapshotRows)[number]) => number) =>
+    new Map(snapshotRows.filter((r) => r.month === m).map((r) => [r.accountId, read(r)]));
   return {
     accounts: accountRows,
     transactions: txnRows,
     categories: categoryRows,
-    previousSnapshots: snapshots(previous),
-    snapshots: snapshots(month),
+    previousSnapshots: snapshots(previous, liveBalance),
+    sheetBalances:
+      previousClose?.kind === 'snapshot_only' ? snapshots(previous, (r) => r.balance) : null,
+    snapshots: snapshots(month, (r) => r.balance),
     previous:
       previousClose?.status === 'locked'
         ? {
@@ -355,6 +363,8 @@ export async function liveTally(
   rates: MonthRate[];
   holdings: MonthHolding[];
   accountName: (id: string) => string;
+  /** An account's balance in the app at the month's end, from its opening balance. */
+  ledgerOf: (id: string) => number;
 }> {
   const [rows, booked, holdings] = await Promise.all([
     loadTallyRows(db, month),
@@ -380,7 +390,72 @@ export async function liveTally(
     openingRates: resolved.opening,
   });
   const names = new Map(rows.accounts.map((a) => [a.id, a.name]));
-  return { tally, rates: resolved.rates, holdings, accountName: (id) => names.get(id) ?? id };
+  return {
+    tally,
+    rates: resolved.rates,
+    holdings,
+    accountName: (id) => names.get(id) ?? id,
+    ledgerOf: (id) =>
+      accountBalance(
+        rows.accounts.find((a) => a.id === id)!,
+        rows.transactions,
+        lastDayOfMonth(month),
+      ),
+  };
+}
+
+/**
+ * The month's gaps that a later adjustment already covers (SPEC v0.58, core `coveredGap`). Reads
+ * nothing when the month has no gap.
+ */
+export async function loadCoveredGaps(
+  db: Db,
+  { tally, ledgerOf }: Pick<Awaited<ReturnType<typeof liveTally>>, 'tally' | 'ledgerOf'>,
+): Promise<CoveredGap[]> {
+  const gaps = tally.accounts.filter((r) => r.unaccounted !== null && r.unaccounted !== 0);
+  if (gaps.length === 0) return [];
+  const later = await db
+    .select({
+      id: transactions.id,
+      date: transactions.date,
+      type: transactions.type,
+      status: transactions.status,
+      accountId: transactions.accountId,
+      counterAccountId: transactions.counterAccountId,
+      amount: transactions.amount,
+      counterAmount: transactions.counterAmount,
+      deletedAt: transactions.deletedAt,
+      note: transactions.note,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.isAdjustment, true),
+        eq(transactions.status, 'confirmed'),
+        isNull(transactions.deletedAt),
+        gt(transactions.date, lastDayOfMonth(tally.month)),
+      ),
+    );
+  if (later.length === 0) return [];
+  const locked = new Set(await lockedAmong(db, [...new Set(later.map((t) => monthOf(t.date)))]));
+  return gaps.flatMap((r) => {
+    const covered = coveredGap({
+      accountId: r.accountId,
+      gap: r.unaccounted!,
+      ledger: ledgerOf(r.accountId),
+      actual: r.actual!,
+      later: later
+        .filter((t) => t.accountId === r.accountId)
+        .map((t) => ({
+          id: t.id,
+          date: t.date,
+          effect: transactionEffect(t, r.accountId),
+          note: t.note,
+          locked: locked.has(monthOf(t.date)),
+        })),
+    });
+    return covered ? [covered] : [];
+  });
 }
 
 /**
@@ -496,7 +571,9 @@ export async function monthDetail(
       lockBlockers: [],
     };
   }
-  const { tally, rates, holdings, accountName } = await liveTally(db, env, month, base);
+  const live = await liveTally(db, env, month, base);
+  const { tally, rates, holdings, accountName } = live;
+  const coveredGaps = await loadCoveredGaps(db, live);
   const blockers = lockBlockers(tally, { ended, accountName });
   return {
     ...common,
@@ -507,6 +584,7 @@ export async function monthDetail(
     holdings,
     canLock: blockers.length === 0,
     lockBlockers: blockers,
+    ...(coveredGaps.length > 0 ? { coveredGaps } : {}),
   };
 }
 

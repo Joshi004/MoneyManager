@@ -5,7 +5,7 @@ type Rows = [string[], string][];
 
 /**
  * `?` (UX_PLAN U4.6): the keys that exist now, everywhere, in the Transactions list (U9.5), the
- * Accounts list on the Mac (U10.3) and the Inbox (U8.7).
+ * Accounts list on the Mac (U10.3), the Inbox (U8.7) and the statement review (Phase 11).
  */
 export function KeysDialog({
   open,
@@ -50,6 +50,16 @@ export function KeysDialog({
         [['Enter'], 'Confirm the selected item'],
         [['I'], 'Ignore the selected item'],
         [[mod, 'Z'], 'Undo the last Confirm or Ignore'],
+      ],
+    ],
+    [
+      'Import statement',
+      [
+        [['J', '↓'], 'Next row'],
+        [['K', '↑'], 'Previous row'],
+        [['Space'], 'Tick the row, or take its first choice'],
+        [['Enter'], 'Open the row'],
+        [[mod, 'Enter'], 'Add the ticked rows'],
       ],
     ],
   ];

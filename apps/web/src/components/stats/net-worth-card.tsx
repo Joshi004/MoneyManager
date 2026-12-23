@@ -19,7 +19,7 @@ import { axisProps } from '@/lib/chart-format';
 import { useCompactMoney, useMoney } from '@/lib/format';
 import { shortMonth } from '@/lib/report-view';
 import {
-  NW_DRIVERS,
+  driversOf,
   activeKey,
   monthCellText,
   runsOf,
@@ -66,6 +66,8 @@ export function NetWorthCard({
   const shownKey = selected ?? hover ?? points.findLast((p) => p.closing !== null)?.month;
   const shown = points.find((p) => p.month === shownKey);
   const hasDrivers = points.some((p) => p.change !== null);
+  const drivers = driversOf(points);
+  const corrected = drivers.some((d) => d.key === 'start');
   const pick = (key: string | null) => {
     if (key && points.some((p) => p.month === key)) onSelect(key);
   };
@@ -142,7 +144,7 @@ export function NetWorthCard({
       legend={[
         { name: 'Net worth', color: 'var(--chart-1)' },
         { name: 'Total Cash', color: 'var(--chart-2)', dashed: true },
-        ...(hasDrivers ? NW_DRIVERS.map((d) => ({ name: d.name, color: d.color })) : []),
+        ...(hasDrivers ? drivers.map((d) => ({ name: d.name, color: d.color })) : []),
       ]}
       table={{
         columns: [
@@ -154,6 +156,7 @@ export function NetWorthCard({
           'Market',
           'Currency',
           'Unaccounted',
+          ...(corrected ? ['Starting balances'] : []),
           'Other',
         ],
         rows: points.map((p) => {
@@ -167,6 +170,7 @@ export function NetWorthCard({
             fmt(p.market),
             p.currency === null ? (p.closing !== null ? 'n/a' : dash) : money(p.currency, currency),
             fmt(p.unaccounted),
+            ...(corrected ? [fmt(p.start)] : []),
             fmt(p.other),
           ];
         }),
@@ -226,7 +230,7 @@ export function NetWorthCard({
                 cursor={{ fill: 'var(--muted)', opacity: 0.5 }}
                 isAnimationActive={false}
               />
-              {NW_DRIVERS.map((d) => (
+              {drivers.map((d) => (
                 <Bar
                   key={d.key}
                   dataKey={d.key}

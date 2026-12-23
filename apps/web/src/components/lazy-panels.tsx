@@ -2,6 +2,9 @@ import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import type { AccountForm as AccountFormPanel } from '@/components/accounts/account-form';
 import type { ResetBalanceSheet as ResetBalancePanel } from '@/components/accounts/update-value-sheet';
 import type { BudgetLimitSheet as BudgetLimitPanel } from '@/components/budget-limit-sheet';
+import type { CurrencySheet as CurrencyPanel } from '@/components/currency-sheet';
+import type { CategoryFilterSheet as CategoryFilterPanel } from '@/components/transactions/category-filter-sheet';
+import type { OptionSheet as OptionPanel } from '@/components/transactions/option-sheet';
 
 /**
  * Panels that the main chunk's pages open on demand, loaded in their own chunk the first time
@@ -19,6 +22,17 @@ const LazyResetBalanceSheet = lazy(() =>
 );
 const LazyBudgetLimitSheet = lazy(() =>
   import('@/components/budget-limit-sheet').then((m) => ({ default: m.BudgetLimitSheet })),
+);
+const LazyCurrencySheet = lazy(() =>
+  import('@/components/currency-sheet').then((m) => ({ default: m.CurrencySheet })),
+);
+const LazyCategoryFilterSheet = lazy(() =>
+  import('@/components/transactions/category-filter-sheet').then((m) => ({
+    default: m.CategoryFilterSheet,
+  })),
+);
+const LazyOptionSheet = lazy(() =>
+  import('@/components/transactions/option-sheet').then((m) => ({ default: m.OptionSheet })),
 );
 
 /** True from the first render where `open` is true. */
@@ -57,6 +71,36 @@ export function BudgetLimitSheet(props: ComponentProps<typeof BudgetLimitPanel>)
   return opened ? (
     <Suspense fallback={null}>
       <LazyBudgetLimitSheet {...props} />
+    </Suspense>
+  ) : null;
+}
+
+/** `CurrencySheet` (the form's amount currency), loaded when it first opens. */
+export function CurrencySheet(props: ComponentProps<typeof CurrencyPanel>) {
+  const opened = useOpenedOnce(props.open);
+  return opened ? (
+    <Suspense fallback={null}>
+      <LazyCurrencySheet {...props} />
+    </Suspense>
+  ) : null;
+}
+
+/** `CategoryFilterSheet` (the Transactions list's Category chip), loaded when it first opens. */
+export function CategoryFilterSheet(props: ComponentProps<typeof CategoryFilterPanel>) {
+  const opened = useOpenedOnce(props.open);
+  return opened ? (
+    <Suspense fallback={null}>
+      <LazyCategoryFilterSheet {...props} />
+    </Suspense>
+  ) : null;
+}
+
+/** `OptionSheet` (the Transactions list's Type and Label chips), loaded when it first opens. */
+export function OptionSheet(props: ComponentProps<typeof OptionPanel>) {
+  const opened = useOpenedOnce(props.open);
+  return opened ? (
+    <Suspense fallback={null}>
+      <LazyOptionSheet {...props} />
     </Suspense>
   ) : null;
 }

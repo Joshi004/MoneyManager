@@ -1,0 +1,1 @@
+ALTER TABLE `account_snapshots` ADD `corrected_balance` integer;

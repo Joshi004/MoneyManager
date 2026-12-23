@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useAccounts, useRecordGap } from '@/data';
 import { useMoney } from '@/lib/format';
 import { differenceText, findItHref } from '@/lib/month-close';
+import { CoveredGapNote } from './covered-gap';
 import { RecordGapSheet } from './record-gap-sheet';
 import { CloseSectionShell } from './section-shell';
 
@@ -15,6 +16,7 @@ import { CloseSectionShell } from './section-shell';
  * Gaps (UX_PLAN U14.2): every balance that differs from the expected one. Find it first (Add for
  * that account, dated in the month, over the checklist), Record as unaccounted second (with a
  * reason). An `other` account's gap is its change in value: Record value change, one tap.
+ * A gap that a later entry already covers is moved here from it instead (SPEC v0.58).
  * Foreign transactions without a base amount are listed here too.
  */
 export function GapsSection({
@@ -31,6 +33,7 @@ export function GapsSection({
   const gaps = detail.tally.accounts.filter((r) => open.has(r.accountId));
   const accounts = useAccounts();
   const institutionOf = new Map((accounts.data ?? []).map((a) => [a.id, a.institution]));
+  const coveredBy = new Map((detail.coveredGaps ?? []).map((g) => [g.accountId, g]));
   const base = detail.tally.baseCurrency;
   const allEntered = progress.balances.done === progress.balances.total;
 
@@ -77,7 +80,13 @@ export function GapsSection({
                   </span>
                 </span>
               </p>
-              {r.inTotalCash ? (
+              {coveredBy.has(r.accountId) ? (
+                <CoveredGapNote
+                  month={detail.month}
+                  row={r}
+                  covered={coveredBy.get(r.accountId)!}
+                />
+              ) : r.inTotalCash ? (
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                   <Button asChild>
                     <Link to={findItHref(detail.month, r.accountId)}>Find it</Link>

@@ -80,6 +80,8 @@ export interface ReportCloseRow {
   fxEffect: number | null;
   /** Locked live months: stored at lock. Imported months: the sheet's Passive Income. */
   marketGain: number | null;
+  /** The first live month after imported ones: `TallyTotals.startCorrected`, stored at lock. */
+  startCorrected?: number | null;
   notes: string | null;
 }
 
@@ -525,6 +527,7 @@ function convertMonth(
         unaccountedSpend: b.unaccounted === null ? null : cv(0 - b.unaccounted),
         fxEffect: cv(b.fxEffect),
         marketGain: cv(b.marketGain),
+        startCorrected: cv(b.startCorrected),
         soFar: b.soFar,
         imported: b.imported,
       })

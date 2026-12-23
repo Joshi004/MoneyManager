@@ -8,7 +8,6 @@ import {
 import { clsx } from 'clsx';
 import { CircleCheckIcon, TriangleAlertIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type * as React from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { CategorySheet } from '@/components/inbox/category-sheet';
@@ -34,7 +33,7 @@ import {
   addTicked,
   buildReview,
   doneText,
-  hasChoices,
+  hasOpenChoices,
   newSession,
   nothingToAdd,
   tickedTotals,
@@ -47,6 +46,7 @@ import {
   type Review,
   type ReviewView,
 } from '@/lib/statements';
+import { BalanceCard } from './balance-card';
 import { OtherAccountSheet, RowSheet } from './row-sheet';
 import { AddRow, AppOnlyRow, CheckRow, ClosedRow, MatchedRow } from './rows';
 import { QuietSection, ReviewSection } from './section';
@@ -60,15 +60,21 @@ interface StepProps {
   /** "Change account", when the file doesn't say which one. */
   onChangeAccount: (() => void) | null;
   onAnotherFile: () => void;
+  /** The month whose close opened the page, for its closing balance. */
+  month: string | null;
 }
 
 /** Reads what the statement is compared with, then shows the review (SPEC §6.8). */
 export function ReviewStep(props: StepProps) {
   const { statement, accountId, onAnotherFile } = props;
-  const { data, error, retry, refresh } = useStatementReview(accountId, statement, (months) => ({
-    ledger: ledgerWindow(statement, months),
-    lines: linesWindow(statement),
-  }));
+  const { data, error, fetching, retry, refresh } = useStatementReview(
+    accountId,
+    statement,
+    (months) => ({
+      ledger: ledgerWindow(statement, months),
+      lines: linesWindow(statement),
+    }),
+  );
   const review = useMemo(
     () => (data ? buildReview(statement, accountId, data) : null),
     [data, statement, accountId],
@@ -100,7 +106,7 @@ export function ReviewStep(props: StepProps) {
         if it should be open.
       </EmptyState>
     );
-  return <ReviewPage {...props} review={review} refresh={refresh} />;
+  return <ReviewPage {...props} review={review} fetching={fetching} refresh={refresh} />;
 }
 
 type Notice = { tone: 'error' | 'info'; text: string; key: string | null };
@@ -108,13 +114,19 @@ type Sheet = { kind: 'row' | 'account' | 'category'; keys: readonly string[] };
 
 function ReviewPage({
   review,
+  fetching,
   refresh,
   statement,
   fileHash,
   accountId,
   onChangeAccount,
   onAnotherFile,
-}: StepProps & { review: Review; refresh: () => Promise<StatementReviewData> }) {
+  month,
+}: StepProps & {
+  review: Review;
+  fetching: boolean;
+  refresh: () => Promise<StatementReviewData>;
+}) {
   const requests = useStatementRequests();
   const online = useOnline();
   const keyboardOpen = useKeyboardOpen();
@@ -235,12 +247,17 @@ function ReviewPage({
 
   useReviewKeys(desktop && !done, () => void add());
 
-  // 11g: the balance card (components/statements/balance-card.tsx): the bank's balance against
-  // the app's. It sits after the summary on a phone and leads the column beside it on the Mac,
-  // in the review, with nothing to add, and once done.
-  const balanceCard: React.ReactNode = null;
-
   const none = nothingToAdd(view, statement);
+  // After the summary on a phone; at the top of the column beside the rows on the Mac.
+  const balanceCard = (
+    <BalanceCard
+      review={review}
+      view={view}
+      settled={!busy && !fetching}
+      open={done || none !== null}
+      month={month}
+    />
+  );
   const showAdd = !done && !none;
   const addPanel = showAdd ? (
     <AddPanel
@@ -279,7 +296,7 @@ function ReviewPage({
                 size="sm"
                 className="text-primary"
                 disabled={busy}
-                onClick={() => (hasChoices(choices) ? setLeaving(true) : onAnotherFile())}
+                onClick={() => (hasOpenChoices(choices, view) ? setLeaving(true) : onAnotherFile())}
               >
                 Another file
               </Button>
@@ -405,13 +422,15 @@ function ReviewPage({
         destructive
         onConfirm={onAnotherFile}
       />
-      {adding !== null || (showAdd && view.ticked.length > 0) ? (
+      {adding !== null || view.ticked.length > 0 || hasOpenChoices(choices, view) ? (
         <PaneLeaveGuard
           path="/statements"
           description={
             adding !== null
               ? 'The rows are still being added. Leaving now may leave some of them out.'
-              : `${view.ticked.length === 1 ? 'The ticked row isn’t' : `The ${view.ticked.length} ticked rows aren’t`} in the app yet. You can import the statement again later.`
+              : view.ticked.length === 0
+                ? 'The categories, ticks and answers you gave for this statement will be lost.'
+                : `${view.ticked.length === 1 ? 'The ticked row isn’t' : `The ${view.ticked.length} ticked rows aren’t`} in the app yet. You can import the statement again later.`
           }
         />
       ) : null}

@@ -1,6 +1,11 @@
-import { lastDayOfMonth, type LiveMonthDetail, type TallyAccountRow } from '@mm/core';
+import {
+  lastDayOfMonth,
+  type CoveredGap,
+  type LiveMonthDetail,
+  type TallyAccountRow,
+} from '@mm/core';
 import { clsx } from 'clsx';
-import { CheckIcon } from 'lucide-react';
+import { CheckIcon, FileSpreadsheetIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -16,12 +21,14 @@ import {
   actualFromInput,
   closeHref,
   differenceText,
+  importHref,
   inputFromActual,
   isCardRow,
   shownBalance,
 } from '@/lib/month-close';
 import { scrollToSection } from '@/lib/month-close-view';
 import { useRowSave } from '@/lib/use-row-save';
+import { CoveredGapNote } from './covered-gap';
 import { CloseSectionShell } from './section-shell';
 
 /** The rows that need (or have) an actual balance: open at the month's end, or already entered. */
@@ -85,6 +92,7 @@ export function BalanceSection({ detail }: { detail: LiveMonthDetail }) {
               row={r}
               account={byId.get(r.accountId)}
               month={detail.month}
+              covered={detail.coveredGaps?.find((g) => g.accountId === r.accountId)}
             />
           ))}
         </ul>
@@ -97,10 +105,13 @@ function BalanceRow({
   row,
   account,
   month,
+  covered,
 }: {
   row: TallyAccountRow;
   account: AccountWithBalance | undefined;
   month: string;
+  /** The later entry that already holds the row's gap (SPEC v0.58). */
+  covered: CoveredGap | undefined;
 }) {
   const money = useMoney();
   const saveSnapshots = useSaveSnapshots(month);
@@ -237,24 +248,38 @@ function BalanceRow({
           <span className="ml-auto tabular-nums">{shown(row.actual!)}</span>
         </p>
       ) : (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-subhead">
-          <Link
-            to={closeHref(month, 'gaps')}
-            replace
-            preventScrollReset
-            onClick={() => scrollToSection('gaps')}
-            className="relative text-destructive underline-offset-4 tap-target hover:underline"
-          >
-            {differenceText(row, row.actual!, money)} · see Gaps
-          </Link>
-          <span className="text-muted-foreground">
-            {card ? 'Outstanding' : 'Actual'}{' '}
-            <span className="text-foreground tabular-nums">{shown(row.actual!)}</span>, expected{' '}
-            <span className="tabular-nums">{shown(row.expected)}</span>
-          </span>
-        </div>
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-subhead">
+            <Link
+              to={closeHref(month, 'gaps')}
+              replace
+              preventScrollReset
+              onClick={() => scrollToSection('gaps')}
+              className="relative text-destructive underline-offset-4 tap-target hover:underline"
+            >
+              {differenceText(row, row.actual!, money)} · see Gaps
+            </Link>
+            <span className="text-muted-foreground">
+              {card ? 'Outstanding' : 'Actual'}{' '}
+              <span className="text-foreground tabular-nums">{shown(row.actual!)}</span>, expected{' '}
+              <span className="tabular-nums">{shown(row.expected)}</span>
+            </span>
+          </div>
+          {covered ? <CoveredGapNote month={month} row={row} covered={covered} /> : null}
+        </>
       )}
-      {/* Phases 11–12: "Import statement" goes here, after the balance. */}
+      {/* An offer, never a reminder; a balance that matches needs none. */}
+      {(row.type === 'bank' || row.type === 'credit_card') && row.unaccounted !== 0 ? (
+        <Link
+          to={importHref(month, row.accountId)}
+          // The link is part of the row, so leaving the field for it didn't save what was typed.
+          onClick={() => (editing ? commitTyped(false) : undefined)}
+          className="relative inline-flex items-center gap-1.5 text-subhead text-primary tap-target underline-offset-4 hover:underline"
+        >
+          <FileSpreadsheetIcon aria-hidden className="size-4" />
+          Import statement<span className="sr-only"> for {row.name}</span>
+        </Link>
+      ) : null}
     </li>
   );
 }

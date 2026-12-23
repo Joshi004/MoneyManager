@@ -89,10 +89,13 @@ JOIN transaction_labels tl ON tl.transaction_id = f.id AND tl.deleted_at IS NULL
 JOIN labels l ON l.id = tl.label_id AND l.deleted_at IS NULL
 GROUP BY 1, 2`;
 
+/** Stored with the tally of the first live month after imported ones (SPEC v0.59). */
+const START_CORRECTED_SQL = `json_extract(figures_json, '$.totals.startCorrected')`;
+
 const CLOSES_SQL = `SELECT month, kind, status, combined_into AS combinedInto, total_cash AS totalCash,
   income, counted_expense AS countedExpense, net_invested AS netInvested, invested,
   unaccounted_spend AS unaccountedSpend, asset_value AS assetValue, fx_effect AS fxEffect,
-  market_gain AS marketGain, notes
+  market_gain AS marketGain, ${START_CORRECTED_SQL} AS startCorrected, notes
 FROM month_closes WHERE deleted_at IS NULL`;
 
 const FIRST_MONTH_SQL = `SELECT MIN(m) AS first FROM (

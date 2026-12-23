@@ -263,8 +263,13 @@ export const NW_DRIVERS = [
   { key: 'market', name: 'Market', color: 'var(--wealth-stocks)' },
   { key: 'currency', name: 'Currency', color: 'var(--chart-4)' },
   { key: 'unaccounted', name: 'Unaccounted', color: 'var(--over)' },
+  { key: 'start', name: 'Starting balances corrected', color: 'var(--chart-7)' },
   { key: 'other', name: 'Other changes', color: 'var(--chart-other)' },
 ] as const;
+
+/** The drivers a chart shows: Starting balances corrected only when a month has it (v0.59). */
+export const driversOf = (points: readonly Pick<NetWorthPoint, 'start'>[]) =>
+  NW_DRIVERS.filter((d) => d.key !== 'start' || points.some((p) => p.start));
 
 export type NwDriver = (typeof NW_DRIVERS)[number]['key'];
 

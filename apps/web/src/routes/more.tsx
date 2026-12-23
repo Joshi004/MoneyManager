@@ -13,9 +13,17 @@ import {
 } from 'lucide-react';
 import { LargeTitleHeader } from '@/components/page-header';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
-import { formatUpdatedAgo, useJobs, useMonths, useSettings, useSyncStatus } from '@/data';
+import {
+  formatUpdatedAgo,
+  useJobs,
+  useMonths,
+  useOutboxStatus,
+  useSettings,
+  useSyncStatus,
+} from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { jobsSummary } from '@/lib/more';
+import { attentionText, countOf, setSyncSheet } from '@/lib/sync';
 import { backupShortLine, backupStatus } from '@/lib/setup-pages';
 import { cn } from '@/lib/utils';
 
@@ -37,17 +45,20 @@ export function MorePage() {
   const jobs = useJobs();
   const settings = useSettings();
   const { updatedAt, now, fetching, online, refresh } = useSyncStatus();
+  const { count, attention, sending } = useOutboxStatus();
 
   const backup = backupStatus(settings.data?.lastBackupAt, now);
   const last = addMonths(currentMonth(), -1);
   const toClose = months.data?.find((m) => m.month === last)?.status === 'open';
+  const refused = countOf(attention);
+  const waiting = count > 0 ? `${count} waiting` : null;
   const updated = !online
-    ? 'Offline'
-    : fetching
-      ? 'Updating…'
-      : updatedAt === null
-        ? null
-        : `Updated ${formatUpdatedAgo(updatedAt, now)}`;
+    ? ['Offline', waiting].filter(Boolean).join(' · ')
+    : sending && count > 0
+      ? `Sending ${count}…`
+      : fetching
+        ? 'Updating…'
+        : (waiting ?? (updatedAt === null ? null : `Updated ${formatUpdatedAgo(updatedAt, now)}`));
 
   return (
     <div className="space-y-6">
@@ -126,11 +137,19 @@ export function MorePage() {
         />
         <Row
           onClick={() => {
-            if (online && !fetching) void refresh();
+            // Offline, or with an entry to decide on, the sheet says what waits.
+            if (!online || refused > 0) setSyncSheet(true);
+            else if (!fetching) void refresh();
           }}
           icon={<Tile icon={RefreshCwIcon} spin={fetching} />}
-          title="Refresh"
-          detail={updated}
+          title="Sync now"
+          detail={
+            refused > 0 ? (
+              <span className="font-medium text-warning">{attentionText(refused)}</span>
+            ) : (
+              updated
+            )
+          }
           chevron={false}
         />
       </GroupedList>

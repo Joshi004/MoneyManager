@@ -419,6 +419,11 @@ export const accountSnapshots = sqliteTable(
     source: text('source', { enum: ['manual', 'statement', 'import'] })
       .notNull()
       .default('manual'),
+    /**
+     * The live starting balance beside the cash sheet's figure (SPEC §6.1, v0.59): the next month
+     * opens from it. The import never writes it, so a re-run keeps it.
+     */
+    correctedBalance: integer('corrected_balance'),
     importBatchId: text('import_batch_id'),
     ...timestamps,
   },

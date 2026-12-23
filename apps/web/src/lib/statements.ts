@@ -116,10 +116,11 @@ export interface Choices {
 }
 export const NO_CHOICES: Choices = { edits: {}, unticked: {}, decisions: {} };
 
-export const hasChoices = (c: Choices) =>
-  Object.keys(c.edits).length > 0 ||
-  Object.values(c.unticked).some(Boolean) ||
-  Object.keys(c.decisions).length > 0;
+/** Whether leaving would lose something: a choice for a row that is still open. */
+export const hasOpenChoices = (c: Choices, view: Pick<ReviewView, 'toAdd' | 'toCheck'>) =>
+  [...view.toAdd, ...view.toCheck].some(
+    ({ key }) => c.edits[key] || c.unticked[key] || c.decisions[key],
+  );
 
 /** The draft with the owner's changes, holding only what its type records. */
 export function withEdits(draft: StatementDraft, edits: Partial<StatementDraft> = {}) {
@@ -250,10 +251,14 @@ export function viewReview(
 
 /**
  * For the balance (`align`): the matching with the owner's "Same transaction" applied, and the
- * keys of the rows whose Add changes the balance.
+ * keys of the rows whose Add changes the balance. A possible match that isn't decided counts as
+ * the same payment too: it probably is, and listed as both a row to add and a transaction not on
+ * the statement it would only add two lines that cancel out.
  */
 export function forAlign(review: Review, view: ReviewView) {
-  const same = new Set(view.toCheck.filter((v) => v.decision === 'same').map((v) => v.key));
+  const same = new Set(
+    view.toCheck.filter((v) => v.r.state === 'possible' && v.decision !== 'new').map((v) => v.key),
+  );
   const rows = review.reconciliation.rows.map((r): ReconciledRow =>
     r.state === 'possible' && same.has(r.row.key)
       ? { state: 'matched', row: r.row, transactionId: r.transactionId, by: 'amount' }

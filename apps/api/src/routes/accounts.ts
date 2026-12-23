@@ -6,9 +6,11 @@ import {
   ResetBalanceSchema,
   ResetBalanceUndoSchema,
   accountBalanceAt,
+  addMonths,
   balanceReset,
   balancesFor,
   conflict,
+  lockedSince,
   monthLabel,
   newId,
   notFound,
@@ -183,7 +185,11 @@ async function loadBalanceFacts(db: Db, account: AccountRow) {
         ),
       ),
     db
-      .select({ month: accountSnapshots.month, balance: accountSnapshots.balance })
+      .select({
+        month: accountSnapshots.month,
+        balance: accountSnapshots.balance,
+        corrected: accountSnapshots.correctedBalance,
+      })
       .from(accountSnapshots)
       .where(and(eq(accountSnapshots.accountId, account.id), isNull(accountSnapshots.deletedAt))),
     db
@@ -193,6 +199,13 @@ async function loadBalanceFacts(db: Db, account: AccountRow) {
   ]);
   return { account, transactions: txns, snapshots, closes };
 }
+
+/** Store an imported account's live starting balance; null takes it away (SPEC §6.1, v0.59). */
+const setStart = (db: Db, accountId: string, month: string, balance: number | null, now: string) =>
+  db
+    .update(accountSnapshots)
+    .set({ correctedBalance: balance, updatedAt: now })
+    .where(and(eq(accountSnapshots.accountId, accountId), eq(accountSnapshots.month, month)));
 
 /** The balance at the end of a date, split as Reset balance would (SPEC §6.1, v0.54). */
 accountsRoute.get('/:id/balance', validate('query', AccountBalanceQuerySchema), async (c) => {
@@ -221,7 +234,7 @@ accountsRoute.post('/:id/value', validate('json', ResetBalanceSchema), async (c)
     );
   }
   const at = accountBalanceAt({ ...(await loadBalanceFacts(db, account)), date });
-  const { openingChange, adjustment, problem } = balanceReset({
+  const { openingChange, start, adjustment, problem } = balanceReset({
     accountType: account.type,
     at,
     target: balance,
@@ -234,7 +247,7 @@ accountsRoute.post('/:id/value', validate('json', ResetBalanceSchema), async (c)
       'expectedLedger',
     );
   }
-  if (openingChange === 0 && !adjustment) {
+  if (openingChange === 0 && !adjustment && !start) {
     throw validationError('The account already has this balance', 'balance');
   }
   if (problem) throw conflict(problem.message, 'balance');
@@ -246,8 +259,10 @@ accountsRoute.post('/:id/value', validate('json', ResetBalanceSchema), async (c)
     .set({ openingBalance, updatedAt: now })
     .where(and(eq(accounts.id, account.id), eq(accounts.openingBalance, account.openingBalance)));
   if (!adjustment) {
-    await corrected;
-    const result: ResetBalanceResult = { openingChange, openingBalance, transaction: null };
+    await db.batch(
+      start ? [corrected, setStart(db, account.id, start.month, start.balance, now)] : [corrected],
+    );
+    const result: ResetBalanceResult = { openingChange, openingBalance, start, transaction: null };
     return c.json(result, 201);
   }
 
@@ -278,16 +293,17 @@ accountsRoute.post('/:id/value', validate('json', ResetBalanceSchema), async (c)
   });
   await db.batch(openingChange === 0 ? [recorded] : [recorded, corrected]);
   const transaction = (await loadTransaction(db, id))!;
-  const result: ResetBalanceResult = { openingChange, openingBalance, transaction };
+  const result: ResetBalanceResult = { openingChange, openingBalance, start, transaction };
   return c.json(result, 201);
 });
 
 /**
- * Undo a reset: deletes its adjustment and takes the correction off the opening balance. Refused
+ * Undo a reset: deletes its adjustment and takes the correction off the opening balance and off an
+ * imported account's live starting balance (which never comes with an adjustment). Refused
  * (409) when either was changed since, or when a month locked since rests on them.
  */
 accountsRoute.post('/:id/value/undo', validate('json', ResetBalanceUndoSchema), async (c) => {
-  const { transactionId, openingChange, openingBalance } = c.req.valid('json');
+  const { transactionId, openingChange, openingBalance, start } = c.req.valid('json');
   const db = getDb(c.env.DB);
   const account = await findAccount(db, c.req.param('id'));
   const now = nowIso();
@@ -295,18 +311,28 @@ accountsRoute.post('/:id/value/undo', validate('json', ResetBalanceUndoSchema), 
     .update(accounts)
     .set({ openingBalance: openingBalance - openingChange, updatedAt: now })
     .where(and(eq(accounts.id, account.id), eq(accounts.openingBalance, openingBalance)));
-  if (openingChange !== 0) {
+  if (openingChange !== 0 || start) {
     if (account.openingBalance !== openingBalance) {
       throw conflict(
         `${account.name}'s starting balance was changed since, so nothing was undone.`,
       );
     }
-    const blocker = openingBlocker(await loadBalanceFacts(db, account));
+    const facts = await loadBalanceFacts(db, account);
+    const stored = facts.snapshots.find((s) => s.month === start?.month);
+    if (start && stored?.corrected !== start.balance) {
+      throw conflict(
+        `${account.name}'s starting balance was changed since, so nothing was undone.`,
+      );
+    }
+    const blocker =
+      openingBlocker(facts) ?? (start && lockedSince(facts.closes, addMonths(start.month, 1)));
     if (blocker) {
       throw conflict(`${monthLabel(blocker)} was locked since, so nothing was undone.`);
     }
     if (transactionId === null) {
-      await restored;
+      await db.batch(
+        start ? [restored, setStart(db, account.id, start.month, start.previous, now)] : [restored],
+      );
       return c.body(null, 204);
     }
   }

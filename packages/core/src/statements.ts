@@ -10,6 +10,7 @@ import {
   DateSchema,
   IdSchema,
   MinorSchema,
+  MonthSchema,
   TransactionCreateSchema,
   UpdateValueSchema,
   type Transaction,
@@ -230,13 +231,18 @@ export interface AccountBalanceAt {
   startOffset: number;
   /** The latest actual balance recorded for a month before `date`'s, if any (SPEC v0.56). */
   anchor: { month: string; balance: number } | null;
-  /** No actual balance, no adjustment and no locked live month: the sheet asks which part. */
+  /**
+   * Nothing in the app has checked it: no actual balance, adjustment or lock in a live month, and
+   * no corrected starting balance (SPEC v0.59). The sheet then asks which part the difference is.
+   */
   neverChecked: boolean;
+  /** The cash sheet's figure the first live month opens from, while a reset may correct it. */
+  sheet: SheetBalance | null;
   /** The state of `date`'s month. */
   month: LedgerMonthState;
   /**
    * The live month (`YYYY-MM`) that keeps the opening balance from changing, or null: a locked one
-   * that opens from it, or an open one that does and has a gap of its own (`openingBlocker`).
+   * that opens from it, or an open one that does or has a gap not recorded yet (`openingBlocker`).
    */
   openingBlockedBy: string | null;
   /** Confirmed transactions on the account after `date`. */
@@ -248,6 +254,18 @@ export interface AccountBalanceAt {
   adjustments: { id: string; date: string; effect: number; note: string | null }[];
 }
 
+/** An imported account's last month-end balance in the cash sheet (SPEC v0.59). */
+export interface SheetBalance {
+  month: string;
+  /** The sheet's own figure. */
+  balance: number;
+  /** What the first live month opens from instead, once corrected. */
+  corrected: number | null;
+  /** What the app has between that month's end and `date`: a balance on `date` means it was
+   * `balance − flows` then. */
+  flows: number;
+}
+
 // ---------- POST /api/accounts/:id/value (Reset balance) and its undo ----------
 
 export const RESET_MODES = ['auto', 'opening'] as const;
@@ -256,7 +274,7 @@ export type ResetMode = (typeof RESET_MODES)[number];
 /**
  * Reset balance: the account's right balance at the end of `date` (signed: a card's debt is
  * negative) and why. `auto` corrects the opening balance by the starting offset and records the
- * rest as one adjustment; `opening` corrects the opening balance by the whole difference (an
+ * rest as one adjustment; `opening` corrects the starting balance by the whole difference (an
  * account never checked before, or a date in an imported month).
  */
 export const ResetBalanceSchema = UpdateValueSchema.extend({
@@ -266,27 +284,40 @@ export const ResetBalanceSchema = UpdateValueSchema.extend({
 });
 export type ResetBalanceInput = z.input<typeof ResetBalanceSchema>;
 
+/** The live starting balance of an imported account, as a reset sets it (SPEC v0.59). */
+const StartCorrectionSchema = z.object({
+  /** The imported month at whose end it holds; the next month opens from it. */
+  month: MonthSchema,
+  balance: MinorSchema,
+  /** The corrected balance before the reset, or null when the sheet's figure held. */
+  previous: MinorSchema.nullable(),
+});
+export type StartCorrection = z.infer<typeof StartCorrectionSchema>;
+
 /** 201: what was recorded. */
 export interface ResetBalanceResult {
   /** Added to the opening balance, signed; 0 when it didn't change. */
   openingChange: number;
   /** The opening balance now. */
   openingBalance: number;
+  /** The imported account's live starting balance, when the reset set it. */
+  start: StartCorrection | null;
   /** The adjustment, or null when the starting balance explained everything. */
   transaction: Transaction | null;
 }
 
 /**
  * Undo (204): the figures of ResetBalanceResult, with the transaction's id. 409 when the
- * adjustment was edited or deleted since, or the opening balance is no longer `openingBalance`.
+ * adjustment was edited or deleted since, or the opening or the live starting balance changed.
  */
 export const ResetBalanceUndoSchema = z
   .object({
     transactionId: IdSchema.nullable(),
     openingChange: MinorSchema,
     openingBalance: MinorSchema,
+    start: StartCorrectionSchema.nullable().default(null),
   })
-  .refine((v) => v.transactionId !== null || v.openingChange !== 0, {
+  .refine((v) => v.transactionId !== null || v.openingChange !== 0 || v.start !== null, {
     message: 'Nothing to undo',
   });
 export type ResetBalanceUndo = z.input<typeof ResetBalanceUndoSchema>;
@@ -294,7 +325,7 @@ export type ResetBalanceUndo = z.input<typeof ResetBalanceUndoSchema>;
 // ---------- PUT /api/months/:month/snapshots ----------
 
 /**
- * MonthSnapshotsSchema with an optional source per balance: `statement` for one taken from an
+ * Actual month-end balances, each with an optional source: `statement` for one taken from an
  * imported statement, `manual` when left out.
  */
 export const MonthSnapshotsPutSchema = z.object({

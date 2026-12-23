@@ -30,6 +30,9 @@ export function useCountOpenPanel(isOpen: boolean): void {
   }, [isOpen]);
 }
 
+/** Outside React: whether a panel is open now. */
+export const isAnyPanelOpen = () => open > 0;
+
 export function useAnyPanelOpen(): boolean {
   return useSyncExternalStore(
     subscribe,

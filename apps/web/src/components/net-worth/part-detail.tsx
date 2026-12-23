@@ -272,8 +272,35 @@ export function BridgePartDetail({
         </>
       );
       break;
+    case 'start':
+      body = (
+        <>
+          {note(
+            `The cash sheet’s balances weren’t all right. ${monthLabel(month)} opens from the corrected ones: not income, spending or a gain.`,
+          )}
+          <GroupedList>
+            {b.start.map((a) => (
+              <Row
+                key={a.accountId}
+                icon={logo(a.accountId, a.name)}
+                title={a.name}
+                detail={
+                  a.sheet === null
+                    ? 'Not on the cash sheet'
+                    : `${whole(a.sheet)} → ${whole(a.opening)}`
+                }
+                value={amount(a.opening - (a.sheet ?? 0))}
+              />
+            ))}
+          </GroupedList>
+        </>
+      );
+      break;
     case 'other': {
-      const opened = openedInMonth(accounts.data ?? [], month);
+      // One listed under Starting balances corrected isn't here too.
+      const opened = openedInMonth(accounts.data ?? [], month).filter(
+        (a) => !b.start.some((s) => s.accountId === a.id),
+      );
       const draft = b.other?.draftDifference ?? 0;
       body =
         opened.length === 0 && draft === 0 ? (
