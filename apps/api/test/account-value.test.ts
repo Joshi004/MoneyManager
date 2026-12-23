@@ -299,6 +299,85 @@ describe('Reset balance', () => {
     expect(await figures()).toEqual(before);
   });
 
+  describe('on 5 January with December open and November’s balance known', () => {
+    // CURRENT plays January, LAST December (open, live), PREV November (imported).
+    const JANUARY_5 = `${CURRENT}-05`;
+    async function december() {
+      const a = await createAccount({ openingBalance: 0, openingDate: `${PREV}-01` });
+      for (const [date, amount] of [
+        [`${PREV}-10`, 1_000_00],
+        [IN_LAST, 2_000_00],
+        [`${CURRENT}-02`, 500_00],
+      ] as const) {
+        const body = { type: 'expense', accountId: a.id, amount, categoryId: categoryId('Food') };
+        await createTxn({ ...body, date });
+      }
+      await importMonth(PREV);
+      await importSnapshot(a.id, PREV, 60_000_00);
+      return a;
+    }
+    const month = async (m: string) => (await api('GET', `/months/${m}`)).body;
+    const spent = async (m: string) =>
+      (await api<SpendingResponse>('GET', `/spending?month=${m}`)).body.total;
+    const closeDecember = (id: string, balance: number) =>
+      api('PUT', `/months/${LAST}/snapshots`, { balances: [{ accountId: id, balance }] });
+
+    it('a wrong start only: nothing is spent, and December then closes without a gap', async () => {
+      const a = await december();
+      const before = { december: await month(LAST), spent: await spent(CURRENT) };
+      const res = await update(a.id, { date: JANUARY_5, balance: 57_500_00, note: 'Bank app' });
+      expect(res.body).toMatchObject({ openingChange: 61_000_00, transaction: null });
+      expect({ december: await month(LAST), spent: await spent(CURRENT) }).toEqual(before);
+      expect(await rowOf(CURRENT, a.id)).toMatchObject({
+        opening: 58_000_00,
+        expected: 57_500_00,
+      });
+
+      await closeDecember(a.id, 58_000_00);
+      expect((await rowOf(LAST, a.id)).unaccounted).toBe(0);
+      expect((await api('POST', `/months/${LAST}/lock`, {})).status).toBe(200);
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(57_500_00);
+      expect(await balanceOf(a.id)).toBe(57_500_00);
+    });
+
+    it('money missing in January: counted there once, December closes without a gap', async () => {
+      const a = await december();
+      const res = await update(a.id, { date: JANUARY_5, balance: 57_200_00, note: 'Cash' });
+      expect(res.body).toMatchObject({
+        openingChange: 61_000_00,
+        transaction: { type: 'expense', amount: 300_00, date: JANUARY_5 },
+      });
+      await closeDecember(a.id, 58_000_00);
+      expect((await rowOf(LAST, a.id)).unaccounted).toBe(0);
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(57_200_00);
+      expect(await balanceOf(a.id)).toBe(57_200_00);
+      expect([await spent(LAST), await spent(CURRENT)]).toEqual([2_000_00, 800_00]);
+    });
+
+    it('money missing in December: twice if recorded at its close too, once the reset’s goes', async () => {
+      const a = await december();
+      const res = await update(a.id, { date: JANUARY_5, balance: 57_200_00, note: 'Cash' });
+      await closeDecember(a.id, 57_700_00);
+      expect((await rowOf(LAST, a.id)).unaccounted).toBe(300_00);
+      // December's balance alone already takes the gap out of what January expects.
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(56_900_00);
+      expect(await balanceOf(a.id)).toBe(57_200_00);
+
+      // Known limit (SPEC §6.1, v0.56): recorded in both months, ₹300 too low everywhere.
+      await api('POST', `/months/${LAST}/adjustments`, { accountId: a.id });
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(56_900_00);
+      expect(await balanceOf(a.id)).toBe(56_900_00);
+      expect([await spent(LAST), await spent(CURRENT)]).toEqual([2_300_00, 800_00]);
+
+      // Deleting the reset's adjustment leaves the gap in December only, and all is right.
+      await api('DELETE', `/transactions/${res.body.transaction!.id}`);
+      expect((await rowOf(LAST, a.id)).unaccounted).toBe(0);
+      expect((await rowOf(CURRENT, a.id)).expected).toBe(57_200_00);
+      expect(await balanceOf(a.id)).toBe(57_200_00);
+      expect([await spent(LAST), await spent(CURRENT)]).toEqual([2_300_00, 500_00]);
+    });
+  });
+
   it('asks an account never checked which part it is', async () => {
     const card = await createAccount({
       name: 'Card',

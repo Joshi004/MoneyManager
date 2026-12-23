@@ -5,9 +5,11 @@
  *
  * - **The starting balance is off.** The month tally opens from the previous month's actual
  *   balance (`tally.ts`), the present balance from the opening balance plus every transaction.
- *   Where the two disagree at that month's end, the opening balance is corrected. No month, tally,
- *   spending or stats figure changes.
- * - **The rest** is one adjustment that day, exactly like a month-end gap (§6.4).
+ *   Where the ledger disagrees with the account's latest actual balance before the date's month
+ *   (the anchor, v0.56), the opening balance is corrected. No spending or stats figure changes,
+ *   and no month that opens from an actual balance.
+ * - **The rest**, everything since the anchor, is one adjustment that day, exactly like a
+ *   month-end gap (§6.4).
  *
  * `accountBalanceAt` reads the facts, `balanceReset` says what would be recorded: the API and the
  * sheet's preview use the same two functions, so what is announced is what is saved.
@@ -85,14 +87,18 @@ export function openingBlocker(
 export function accountBalanceAt(input: AccountBalanceAtInput): AccountBalanceAt {
   const { account, snapshots, closes, date } = input;
   const month = monthOf(date);
-  const previous = addMonths(month, -1);
   const live = input.transactions.filter(countsTowardBalance);
 
   const ledger = accountBalance(account, live, date);
-  const snapshot = snapshots.find((s) => s.month === previous);
-  const anchor = snapshot ? { month: previous, balance: snapshot.balance } : null;
+  const anchor = snapshots
+    .filter((s) => s.month < month)
+    .reduce<AccountBalanceAt['anchor']>(
+      (latest, { month: m, balance }) =>
+        latest && latest.month > m ? latest : { month: m, balance },
+      null,
+    );
   const startOffset = anchor
-    ? accountBalance(account, live, lastDayOfMonth(previous)) - anchor.balance
+    ? accountBalance(account, live, lastDayOfMonth(anchor.month)) - anchor.balance
     : 0;
 
   const adjustments = live.filter((t) => t.isAdjustment);
@@ -107,7 +113,7 @@ export function accountBalanceAt(input: AccountBalanceAtInput): AccountBalanceAt
     anchor,
     neverChecked: snapshots.length === 0 && adjustments.length === 0 && !lockedLive,
     month: monthState(closes.find((c) => c.month === month)),
-    openingBlockedBy: openingBlocker(input, startOffset === 0 ? null : previous),
+    openingBlockedBy: openingBlocker(input, startOffset === 0 ? null : (anchor?.month ?? null)),
     laterCount: live.filter((t) => t.date > date).length,
     adjustments: adjustments
       .filter((t) => t.date <= date && (!anchor || monthOf(t.date) > anchor.month))

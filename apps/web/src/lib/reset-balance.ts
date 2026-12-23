@@ -2,8 +2,8 @@
  * Reset balance in words (SPEC §6.1, v0.54): the sheet's preview says what will be recorded, the
  * toast what was. The figures come from core's `balanceReset` or the API's answer.
  */
-import type { Account, AccountBalanceAt } from '@mm/core';
-import { addMonths, isTotalCashType, monthOf } from '@mm/core';
+import type { Account, AccountBalanceAt, MonthListItem } from '@mm/core';
+import { isTotalCashType, monthOf } from '@mm/core';
 import { shortDate } from './dates';
 import { shownBalance } from './month-close';
 
@@ -53,14 +53,20 @@ export function startText(
 }
 
 /**
- * The month to close first when a wrong start can't be told from missing money: the account was
- * open before the date's month, but that month's end has no actual balance. Null otherwise.
+ * The first live month still open between the account's latest actual balance (its opening month
+ * without one) and the date's month: money missing since then may belong to it. Null when there
+ * is none, or for an account that was never checked (the sheet asks instead).
  */
-export function missingAnchorMonth(
+export function firstOpenMonth(
   account: Pick<Account, 'openingDate'>,
   at: Pick<AccountBalanceAt, 'date' | 'month' | 'anchor' | 'neverChecked'>,
+  months: readonly Pick<MonthListItem, 'month' | 'status' | 'kind'>[],
 ): string | null {
-  const month = monthOf(at.date);
-  if (at.month !== 'open' || at.anchor || at.neverChecked) return null;
-  return account.openingDate < `${month}-01` ? addMonths(month, -1) : null;
+  if (at.month !== 'open' || at.neverChecked) return null;
+  const from = monthOf(account.openingDate);
+  const open = months
+    .filter((m) => m.status === 'open' && m.kind === 'full' && m.month < monthOf(at.date))
+    .filter((m) => m.month >= from && (!at.anchor || m.month > at.anchor.month))
+    .map((m) => m.month);
+  return open.sort()[0] ?? null;
 }

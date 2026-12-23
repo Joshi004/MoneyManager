@@ -216,19 +216,22 @@ test('dates and months: later transactions, the day it opened, a month that keep
   await expect(page).toHaveURL(new RegExp(`/months/${month(-1)}`));
 });
 
-test('a month without a closing balance is said, with the way to close it', async ({ page }) => {
+test('a month still open in between is said, with the way to close it; it does not block', async ({
+  page,
+}) => {
   const id = await createAccount(page, {
     name: 'E2E Reset Unclosed',
-    openingBalance: 1_000_00,
-    openingDate: `${month(-2)}-01`,
+    openingDate: `${month(-1)}-01`,
   });
+  // The latest actual balance is two months back; last month isn't closed.
   await closeAt(page, id, { [month(-2)]: 1_000_00 });
   const dialog = await openReset(page, id);
   await dialog.getByLabel('Balance', { exact: true }).fill('900');
   await expect(dialog.getByTestId('value-preview')).toHaveText(
-    '₹100 recorded as unaccounted spending.',
+    'Starting balance corrected by ₹1,000. ₹100 recorded as unaccounted spending.',
   );
-  await expect(dialog.getByTestId('value-unclosed')).toContainText('has no closing balance');
+  await expect(dialog.getByRole('button', { name: 'Reset balance' })).toBeEnabled();
+  await expect(dialog.getByTestId('value-unclosed')).toContainText('isn’t closed yet');
   await expect(dialog.getByTestId('value-unclosed').getByRole('link')).toHaveAttribute(
     'href',
     `/months/${month(-1)}/close`,

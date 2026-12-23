@@ -25,6 +25,7 @@ import { Input, Label, Textarea } from '@/components/ui/input';
 import {
   ApiError,
   useAccountBalance,
+  useMonths,
   useResetBalance,
   useUndoResetBalance,
   type AccountWithBalance,
@@ -33,7 +34,7 @@ import { cardAmount } from '@/lib/accounts';
 import { monthLabel, shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { actualFromInput, closeHref, inputFromActual } from '@/lib/month-close';
-import { missingAnchorMonth, resetText, startText } from '@/lib/reset-balance';
+import { firstOpenMonth, resetText, startText } from '@/lib/reset-balance';
 import { useDirty } from '@/lib/use-dirty';
 
 /** What a caller already knows, e.g. from a statement. The balance is signed: a debt is negative. */
@@ -319,7 +320,8 @@ function Preview({
 }) {
   const money = useMoney();
   const { label, minor } = cardAmount(account.type === 'credit_card', at.ledger);
-  const unclosed = reset?.adjustment ? missingAnchorMonth(account, at) : null;
+  const months = useMonths();
+  const unclosed = reset?.adjustment ? firstOpenMonth(account, at, months.data ?? []) : null;
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -354,12 +356,12 @@ function Preview({
         ) : null}
         {unclosed ? (
           <p className="text-footnote text-muted-foreground" data-testid="value-unclosed">
-            {monthLabel(unclosed)} has no closing balance for this account, so all of it counts in{' '}
-            {monthLabel(monthOf(at.date))}. If the starting balance may be off,{' '}
+            {monthLabel(unclosed)} isn’t closed yet. If part of this is from then,{' '}
             <Link to={closeHref(unclosed)} replace className={LINK}>
               close {monthLabel(unclosed)}
             </Link>{' '}
-            first.
+            first: recorded now, all of it counts in {monthLabel(monthOf(at.date))}, and that part
+            again if you record it at the close.
           </p>
         ) : null}
       </div>
@@ -390,9 +392,9 @@ function ImportedNote({
   const money = useMoney();
   const month = monthOf(at.date);
   const next = addMonths(month, 1);
-  // The next month's anchor is this month's recorded balance.
+  // The next month's anchor is this month's recorded balance, when it has one.
   const { data } = useAccountBalance(account.id, `${next}-01`);
-  if (!data?.anchor) return null;
+  if (data?.anchor?.month !== month) return null;
   const off = data.startOffset + openingChange;
   if (off === 0) return null;
   const shown = (balance: number) => {

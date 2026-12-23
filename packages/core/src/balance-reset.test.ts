@@ -10,6 +10,7 @@ import {
 import { STARTER_CATEGORIES, UNACCOUNTED_ID, VALUE_CHANGE_ID } from './categories';
 import type { AccountType } from './schemas';
 import type { ResetMode } from './statements';
+import { addMonths } from './dates';
 import { computeTally, type MonthTally } from './tally';
 
 // Phase 11e (SPEC §6.1, v0.54). Synthetic data only; December 2026 is the open month.
@@ -103,7 +104,6 @@ function applied(
 function tally(input: AccountBalanceAtInput, month: string): MonthTally {
   const snapshotsOf = (m: string) =>
     new Map(input.snapshots.filter((s) => s.month === m).map((s) => [A, s.balance]));
-  const previous = { '2026-11': '2026-10', '2026-12': '2026-11' }[month]!;
   return computeTally({
     month,
     baseCurrency: 'INR',
@@ -125,7 +125,7 @@ function tally(input: AccountBalanceAtInput, month: string): MonthTally {
       counterBaseAmount: null,
     })),
     categories,
-    previousSnapshots: snapshotsOf(previous),
+    previousSnapshots: snapshotsOf(addMonths(month, -1)),
     snapshots: snapshotsOf(month),
     closingRates: {},
     openingRates: {},
@@ -312,6 +312,67 @@ describe('balanceReset', () => {
     expect(openingBlocker(input)).toBeNull();
   });
 
+  it('5 January with December open: the start is measured at November, the rest is January’s', () => {
+    const input = importedAccount({ date: '2027-01-05' });
+    expect(accountBalanceAt(input)).toMatchObject({
+      anchor: { month: '2026-11', balance: 5_000_00 },
+      startOffset: -5_800_00,
+      expected: 4_800_00,
+      openingBlockedBy: null,
+    });
+    expect(reset(input, 4_800_00)).toEqual({
+      openingChange: 5_800_00,
+      adjustment: null,
+      problem: null,
+    });
+    expect(reset(input, 4_500_00)).toMatchObject({
+      openingChange: 5_800_00,
+      adjustment: { type: 'expense', amount: 300_00 },
+    });
+    const after = applied(input, 4_500_00);
+    // December opens from November's actual balance either way; January opens right only now.
+    expect(tally(after, '2026-12')).toEqual(tally(input, '2026-12'));
+    expect(tally(input, '2027-01').accounts[0]!.opening).toBe(-1_000_00);
+    expect(tally(after, '2027-01').accounts[0]!).toMatchObject({
+      opening: 4_800_00,
+      expected: 4_500_00,
+    });
+  });
+
+  it('takes the latest actual balance before the month, never one in it or later', () => {
+    const snapshots = [
+      { month: '2027-01', balance: 1 },
+      { month: '2026-11', balance: 2 },
+      { month: '2026-12', balance: 3 },
+      { month: '2027-02', balance: 4 },
+    ];
+    expect(accountBalanceAt(importedAccount({ snapshots, date: '2027-01-05' })).anchor).toEqual({
+      month: '2026-12',
+      balance: 3,
+    });
+  });
+
+  it('an older anchor: a locked month after it that opens from the start still blocks', () => {
+    const input = importedAccount({ date: '2027-02-05' });
+    const locked = (month: string) => ({
+      ...input,
+      closes: [...input.closes, full(month, 'locked')],
+    });
+    // December opens from November's actual balance, January from the opening balance.
+    expect(reset(locked('2026-12'), 4_800_00).problem).toBeNull();
+    expect(reset(locked('2027-01'), 4_800_00).problem).toMatchObject({ month: '2027-01' });
+    // An open month in between has no actual balance, so no gap to hide.
+    const open = { ...input, closes: [...input.closes, full('2027-01', 'open')] };
+    expect(reset(open, 4_800_00).problem).toBeNull();
+    // November live and open, with its own gap: still protected from January.
+    const gap = importedAccount({
+      account: { id: A, openingBalance: 5_900_00, openingDate: '2026-11-01' },
+      closes: [full('2026-11', 'open')],
+      date: '2027-01-05',
+    });
+    expect(reset(gap, 4_800_00).problem).toMatchObject({ month: '2026-11' });
+  });
+
   it('afterwards the ledger and the expected balance are the target (random ledgers)', () => {
     let seed = 7;
     const rand = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
@@ -324,10 +385,11 @@ describe('balanceReset', () => {
         }),
       );
       const checked = rand(3) > 0;
+      const anchorMonth = rand(2) === 0 ? '2026-10' : '2026-11';
       const input = importedAccount({
         account: { id: A, openingBalance: rand(2_000_00) - 1_000_00, openingDate: '2026-10-01' },
         transactions,
-        snapshots: checked ? [{ month: '2026-11', balance: rand(9_000_00) - 2_000_00 }] : [],
+        snapshots: checked ? [{ month: anchorMonth, balance: rand(9_000_00) - 2_000_00 }] : [],
         date: `2026-12-${String(1 + rand(31)).padStart(2, '0')}`,
       });
       const target = rand(9_000_00) - 3_000_00;
@@ -352,12 +414,12 @@ describe('balanceReset', () => {
           openingBalance: input.account.openingBalance + openingChange,
         },
       };
-      if (checked) expect(tally(startOnly, '2026-12')).toEqual(tally(input, '2026-12'));
-      else
-        expect(tally(startOnly, '2026-12').totals).toMatchObject({
-          countedExpense: tally(input, '2026-12').totals.countedExpense,
-          income: tally(input, '2026-12').totals.income,
-        });
+      const next = addMonths(anchorMonth, 1);
+      if (checked) expect(tally(startOnly, next)).toEqual(tally(input, next));
+      expect(tally(startOnly, '2026-12').totals).toMatchObject({
+        countedExpense: tally(input, '2026-12').totals.countedExpense,
+        income: tally(input, '2026-12').totals.income,
+      });
     }
   });
 });

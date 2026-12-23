@@ -228,13 +228,16 @@ export interface AccountBalanceAt {
   expected: number;
   /** The ledger at the end of the anchor's month − the anchor's balance; 0 without an anchor. */
   startOffset: number;
-  /** The actual balance recorded for the month before `date`'s, if any. */
+  /** The latest actual balance recorded for a month before `date`'s, if any (SPEC v0.56). */
   anchor: { month: string; balance: number } | null;
   /** No actual balance, no adjustment and no locked live month: the sheet asks which part. */
   neverChecked: boolean;
   /** The state of `date`'s month. */
   month: LedgerMonthState;
-  /** The locked live month (`YYYY-MM`) that keeps the opening balance from changing, or null. */
+  /**
+   * The live month (`YYYY-MM`) that keeps the opening balance from changing, or null: a locked one
+   * that opens from it, or an open one that does and has a gap of its own (`openingBlocker`).
+   */
   openingBlockedBy: string | null;
   /** Confirmed transactions on the account after `date`. */
   laterCount: number;

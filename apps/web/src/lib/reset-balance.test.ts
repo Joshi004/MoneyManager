@@ -1,6 +1,6 @@
 import { formatMoney } from '@mm/core';
 import { describe, expect, it } from 'vitest';
-import { missingAnchorMonth, resetText, startText } from './reset-balance';
+import { firstOpenMonth, resetText, startText } from './reset-balance';
 
 const money = (minor: number, currency: string) => formatMoney(minor, currency);
 const bank = { type: 'bank', currency: 'INR' } as const;
@@ -42,13 +42,33 @@ it('startText shows a card as outstanding', () => {
   );
 });
 
-it('missingAnchorMonth: only for an account that was open the month before', () => {
-  const at = { date: '2027-01-03', month: 'open', anchor: null, neverChecked: false } as const;
-  expect(missingAnchorMonth({ openingDate: '2026-10-01' }, at)).toBe('2026-12');
-  expect(missingAnchorMonth({ openingDate: '2027-01-01' }, at)).toBeNull();
-  expect(
-    missingAnchorMonth({ openingDate: '2026-10-01' }, { ...at, neverChecked: true }),
-  ).toBeNull();
-  const anchor = { month: '2026-12', balance: 0 };
-  expect(missingAnchorMonth({ openingDate: '2026-10-01' }, { ...at, anchor })).toBeNull();
+describe('firstOpenMonth', () => {
+  const at = { date: '2027-01-05', month: 'open', anchor: null, neverChecked: false } as const;
+  const item = (month: string, status: 'open' | 'locked', kind: 'full' | 'snapshot_only') => ({
+    month,
+    status,
+    kind,
+  });
+  const months = [
+    item('2027-01', 'open', 'full'),
+    item('2026-12', 'open', 'full'),
+    item('2026-11', 'open', 'full'),
+    item('2026-10', 'open', 'snapshot_only'),
+    item('2026-09', 'locked', 'full'),
+  ];
+  const account = { openingDate: '2026-01-01' };
+
+  it('is the first open live month after the latest actual balance', () => {
+    const anchored = (month: string) => ({ ...at, anchor: { month, balance: 0 } });
+    expect(firstOpenMonth(account, anchored('2026-11'), months)).toBe('2026-12');
+    expect(firstOpenMonth(account, anchored('2026-09'), months)).toBe('2026-11');
+    expect(firstOpenMonth(account, anchored('2026-12'), months)).toBeNull();
+  });
+
+  it('without one, from the month the account opened; never for an account never checked', () => {
+    expect(firstOpenMonth(account, at, months)).toBe('2026-11');
+    expect(firstOpenMonth({ openingDate: '2026-12-10' }, at, months)).toBe('2026-12');
+    expect(firstOpenMonth({ openingDate: '2027-01-01' }, at, months)).toBeNull();
+    expect(firstOpenMonth(account, { ...at, neverChecked: true }, months)).toBeNull();
+  });
 });

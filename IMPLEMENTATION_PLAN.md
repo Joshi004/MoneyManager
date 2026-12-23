@@ -1346,7 +1346,7 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - What was built (key files):
 - New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
 - Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
-- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds.
+- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds; the starting balance is measured at the account's latest actual balance in any earlier month (SPEC v0.56).
 - Known issues / follow-ups:
 - Notes for the next phase:
 - Owner verified on:
