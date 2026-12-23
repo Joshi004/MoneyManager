@@ -329,6 +329,10 @@ describe('buildInbox', () => {
     expect(mergeCandidates(item, [candidate]).map((t) => t.id)).toEqual(['t1']);
     expect(mergeCandidates(item, [{ ...candidate, date: '2026-12-24' }])).toEqual([]);
     expect(mergeCandidates(item, [{ ...candidate, amount: 45001 }])).toEqual([]);
+    // An account picked on the card counts: that is what Confirm would save (v0.62).
+    const picked = { draft: { ...item.draft, accountId: 'pnb' } };
+    expect(mergeCandidates(picked, [candidate])).toEqual([]);
+    expect(mergeCandidates(picked, [{ ...candidate, accountId: 'pnb' }])).toHaveLength(1);
   });
 });
 

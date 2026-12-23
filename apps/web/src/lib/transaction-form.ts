@@ -246,6 +246,33 @@ export function refundHref(t: Pick<Transaction, 'categoryId' | 'accountId' | 'me
   return `/add?${q.toString()}`;
 }
 
+/**
+ * What the form is about to save, as the Inbox item's draft (SPEC §6.7, v0.62): what the owner
+ * changed, over what only the message knows (its reference, time and place). `amount` and
+ * `originalAmount` are the parsed ones, null while they can't be read.
+ */
+export function draftFromForm(
+  form: FormState,
+  draft: InboxDraft,
+  now: { currency: string; amount: number | null; originalAmount: number | null },
+): InboxDraft {
+  const foreign = isForeign(form, now.currency);
+  return {
+    ...draft,
+    type: form.type,
+    date: form.date,
+    accountId: form.accountId || null,
+    counterAccountId: (form.type === 'transfer' && form.counterAccountId) || null,
+    amount: now.amount,
+    currency: now.currency,
+    originalAmount: foreign ? now.originalAmount : null,
+    originalCurrency: foreign ? form.originalCurrency : null,
+    categoryId: form.categoryId,
+    merchant: form.merchant.trim() || null,
+    note: form.note.trim() || null,
+  };
+}
+
 const NOTE_PREVIEW = 24;
 
 /**
@@ -289,32 +316,75 @@ export function accountName(a: { name: string; last4: string | null }): string {
  * a trade: its type), the amount with its currency, and the day.
  */
 export function duplicateText(
-  t: Pick<
-    Transaction,
-    | 'type'
-    | 'merchant'
-    | 'categoryId'
-    | 'accountId'
-    | 'counterAccountId'
-    | 'amount'
-    | 'currency'
-    | 'date'
-  >,
-  {
-    accounts,
-    categories,
-  }: { accounts: readonly { id: string; name: string }[]; categories: readonly Category[] },
+  t: Duplicate,
+  names: DuplicateNames,
   money: (minor: number, currency: string) => string,
   today: string = todayLocal(),
 ): string {
-  const nameOf = (id: string | null) =>
-    accounts.find((a) => a.id === id)?.name ?? 'Unknown account';
-  const what =
-    t.type === 'transfer'
-      ? `${nameOf(t.accountId)} → ${nameOf(t.counterAccountId)}`
-      : t.merchant?.trim() ||
-        (t.type === 'investment' || t.type === 'redemption'
-          ? TXN_TYPE_LABEL[t.type]
-          : categoryPath(categories, t.categoryId) || 'Uncategorized');
-  return [what, money(t.amount, t.currency), dayLabel(t.date, today)].join(' · ');
+  return [duplicateWhat(t, names), money(t.amount, t.currency), dayLabel(t.date, today)].join(
+    ' · ',
+  );
+}
+
+/**
+ * The same for the Inbox's form, in full (SPEC §6.7, v0.62): "Yesterday · Expense · Swiggy ·
+ * Axis Card · ₹450", "Today · Transfer · HDFC Bank → Axis Card · ₹1,000".
+ */
+export function duplicateDetail(
+  t: Duplicate,
+  names: DuplicateNames,
+  money: (minor: number, currency: string) => string,
+  today: string = todayLocal(),
+): string {
+  const type = TXN_TYPE_LABEL[t.type];
+  const what = duplicateWhat(t, names);
+  return [
+    dayLabel(t.date, today),
+    type,
+    ...(what === type ? [] : [what]),
+    // A transfer's two accounts are already named.
+    ...(t.type === 'transfer' ? [] : [nameIn(names.accounts, t.accountId)]),
+    money(t.amount, t.currency),
+  ].join(' · ');
+}
+
+/** "Expense · Axis Card", "Transfer · HDFC Bank → Axis Card": what a phone's row cuts off. */
+export function typeAndAccounts(
+  t: Pick<Transaction, 'type' | 'accountId' | 'counterAccountId'>,
+  accounts: DuplicateNames['accounts'],
+): string {
+  const from = nameIn(accounts, t.accountId);
+  const to = t.type === 'transfer' ? ` → ${nameIn(accounts, t.counterAccountId)}` : '';
+  return `${TXN_TYPE_LABEL[t.type]} · ${from}${to}`;
+}
+
+type Duplicate = Pick<
+  Transaction,
+  | 'type'
+  | 'merchant'
+  | 'categoryId'
+  | 'accountId'
+  | 'counterAccountId'
+  | 'amount'
+  | 'currency'
+  | 'date'
+>;
+interface DuplicateNames {
+  accounts: readonly { id: string; name: string }[];
+  categories: readonly Category[];
+}
+
+const nameIn = (accounts: DuplicateNames['accounts'], id: string | null) =>
+  accounts.find((a) => a.id === id)?.name ?? 'Unknown account';
+
+function duplicateWhat(t: Duplicate, { accounts, categories }: DuplicateNames): string {
+  if (t.type === 'transfer') {
+    return `${nameIn(accounts, t.accountId)} → ${nameIn(accounts, t.counterAccountId)}`;
+  }
+  return (
+    t.merchant?.trim() ||
+    (t.type === 'investment' || t.type === 'redemption'
+      ? TXN_TYPE_LABEL[t.type]
+      : categoryPath(categories, t.categoryId) || 'Uncategorized')
+  );
 }

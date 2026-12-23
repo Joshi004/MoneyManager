@@ -1,4 +1,4 @@
-import type { Category } from '@mm/core';
+import type { Category, InboxDraft, Transaction } from '@mm/core';
 import { CopyIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { InboxFormState } from '@/components/transaction-form/use-transaction-form';
@@ -11,16 +11,30 @@ import { useInboxActions } from './use-inbox-actions';
 
 /**
  * The Add form's footer for an Inbox item (UX_PLAN U8.3): Ignore (with its reasons) and, when the
- * item may already be recorded, Merge, beside Confirm. Both close the form when done.
+ * item may already be recorded, Merge, beside Confirm. Both close the form when done. Also the
+ * question Confirm asks about such an item (SPEC §6.7, v0.62).
  */
 export function InboxFormActions({
   inbox,
+  draft,
+  candidates,
+  asked,
+  onCloseAsked,
+  onAddAnyway,
   accounts,
   categories,
   disabled,
   onDone,
 }: {
   inbox: InboxFormState['inbox'];
+  /** The item as the form would save it. */
+  draft: InboxDraft;
+  /** Existing transactions it may already be. */
+  candidates: readonly Transaction[];
+  /** What Confirm found, and whether it is asking about it. */
+  asked: { open: boolean; matches: readonly Transaction[] };
+  onCloseAsked: () => void;
+  onAddAnyway: () => void;
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
   disabled: boolean;
@@ -28,10 +42,19 @@ export function InboxFormActions({
 }) {
   const actions = useInboxActions();
   const [merging, setMerging] = useState(false);
-  const candidates = inbox.candidates ?? [];
   const busy = disabled || actions.busy;
   // Decided from the form: the event says the editor was open.
   const event = inbox.event ? { ...inbox.event, editorOpened: true } : undefined;
+
+  function merge(transactionId: string, close: () => void) {
+    void actions
+      .merge({ messageIds: inbox.messageIds, draft: inbox.draft, event, transactionId })
+      .then((ok) => {
+        if (!ok) return;
+        close();
+        onDone();
+      });
+  }
 
   return (
     <div className="flex gap-2">
@@ -60,24 +83,28 @@ export function InboxFormActions({
           <MergeSheet
             open={merging}
             onOpenChange={setMerging}
-            draft={inbox.draft}
+            draft={draft}
             candidates={candidates}
             accounts={accounts}
             categories={categories}
             busy={busy}
-            onMerge={(transactionId) =>
-              void actions
-                .merge({ messageIds: inbox.messageIds, draft: inbox.draft, event, transactionId })
-                .then((ok) => {
-                  if (ok) {
-                    setMerging(false);
-                    onDone();
-                  }
-                })
-            }
+            onMerge={(id) => merge(id, () => setMerging(false))}
           />
         </>
       ) : null}
+      <MergeSheet
+        open={asked.open}
+        onOpenChange={(open) => {
+          if (!open) onCloseAsked();
+        }}
+        draft={draft}
+        candidates={asked.matches}
+        accounts={accounts}
+        categories={categories}
+        busy={busy}
+        onMerge={(id) => merge(id, onCloseAsked)}
+        onAddAnyway={onAddAnyway}
+      />
     </div>
   );
 }

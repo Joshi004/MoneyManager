@@ -11,10 +11,14 @@ import {
 import type { AccountWithBalance } from '@/data';
 import { useLockedMonths } from '@/data';
 import { mergeAdds, rowFromDraft } from '@/lib/inbox-ui';
+import { typeAndAccounts } from '@/lib/transaction-form';
 
 /**
  * Merge, with both sides shown first (UX_PLAN U8.3): the message as it would be recorded, and
  * each existing transaction it may already be. The existing one keeps its amount and category.
+ *
+ * With `onAddAnyway` it is the question Confirm asks about a possible duplicate (SPEC §6.7,
+ * v0.62): Merge, Add anyway or Cancel.
  */
 export function MergeSheet({
   open,
@@ -25,6 +29,7 @@ export function MergeSheet({
   categories,
   busy,
   onMerge,
+  onAddAnyway,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,15 +39,25 @@ export function MergeSheet({
   categories: readonly Category[];
   busy: boolean;
   onMerge: (transactionId: string) => void;
+  onAddAnyway?: () => void;
 }) {
   const isLocked = useLockedMonths();
   return (
-    <ResponsivePanel open={open} onOpenChange={onOpenChange} detents="medium-large">
+    <ResponsivePanel
+      open={open}
+      onOpenChange={onOpenChange}
+      // The question shows its three answers at once.
+      detents={onAddAnyway ? 'fit' : 'medium-large'}
+    >
       <PanelContent>
         <PanelHeader>
-          <PanelTitle>Merge with an existing transaction?</PanelTitle>
+          <PanelTitle>
+            {onAddAnyway ? 'May already be recorded' : 'Merge with an existing transaction?'}
+          </PanelTitle>
           <PanelDescription>
-            The message is linked to the transaction you already have, instead of adding another.
+            {onAddAnyway
+              ? 'Merge links the message to the transaction you already have, which stays as it is. Add anyway records another one.'
+              : 'The message is linked to the transaction you already have, instead of adding another.'}
           </PanelDescription>
         </PanelHeader>
         <section className="flex flex-col gap-1">
@@ -54,11 +69,18 @@ export function MergeSheet({
               txn={rowFromDraft(draft, accounts)}
               accounts={accounts}
               categories={categories}
+              showDate
               testId="merge-draft"
             />
           </div>
         </section>
-        <section className="flex flex-col gap-2">
+        <section
+          className="flex flex-col gap-2"
+          onKeyDown={(e) => {
+            // The Enter that confirmed, still held down, must not press Merge.
+            if (e.key === 'Enter' && e.repeat) e.preventDefault();
+          }}
+        >
           <h3 className="text-footnote font-medium text-muted-foreground uppercase">
             Already recorded
           </h3>
@@ -72,10 +94,14 @@ export function MergeSheet({
                 txn={t}
                 accounts={accounts}
                 categories={categories}
+                showDate
                 locked={isLocked(t.date)}
               />
               <div className="flex items-center gap-3 px-2 pb-1">
-                <p className="flex-1 text-footnote text-muted-foreground">{mergeAdds(draft, t)}</p>
+                <p className="flex-1 text-footnote text-muted-foreground">
+                  <span className="block">{typeAndAccounts(t, accounts)}</span>
+                  {mergeAdds(draft, t)}
+                </p>
                 <Button size="sm" disabled={busy} onClick={() => onMerge(t.id)}>
                   Merge
                 </Button>
@@ -83,6 +109,16 @@ export function MergeSheet({
             </div>
           ))}
         </section>
+        {onAddAnyway ? (
+          <div className="grid shrink-0 grid-cols-2 gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={onAddAnyway}>
+              Add anyway
+            </Button>
+          </div>
+        ) : null}
       </PanelContent>
     </ResponsivePanel>
   );

@@ -110,6 +110,35 @@ export function listFromWindow(
   return last && last.date >= data.from ? rows : undefined;
 }
 
+/**
+ * Every transaction dated `from` to `to`, from the newest cached answer that holds them all: the
+ * window, or a list of dates without another filter that wasn't cut at its limit.
+ */
+export function heldRange(
+  qc: QueryClient,
+  from: string,
+  to: string,
+): { rows: Transaction[]; at: number } | undefined {
+  let found: { rows: Transaction[]; at: number } | undefined;
+  for (const { queryKey, state } of qc.getQueryCache().findAll({ queryKey: ['transactions'] })) {
+    if (!state.data || (found && state.dataUpdatedAt <= found.at)) continue;
+    let rows: Transaction[];
+    if (isWindow(queryKey)) {
+      const window = state.data as OfflineWindow;
+      if (window.from > from) continue;
+      rows = window.rows;
+    } else if (queryKey[1] === 'list') {
+      const { from: start, to: end, limit, ...others } = queryKey[2] as TransactionQuery;
+      rows = state.data as Transaction[];
+      const filtered = Object.values(others).some((v) => v !== undefined);
+      if (filtered || !start || start > from || (end && end < to)) continue;
+      if (limit && rows.length >= limit) continue;
+    } else continue;
+    found = { rows: rows.filter((t) => t.date >= from && t.date <= to), at: state.dataUpdatedAt };
+  }
+  return found;
+}
+
 /** A transaction from the newest cached answer that holds it. */
 export function cachedTransaction(
   qc: QueryClient,

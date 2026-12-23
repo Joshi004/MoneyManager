@@ -22,6 +22,7 @@ import {
   outOfReach,
   warmOffline,
 } from './offline';
+import { currentTransactions } from './transactions';
 
 vi.mock('./api', async (original) => ({
   ...(await original<typeof Api>()),
@@ -64,6 +65,54 @@ const entry = (id: string, over: Partial<TransactionCreate> = {}): TransactionCr
 });
 const row = (id: string, over: Partial<TransactionCreate> = {}): Transaction =>
   entryRow(qc, entry(id, over), null);
+
+describe('currentTransactions: what Confirm compares with (SPEC §6.7, v0.62)', () => {
+  const dates = { from: `${MONTH}-01`, to: `${MONTH}-05` };
+  const around = { ...dates, limit: 1000 };
+  const check = async () => (await currentTransactions(qc, dates)).map((t) => t.id);
+  beforeEach(() => qc.setQueryData(keys.transactions(around), [row('stored')]));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("online: the server's list, which the screens get too", async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.mocked(request).mockResolvedValueOnce([row('theirs')]);
+    expect(await check()).toEqual(['theirs']);
+    expect(qc.getQueryData(keys.transactions(around))).toMatchObject([{ id: 'theirs' }]);
+    // It gives up in time rather than hold the entry back.
+    expect(vi.mocked(request).mock.calls[0]![2]).toMatchObject({ timeoutMs: 4_000 });
+  });
+
+  it('without an answer: what is stored', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.mocked(request).mockRejectedValueOnce(new ApiError(0, 'NETWORK', ''));
+    expect(await check()).toEqual(['stored']);
+  });
+
+  it('offline: nothing is asked; the offline window when it is newer than the list', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await check()).toEqual(['stored']);
+    qc.setQueryData(
+      keys.offlineWindow(START),
+      { from: START, rows: [row('kept'), row('before', { date: `${PREVIOUS}-03` })] },
+      { updatedAt: Date.now() + 1000 },
+    );
+    expect(await check()).toEqual(['kept']);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("offline: any newer list that holds these dates in full, as the Inbox's own", async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const cache = (query: TransactionQuery, id: string, later: number) =>
+      qc.setQueryData(keys.transactions(query), [row(id)], { updatedAt: Date.now() + later });
+    cache({ from: `${PREVIOUS}-01`, to: `${MONTH}-20`, limit: 1000 }, 'wider', 1000);
+    expect(await check()).toEqual(['wider']);
+    // Newer, but filtered, too short, or cut at its limit.
+    cache({ ...dates, accountId: 'bank' }, 'filtered', 2000);
+    cache({ from: `${MONTH}-02`, to: `${MONTH}-20` }, 'short', 3000);
+    cache({ ...dates, limit: 1 }, 'cut', 4000);
+    expect(await check()).toEqual(['wider']);
+  });
+});
 
 describe('the offline window', () => {
   it('starts after its oldest day when the answer was cut', () => {

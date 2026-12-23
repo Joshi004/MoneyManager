@@ -31,6 +31,8 @@ export function InboxItemCard({
   categories,
   busy,
   selected = false,
+  edited = false,
+  checking = false,
   onPick,
   onConfirm,
   onIgnore,
@@ -48,6 +50,10 @@ export function InboxItemCard({
   busy: boolean;
   /** The item shown in the Mac's form pane (U8.7). */
   selected?: boolean;
+  /** The form pane has unsaved changes to it: Confirm saves those, and nothing is fixed here. */
+  edited?: boolean;
+  /** Confirm is looking for duplicates. */
+  checking?: boolean;
   onPick: (patch: Partial<InboxDraft>) => void;
   onConfirm: () => void;
   onIgnore: (reason: IgnoreReason | null) => void;
@@ -55,12 +61,12 @@ export function InboxItemCard({
   onMerge: (transactionId: string) => void;
 }) {
   const [sheet, setSheet] = useState<Sheet>(null);
-  const fix = quickFixFor(status.missing);
+  const fix = edited ? null : quickFixFor(status.missing);
   const row = rowFromDraft(draft, accounts);
   const pickable = accounts.filter((a) => a.status === 'active' && !a.hideBalance);
   const name = draft.merchant || (draft.type === 'transfer' ? 'transfer' : 'item');
-  // Confirm needs nothing missing; a locked month can't take it.
-  const canConfirm = status.missing.length === 0 && !status.warnings.includes('locked');
+  // Confirm needs nothing missing; a locked month can't take it. An edited form says so itself.
+  const canConfirm = edited || (status.missing.length === 0 && !status.warnings.includes('locked'));
 
   return (
     <li
@@ -99,6 +105,7 @@ export function InboxItemCard({
               item={item}
               status={status}
               quickFix={fix}
+              edited={edited}
               onFix={fix ? () => setSheet(fix) : undefined}
               onMerge={candidates.length > 0 ? () => setSheet('merge') : undefined}
             />
@@ -108,6 +115,8 @@ export function InboxItemCard({
                 <Button
                   size="sm"
                   disabled={busy || !canConfirm}
+                  aria-busy={checking || undefined}
+                  className="aria-busy:opacity-60"
                   variant={item.suggestIgnore ? 'outline' : 'default'}
                   onClick={onConfirm}
                 >

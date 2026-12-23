@@ -24,7 +24,7 @@ import {
   type TransactionCreate,
   type TxnType,
 } from '@mm/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -35,6 +35,7 @@ import {
   useConfirmInbox,
   useCreateTransaction,
   useDeleteTransaction,
+  useFindDuplicates,
   useFxRate,
   useLockedMonths,
   useOutboxStatus,
@@ -45,10 +46,12 @@ import {
   type AccountWithBalance,
 } from '@/data';
 import { useConfirmedToast } from '@/components/inbox/use-inbox-actions';
+import { useCountOpenPanel } from '@/lib/overlay-open';
 import { parseRate } from '@/lib/rate-input';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
 import { hereText } from '@/lib/sync';
 import {
+  draftFromForm,
   draftState,
   editState,
   isForeign,
@@ -72,8 +75,6 @@ export interface InboxFormState {
     event?: MessageEventIn;
     /** The item's messages, shown under From message (UX_PLAN U8). */
     messages?: SourceMessage[];
-    /** Existing transactions it may already be: the footer offers Merge (U8.3). */
-    candidates?: Transaction[];
   };
 }
 
@@ -112,6 +113,7 @@ export function useTransactionForm(
   const update = useUpdateTransaction();
   const remove = useDeleteTransaction();
   const setLabels = useSetTransactionLabels();
+  const findDuplicates = useFindDuplicates();
   const [errors, setErrors] = useState<Errors>({});
 
   // A hidden-balance ledger (the history import's "Imported expenses") is never a default or a
@@ -198,30 +200,51 @@ export function useTransactionForm(
       ? impliedRate(sentParsed.minor, currency, receivedParsed.minor, to.currency)
       : undefined;
 
+  // An Inbox item as this form would save it: what is compared, and what Merge shows.
+  const draft = inbox
+    ? draftFromForm(form, inbox.draft, {
+        currency,
+        amount: sentParsed.ok ? sentParsed.minor : null,
+        originalAmount: originalParsed?.ok ? originalParsed.minor : null,
+      })
+    : undefined;
+
   // May already be recorded (SPEC §6.2, v0.47; UX_PLAN U7b): on Add, transactions the ledger
   // already holds with this amount on this account (either side) within ±2 days, the closest
-  // first. Not on Edit (it would match itself) nor from the Inbox (it offers Merge).
-  const checkDuplicates = !existing && !inbox && Boolean(form.accountId) && isValidDate(form.date);
-  const around = checkDuplicates ? duplicateWindow(form.date) : undefined;
+  // first. From the Inbox (§6.7, v0.62) also the message's reference number, which may be
+  // recorded near the message's own date. Not on Edit: it would match itself.
+  const checkDuplicates = !existing && Boolean(inbox || form.accountId) && isValidDate(form.date);
+  const around = checkDuplicates
+    ? duplicateWindow(form.date, inbox?.draft.date ?? form.date)
+    : undefined;
   const nearby = useTransactions(
     { from: around?.from, to: around?.to, limit: 1000 },
     { enabled: checkDuplicates },
   );
-  const duplicates =
-    checkDuplicates && sentParsed.ok
-      ? closestFirst(
-          form.date,
-          possibleDuplicates(
-            {
-              date: form.date,
-              amount: sentParsed.minor,
-              accountId: form.accountId,
-              counterAccountId: isTransfer && form.counterAccountId ? form.counterAccountId : null,
-            },
-            nearby.data ?? [],
-          ),
-        )
-      : [];
+  const duplicates = checkDuplicates
+    ? closestFirst(
+        form.date,
+        possibleDuplicates(
+          draft ?? {
+            date: form.date,
+            amount: sentParsed.ok ? sentParsed.minor : null,
+            accountId: form.accountId,
+            counterAccountId: isTransfer && form.counterAccountId ? form.counterAccountId : null,
+          },
+          nearby.data ?? [],
+        ),
+      )
+    : [];
+  // Confirm found some: nothing is saved until the owner has chosen (SPEC §6.7, v0.62). The
+  // matches stay while the question closes.
+  const [asked, setAsked] = useState<{ open: boolean; matches: Transaction[] }>({
+    open: false,
+    matches: [],
+  });
+  const [checking, setChecking] = useState(false);
+  // The Inbox's keys wait, as they do for the question that may follow.
+  useCountOpenPanel(checking);
+  const submitting = useRef(false);
 
   // The rate that values the foreign side in the base currency (SPEC §6.3): the one entered here,
   // else the transaction's own (when editing, same foreign currency), else the current rate if
@@ -377,8 +400,22 @@ export function useTransactionForm(
       : (unsent.before ?? existing)?.date;
   const locked = Boolean(recordedDate && !gone && isLocked(recordedDate));
 
-  /** Saves; `another` (⌘Enter on Add) keeps the form open for the next one. */
-  async function submit(another = false) {
+  /**
+   * Saves; `another` (⌘Enter on Add) keeps the form open for the next one. An Inbox item that may
+   * already be recorded asks first; `anyway` is the answer. One at a time: Confirm can be pressed
+   * here, on the item's card and with Enter.
+   */
+  async function submit({ another = false, anyway = false } = {}) {
+    if (submitting.current) return false;
+    submitting.current = true;
+    try {
+      return await save(another, anyway);
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function save(another: boolean, anyway: boolean) {
     const next: Errors = {};
     const parsed = evaluateAmount(amountValue, currency);
     if (!parsed.ok) {
@@ -449,6 +486,16 @@ export function useTransactionForm(
       note: form.note,
       labelIds: form.labelIds,
     };
+    if (inbox && draft && !anyway) {
+      setChecking(true);
+      const [matches = []] = await findDuplicates([draft], inbox.draft.date).finally(() =>
+        setChecking(false),
+      );
+      if (matches.length > 0) {
+        setAsked({ open: true, matches });
+        return false;
+      }
+    }
     try {
       if (existing) {
         const { queued } = await update.mutateAsync({
@@ -576,8 +623,12 @@ export function useTransactionForm(
     estimateMinor,
     estimating,
     obtained,
-    // Transactions it may repeat (Add only)
+    // Transactions it may repeat (Add and the Inbox), and the Inbox's question about them
     duplicates,
+    draft,
+    asked,
+    closeAsked: () => setAsked((a) => ({ ...a, open: false })),
+    checking,
     // The base-currency rate
     base,
     rateCurrency,

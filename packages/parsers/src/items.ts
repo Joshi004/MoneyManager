@@ -423,12 +423,12 @@ export type MergeCandidate = Pick<
 
 /**
  * Existing transactions an item may already be (SPEC §6.7): the same reference number, else the
- * same account and amount within ±2 days (core's `possibleDuplicates`, shared with Add). Only
- * suggested; the owner merges.
+ * same account and amount within ±2 days (core's `possibleDuplicates`, shared with Add). Pass the
+ * draft with the card's picks: what Confirm would save (v0.62). The owner decides.
  */
 export function mergeCandidates<T extends MergeCandidate>(
-  item: InboxItem,
+  { draft }: Pick<InboxItem, 'draft'>,
   transactions: readonly T[],
 ): T[] {
-  return possibleDuplicates(item.draft, transactions);
+  return possibleDuplicates(draft, transactions);
 }

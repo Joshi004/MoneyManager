@@ -718,6 +718,28 @@ export function screenPages(ids: {
       },
     },
     {
+      // Confirm on a possible duplicate asks (U8b).
+      name: 'inbox-duplicate',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        const item = page.getByTestId('inbox-item').filter({ hasText: 'HIGHWAY FUELS' });
+        await item.getByRole('button', { name: 'Confirm', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'May already be recorded' })).toBeVisible();
+      },
+    },
+    {
+      // Its form warns (U8b).
+      name: 'inbox-duplicate-form',
+      path: '/inbox',
+      onPage: true,
+      act: async (page) => {
+        const item = page.getByTestId('inbox-item').filter({ hasText: 'HIGHWAY FUELS' });
+        await item.getByTestId('inbox-row').click();
+        await expect(page.getByTestId('inbox-maybe-duplicate')).toBeVisible();
+      },
+    },
+    {
       name: 'inbox-pane',
       path: '/inbox',
       onPage: true,

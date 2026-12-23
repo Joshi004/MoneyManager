@@ -1,6 +1,8 @@
 import {
   changedInput,
+  closestFirst,
   DomainError,
+  duplicateWindow,
   ERROR_STATUS,
   isHandledElsewhere,
   newId,
@@ -8,6 +10,8 @@ import {
   nowIso,
   overlayTransaction,
   overlayTransactions,
+  possibleDuplicates,
+  type DuplicateDraft,
   type OutboxOp,
   type Transaction,
   type TransactionCreate,
@@ -32,6 +36,7 @@ import {
   cachedTransaction,
   checkEntry,
   entryRow,
+  heldRange,
   listFromWindow,
   outOfReach,
   useHeldWindow,
@@ -156,6 +161,59 @@ export function useTransaction(id: string | undefined): UseQueryResult<Transacti
   }
   const detail = row as TransactionDetail;
   return query.data ? withData(query, detail) : answered(query, detail, at);
+}
+
+/** How long Confirm waits for the server's list before this device's copy decides. */
+const CHECK_TIMEOUT_MS = 4_000;
+
+/**
+ * The transactions of these dates as they are now: the server's when it answers in time, else the
+ * newest this device has; with this device's waiting entries either way. The server's answer also
+ * goes to the screens that show the same dates.
+ */
+export async function currentTransactions(
+  qc: QueryClient,
+  { from, to }: { from: string; to: string },
+): Promise<Transaction[]> {
+  const filters = { from, to, limit: 1000 };
+  let held: ReturnType<typeof heldRange>;
+  if (navigator.onLine) {
+    try {
+      const rows = await request<Transaction[]>('GET', '/transactions', {
+        query: filters,
+        timeoutMs: CHECK_TIMEOUT_MS,
+      });
+      qc.setQueryData(keys.transactions(filters), rows);
+      held = { rows, at: Date.now() };
+    } catch {
+      // Out of reach: what is stored decides (SPEC §6.7, v0.62).
+    }
+  }
+  held ??= heldRange(qc, from, to) ?? { rows: [], at: 0 };
+  return overlayTransactions(held.rows, currentOps(), held.at, filters, cachedCategories(qc));
+}
+
+/**
+ * What each draft may already be in the ledger as it is now, the closest date first (SPEC §6.7,
+ * v0.62): asked before the Inbox confirms. `messageDate` is the message's own date when the owner
+ * changed it: its reference number may be recorded there.
+ */
+export function useFindDuplicates() {
+  const qc = useQueryClient();
+  return async (
+    drafts: readonly DuplicateDraft[],
+    messageDate?: string,
+  ): Promise<Transaction[][]> => {
+    const [first, ...rest] = [...drafts.map((d) => d.date), ...(messageDate ? [messageDate] : [])];
+    if (first === undefined) return [];
+    const rows = await currentTransactions(qc, duplicateWindow(first, ...rest));
+    const found = drafts.map((d) => closestFirst(d.date, possibleDuplicates(d, rows)));
+    // The list on screen may be older: load it again, so it shows them too.
+    if (found.some((f) => f.length > 0)) {
+      void qc.invalidateQueries({ queryKey: ['transactions', 'list'] });
+    }
+    return found;
+  };
 }
 
 const adds = (op: OutboxOp) => op.kind === 'create' || op.kind === 'confirm';

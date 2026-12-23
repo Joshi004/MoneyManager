@@ -4,7 +4,9 @@ import {
   accountName,
   defaultAccountId,
   detailsSummary,
+  draftFromForm,
   draftState,
+  duplicateDetail,
   duplicateText,
   editState,
   isForeign,
@@ -12,6 +14,7 @@ import {
   newState,
   refundHref,
   settleCurrency,
+  typeAndAccounts,
   withCurrency,
 } from './transaction-form';
 
@@ -301,6 +304,60 @@ describe('refundHref', () => {
   });
 });
 
+describe('draftFromForm (SPEC §6.7, v0.62)', () => {
+  const message: InboxDraft = {
+    type: 'expense',
+    accountId: 'hdfc',
+    counterAccountId: null,
+    amount: 500_00,
+    currency: 'INR',
+    originalAmount: null,
+    originalCurrency: null,
+    categoryId: 'food',
+    merchant: 'Cafe Test',
+    note: null,
+    refNo: 'UTR123456',
+    date: '2026-12-20',
+    occurredAt: '2026-12-20T08:00:00.000Z',
+    utcOffset: 330,
+    latitude: 12.5,
+    longitude: 77.5,
+    folioId: null,
+    quantity: null,
+  };
+  const form = draftState(message, ACCOUNTS, () => null);
+  const now = { currency: 'INR', amount: 500_00, originalAmount: null };
+
+  it('an untouched form is the message', () => {
+    expect(draftFromForm(form, message, now)).toEqual(message);
+  });
+  it('takes what the owner changed and keeps what only the message knows', () => {
+    const changed = {
+      ...form,
+      type: 'transfer' as const,
+      counterAccountId: 'card',
+      date: '2026-12-22',
+      merchant: ' ',
+    };
+    expect(draftFromForm(changed, message, { ...now, amount: 750_00 })).toEqual({
+      ...message,
+      type: 'transfer',
+      counterAccountId: 'card',
+      date: '2026-12-22',
+      merchant: null,
+      amount: 750_00,
+    });
+  });
+  it('a To left from a transfer does not count for another type; no account is none', () => {
+    const back = { ...form, accountId: '', counterAccountId: 'card' };
+    expect(draftFromForm(back, message, { ...now, amount: null })).toMatchObject({
+      accountId: null,
+      counterAccountId: null,
+      amount: null,
+    });
+  });
+});
+
 describe('duplicateText (SPEC §6.2, v0.47)', () => {
   const accounts = [
     { id: 'bank', name: 'HDFC Bank' },
@@ -336,6 +393,50 @@ describe('duplicateText (SPEC §6.2, v0.47)', () => {
     ).toBe('HDFC Bank → Axis Card · INR 450 · Yesterday');
     expect(text({ type: 'investment', merchant: null, categoryId: null })).toBe(
       'Invest · INR 450 · Yesterday',
+    );
+  });
+});
+
+describe('duplicateDetail (SPEC §6.7, v0.62)', () => {
+  const names = {
+    accounts: [
+      { id: 'bank', name: 'HDFC Bank' },
+      { id: 'card', name: 'Axis Card' },
+    ],
+    categories: [],
+  };
+  const money = (minor: number, currency: string) => `${currency} ${minor / 100}`;
+  const t = {
+    type: 'expense' as const,
+    merchant: 'Swiggy',
+    categoryId: null,
+    accountId: 'card',
+    counterAccountId: null,
+    amount: 45000,
+    currency: 'INR',
+    date: '2026-12-21',
+  };
+  const text = (over: Partial<Parameters<typeof duplicateDetail>[0]>) =>
+    duplicateDetail({ ...t, ...over }, names, money, '2026-12-22');
+
+  it('names the date, the type, the accounts and the amount', () => {
+    expect(text({})).toBe('Yesterday · Expense · Swiggy · Axis Card · INR 450');
+    expect(
+      text({ type: 'transfer', merchant: null, accountId: 'bank', counterAccountId: 'card' }),
+    ).toBe('Yesterday · Transfer · HDFC Bank → Axis Card · INR 450');
+  });
+  it('names the type and the accounts alone, for the question', () => {
+    expect(typeAndAccounts(t, names.accounts)).toBe('Expense · Axis Card');
+    expect(
+      typeAndAccounts(
+        { type: 'transfer', accountId: 'bank', counterAccountId: 'card' },
+        names.accounts,
+      ),
+    ).toBe('Transfer · HDFC Bank → Axis Card');
+  });
+  it("doesn't repeat a trade's type", () => {
+    expect(text({ type: 'investment', merchant: null })).toBe(
+      'Yesterday · Invest · Axis Card · INR 450',
     );
   });
 });

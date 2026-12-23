@@ -66,6 +66,13 @@ describe('duplicateWindow and closestFirst', () => {
     expect(duplicateWindow('2026-03-01')).toEqual({ from: '2026-02-27', to: '2026-03-03' });
   });
 
+  it('covers several dates, in any order (an item whose date was changed; a batch)', () => {
+    expect(duplicateWindow('2026-12-20', '2026-12-10', '2026-12-15')).toEqual({
+      from: '2026-12-08',
+      to: '2026-12-22',
+    });
+  });
+
   it('orders by distance in days, keeping the given order among equals', () => {
     const list = [
       { id: 'a', date: '2026-12-20' },

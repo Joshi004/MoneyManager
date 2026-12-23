@@ -44,12 +44,13 @@
 | U13 | Stats (was Reports) | L | U11 | 🔍 | |
 | U14 | Month close | M | U5, U10, U11 | 🔍 | |
 | U7b | Add: may already be recorded | S | U7, U14 | 🔍 | |
+| U8b | Inbox: Confirm saves the open form, and asks about duplicates | S | U8, U7b | 🔍 | |
 | U15 | Categories, Settings, Backup & export, System status | M | U4 | 🔍 | |
 | U16 | Final pass: accessibility, performance, consistency | M | U1–U15 | 🔍 | |
 
 **Status values** as in IMPLEMENTATION_PLAN.md: ⬜ Not started · 🟨 In progress · ⏸️ Waiting on owner · 🔍 Ready for your review · ✅ Done.
 
-**Build order:** U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U11 → U12 → U13 → U14 → U7b → U15 → U16.
+**Build order:** U0 → U1 → U2 → U3 → U4 → U5 → U6 → U7 → U8 → U9 → U10 → U11 → U12 → U13 → U14 → U7b → U15 → U16 → U8b.
 
 **Why this order**
 1. **U0 first.** A handful of choices (§7) shape every screen: the tab bar, what Add offers, how budgets behave, where logos come from. Settling them once avoids rebuilding screens.
@@ -2413,6 +2414,59 @@ May already be recorded: Swiggy · ₹450 · 21 Dec  (and 1 more)
 
 ---
 
+## Phase U8b: Inbox: Confirm saves the open form, and asks about duplicates
+
+**Status:** 🔍 · **Size:** S · **Depends on:** U8, U7b (built after U16) · **Decisions:** SPEC v0.62 (owner, 2026-12-24)
+
+### In plain words
+Two fixes from using the Inbox. On the Mac, Confirm on an item's card now saves what the form on the right shows, so a category changed there is no longer lost. And confirming something that may already be in the ledger stops and asks: a dialog shows the message and the transaction already recorded, with **Merge**, **Add anyway** and **Cancel**. The form also shows a clear warning before you get that far.
+
+### 🙋 Your actions
+- **After:** approve the deploy; run 🧪.
+
+### Context
+- `routes/inbox.tsx` `confirmRow` sent the item's draft with the card's picks, never the pane's form. A pick on the card also remounted the pane (its key holds the picks), dropping what was typed there.
+- `mergeCandidates` matched the item's own draft, against a list up to 30 seconds old, and only fed a chip and a Merge button.
+
+### Scope
+**In:** the card's Confirm submits the open form; its changes survive every action on other items; the warning in the form; the dialog on Confirm (card, form, Enter; Mac and phone); a fresh list before deciding; Confirm all ready checked again; tests; docs.
+**Out:** manual Add's line (U7b, unchanged); the matching rule itself; duplicates between two waiting Inbox items; statement import.
+
+### 🤖 Agent checklist
+- [x] U8b.1 Core and data: `duplicateWindow` over several dates; `useFindDuplicates` in `data/transactions.ts` (the server's list within 4 s, else the device's copy with its waiting entries). Unit tests.
+- [x] U8b.2 The form: matches on the values about to be saved, the highlighted warning, the question on Confirm, Cancel keeps the changes.
+- [x] U8b.3 The list: the open item's Confirm submits the pane's form; "Edited in the form"; no quick fix while edited; the selection stays while other items go; the question for a card.
+- [x] U8b.4 Confirm all ready: leaves out possible duplicates (test) and the edited item; checks again before saving.
+- [x] U8b.5 E2E: the category changed in the pane then Confirm on the card; the dialog from the card, the form and Enter; Merge, Add anyway, Cancel; the phone; offline.
+- [x] U8b.6 DESIGN.md, README.md, completion record; status 🔍.
+
+### 🧪 How you verify
+1. On the Mac, open an Inbox item, change its category on the right, press Confirm on its card → the transaction has the new category.
+2. Change a category on the right, then Confirm another item's card → the change on the right is still there.
+3. Add ₹450 on a card by hand, then receive or paste a message for the same spend → its form shows **May already be recorded** with that transaction.
+4. Press Confirm (card, form, then Enter) → the dialog. Cancel → still in the Inbox with your changes. Merge → no second transaction. Add anyway (on another one) → both are in the list.
+5. The same on the iPhone.
+
+### Completion record
+- Completed on: 2026-12-24 (one session)
+- What was built (key files):
+  - Core and data: `duplicateWindow(...dates)`; `data/transactions.ts` `currentTransactions` and `useFindDuplicates`; `data/offline.ts` `heldRange` (the newest cached answer that holds the dates in full).
+  - The form: `draftFromForm`, `duplicateDetail`, `typeAndAccounts` (`lib/transaction-form.ts`); `InboxDuplicate` in `transaction-form.tsx`; the check, the question and one submit at a time in `use-transaction-form.ts`. `InboxFormState.inbox.candidates` is gone: the form finds its own matches.
+  - The question: `MergeSheet` with `onAddAnyway`. Each match now also shows its date, type and accounts, in the Merge sheet too.
+  - The list (`routes/inbox.tsx`, `inbox-item-card.tsx`, `status-chips.tsx`): the open item's Confirm submits the pane's form, **Edited in the form**, the pinned selection, the question for a card, the batch checked again.
+  - Found on the way and fixed: after Merge in the pane, the next row didn't get the keyboard focus; an action that ended after another item was opened could move the selection and drop its changes.
+  - Tests: `41-inbox-confirm.spec.ts` (11, group `lists`); unit tests in core, parsers and web; screens `inbox-duplicate` and `inbox-duplicate-form`.
+- New dependencies: none. No migration, no API change.
+- Checks: `pnpm typecheck`, `lint`, `format:check`, `test` (core 800, parsers 407, API 346, web 459, import 26, sms-sweep 27) and `build` pass (main chunk 322.08 kB gzip of 326); E2E, all four groups: basics 62, months 53, pages 94, lists 104 passed.
+- Decided by the agent for the owner (to review): SPEC §15, the v0.62 rows marked so.
+- Known issues / follow-ups:
+  - Each Confirm makes one more request first, up to 4 seconds on a weak signal (the button says Checking…).
+  - Two waiting items for the same payment that weren't grouped are not compared with each other, only with the ledger; the second asks once the first is confirmed.
+  - If the Inbox's own refresh fails with an error while online, the page shows the error in place of the list and the open form, and its changes are lost (since U8; not changed here).
+- Owner verified on:
+
+---
+
 ## Phase U15: Categories, Settings, Backup & export, System status
 
 **Status:** 🔍 · **Size:** M · **Depends on:** U4 (with U3's icons, U5's limits and U6's spending endpoint) · **Feedback:** FB14 · **Research:** [05 §6](docs/ux/research/05-stats-close-setup.md#6-setup-pages), [02 §5](docs/ux/research/02-add-inbox-dataset.md#5-category-taxonomy) · **Decisions:** D4, D5, D11 · **Parallel-safe with:** U12, U13
@@ -2615,3 +2669,4 @@ One pass over the whole app on both devices: every screen checked for accessibil
 |---|---|
 | 2026-12-21 | First version: the owner's feedback (§2), audit (§3), principles (§4), target structure (§5), design system (§6), decisions (§7), risks (§8), phases U0–U16 with research notes in `docs/ux/research/` |
 | 2026-12-23 | U16 🔍 (Session D): Milestone F built and awaiting the owner's review (U0–U16 🔍, U3 🟨); §1 gains the owner's summary (what to verify, where the agent's decisions are); the follow-ups moved to IMPLEMENTATION_PLAN.md |
+| 2026-12-24 | U8b added and built, 🔍 (SPEC v0.62): Confirm saves the open form, and asks about possible duplicates |

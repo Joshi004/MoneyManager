@@ -9,6 +9,7 @@ import {
   MessagesSquareIcon,
   BanIcon,
   CircleHelpIcon,
+  PencilIcon,
 } from 'lucide-react';
 import type * as React from 'react';
 import type { QuickFix } from '@/lib/inbox-ui';
@@ -54,18 +55,21 @@ function Pill({
 /**
  * What an Inbox item still needs and what's unusual about it (UX_PLAN U8.1), as chips that name
  * the problem. With `onFix`, the one missing field is a button that opens its sheet (U8.2);
- * with `onMerge`, Possible duplicate has a Merge button.
+ * with `onMerge`, Possible duplicate has a Merge button. `edited`: the open form has changes, so
+ * it says what is missing and whether the item is ready, not the card (SPEC §6.7, v0.62).
  */
 export function StatusChips({
   item,
   status,
   quickFix,
+  edited = false,
   onFix,
   onMerge,
 }: {
   item: Pick<InboxItem, 'digits' | 'messages'>;
   status: ItemStatus;
   quickFix: QuickFix | null;
+  edited?: boolean;
   onFix?: () => void;
   onMerge?: () => void;
 }) {
@@ -132,12 +136,16 @@ export function StatusChips({
 
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="inbox-status">
-      {status.ready ? (
+      {edited ? (
+        <Pill tone="info" icon={<PencilIcon aria-hidden />} data-testid="inbox-edited">
+          Edited in the form
+        </Pill>
+      ) : status.ready ? (
         <Pill tone="ready" icon={<CheckIcon aria-hidden />} data-testid="inbox-ready">
           Ready
         </Pill>
       ) : null}
-      {status.missing.map((m) =>
+      {(edited ? [] : status.missing).map((m) =>
         quickFix === m && onFix ? (
           <button
             key={m}

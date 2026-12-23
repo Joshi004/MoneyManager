@@ -1,6 +1,6 @@
 // Transaction-level deduplication (SPEC §6.7, v0.47): a transaction about to be recorded that the
-// ledger may already hold. The Inbox suggests Merge for an item with matches (mergeCandidates in
-// @mm/parsers); manual Add points them out above Save (§6.2). Only ever a suggestion.
+// ledger may already hold. The Inbox marks an item with matches (mergeCandidates in @mm/parsers) and
+// asks before confirming it (v0.62); manual Add points them out above Save (§6.2).
 
 import type { Transaction } from './schemas';
 
@@ -51,10 +51,14 @@ export function possibleDuplicates<T extends DuplicateCandidate>(
   });
 }
 
-/** The dates to fetch to look for a date's duplicates: ±2 days, inclusive. */
-export function duplicateWindow(date: string): { from: string; to: string } {
-  const shift = (days: number) => new Date(dayMs(date) + days * DAY).toISOString().slice(0, 10);
-  return { from: shift(-DUPLICATE_WINDOW_DAYS), to: shift(DUPLICATE_WINDOW_DAYS) };
+/** The dates to fetch to look for duplicates of one or more dates: ±2 days around them, inclusive. */
+export function duplicateWindow(...dates: [string, ...string[]]): { from: string; to: string } {
+  const days = dates.map(dayMs);
+  const shift = (day: number, by: number) => new Date(day + by * DAY).toISOString().slice(0, 10);
+  return {
+    from: shift(Math.min(...days), -DUPLICATE_WINDOW_DAYS),
+    to: shift(Math.max(...days), DUPLICATE_WINDOW_DAYS),
+  };
 }
 
 /** Matches by how many days they are from `date`, the closest first (stable among equals). */

@@ -59,6 +59,9 @@ test.beforeAll(async ({ request }) => {
   expect(ids.instrument, 'seed.setup.ts made Northwind Industries').not.toBe('');
 });
 
+// The app may still be refreshing through a mocked route when a test ends: that isn't a failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 // The list is built from the seeded transactions' ids, so it's read inside each test.
 for (const { name } of screenPages(ids)) {
   test(name, async ({ page }, info) => {

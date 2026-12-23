@@ -3,6 +3,7 @@ import { monthOf, scaledToDecimal, type TxnType } from '@mm/core';
 import {
   ChevronRightIcon,
   CircleAlertIcon,
+  CopyIcon,
   CreditCardIcon,
   EllipsisIcon,
   HandCoinsIcon,
@@ -41,7 +42,12 @@ import { TXN_TYPE_LABEL } from '@/lib/labels';
 import { isTypingTarget } from '@/lib/hotkeys';
 import { useLayout } from '@/lib/layout';
 import { reasonFor } from '@/lib/sync';
-import { duplicateText, lastAccountKind, refundHref } from '@/lib/transaction-form';
+import {
+  duplicateDetail,
+  duplicateText,
+  lastAccountKind,
+  refundHref,
+} from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 import { AccountChip, AccountSheet } from './account-sheet';
 import { AmountField } from './amount-field';
@@ -182,7 +188,7 @@ export function TransactionForm({
   );
 
   async function save(another: boolean) {
-    const ok = await f.submit(another);
+    const ok = await f.submit({ another });
     if (ok && another) {
       // The next one starts as Add does: on the Mac with the category search showing.
       setCategoriesOpen(!coarse);
@@ -195,13 +201,15 @@ export function TransactionForm({
     ? 'Locked'
     : f.saving
       ? 'Saving…'
-      : f.gone
-        ? 'Add as new'
-        : existing
-          ? 'Save changes'
-          : inbox
-            ? 'Confirm'
-            : `Add ${NOUN[form.type]}`;
+      : f.checking
+        ? 'Checking…'
+        : f.gone
+          ? 'Add as new'
+          : existing
+            ? 'Save changes'
+            : inbox
+              ? 'Confirm'
+              : `Add ${NOUN[form.type]}`;
 
   const actions: { label: string; icon: ReactNode; destructive?: boolean; run: () => void }[] = [];
   if (existing?.type === 'expense' && form.type === 'expense') {
@@ -576,22 +584,33 @@ export function TransactionForm({
               currency={amountCurrency}
             />
           ) : null}
-          {inbox ? (
-            // Ignore and Merge beside Confirm (UX_PLAN U8.3).
-            <div className="flex gap-2">
-              <Suspense fallback={null}>
-                <InboxFormActions
-                  inbox={inbox}
-                  accounts={data.accounts}
-                  categories={categories}
-                  disabled={f.saving}
-                  onDone={onDone}
-                />
-              </Suspense>
-              <Button type="submit" size="lg" className="flex-1" disabled={f.saving || locked}>
-                {submitLabel}
-              </Button>
-            </div>
+          {inbox && f.draft ? (
+            <>
+              {f.duplicates.length > 0 ? <InboxDuplicate f={f} data={data} /> : null}
+              {/* Ignore and Merge beside Confirm (UX_PLAN U8.3). */}
+              <div className="flex gap-2">
+                <Suspense fallback={null}>
+                  <InboxFormActions
+                    inbox={inbox}
+                    draft={f.draft}
+                    candidates={f.duplicates}
+                    asked={f.asked}
+                    onCloseAsked={f.closeAsked}
+                    onAddAnyway={() => {
+                      f.closeAsked();
+                      void f.submit({ anyway: true });
+                    }}
+                    accounts={data.accounts}
+                    categories={categories}
+                    disabled={f.saving}
+                    onDone={onDone}
+                  />
+                </Suspense>
+                <Button type="submit" size="lg" className="flex-1" disabled={f.saving || locked}>
+                  {submitLabel}
+                </Button>
+              </div>
+            </>
           ) : (
             <>
               {isNew && f.duplicates.length > 0 ? (
@@ -745,6 +764,33 @@ function MaybeDuplicate({
         <span className="truncate">{duplicateText(first, data, money)}</span>
       </Link>
       {more > 0 ? <span> (and {more} more)</span> : null}
+    </p>
+  );
+}
+
+/**
+ * The same for an Inbox item (SPEC §6.7, v0.62; UX_PLAN U8b), highlighted: the message says the
+ * bank has this payment, so a match is usually the same one. Merge is right below, and Confirm asks.
+ */
+function InboxDuplicate({ f, data }: { f: Model; data: TransactionFormData }) {
+  const money = useMoney();
+  const [first] = f.duplicates;
+  if (!first) return null;
+  const more = f.duplicates.length - 1;
+  return (
+    <p
+      data-testid="inbox-maybe-duplicate"
+      role="status"
+      className="flex gap-2 rounded-xl bg-warning-fill/15 px-3 py-2.5 text-sm"
+    >
+      <CopyIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      <span className="min-w-0">
+        <span className="font-medium text-warning">May already be recorded</span>
+        <span className="block">
+          {duplicateDetail(first, data, money)}
+          {more > 0 ? ` (and ${more} more)` : ''}
+        </span>
+      </span>
     </p>
   );
 }

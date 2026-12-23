@@ -96,10 +96,11 @@ Each item is one money movement: a bank's two messages for one NEFT, or a debit 
 - **Confirm** records it in one tap; **Confirm N ready** records every complete item (up to 25) after showing them in a sheet. Every Confirm has **Undo** in its toast, which deletes exactly those transactions and puts the messages back (not after you've edited the transaction, or in a locked month).
 - **Category?** or **Account?** alone is fixed on the card with a picker; anything else shows **Review**. Tapping an item opens the Add form filled in, with the SMS under **From message** and Ignore and Merge beside Confirm.
 - **Merge** (on **Possible duplicate**) shows this message and the transaction already recorded before linking them.
+- **May already be recorded** (U8b): when the ledger already has the same amount on the same account within 2 days, the item's form says so in a highlighted box, and **Confirm** (card, form or Enter) stops and asks: **Merge** links the message to the transaction you have, **Add anyway** records another one, **Cancel** goes back with your changes kept. The app looks at the server's transactions first; offline it uses what the device has.
 - **Ignore** (or swipe the item to the left) has Undo; the arrow beside it gives a reason (Not a transaction, Duplicate, Not mine, Other) for the Message dataset. Items flagged **Not your account ··1234** or **Card ··1234 is closed** suggest Ignore.
 - **Other messages** (promos, OTPs, new formats) sit collapsed under the items: **Add as transaction**, **Ignore** (or swipe), **Ignore all**. Making a template from one comes in Phase 9c.
 - **All caught up** says when the last message came and how ("Last message 13:05 · iPhone Shortcut"), so you can see capture works.
-- **On the Mac** the list is on the left and the selected item's form on the right. Keys: `j`/`k` or ↓/↑ move, Enter confirms, `I` ignores, ⌘Z undoes the last Confirm or Ignore (listed under `?`).
+- **On the Mac** the list is on the left and the selected item's form on the right. Confirm on that item's card saves what the form shows, and its card says **Edited in the form** while there are unsaved changes; working on other items leaves them alone. Keys: `j`/`k` or ↓/↑ move, Enter confirms, `I` ignores, ⌘Z undoes the last Confirm or Ignore (listed under `?`).
 
 Accounts moved from the tab bar to **More** (and the sidebar); Home's account list still opens it.
 
@@ -135,7 +136,7 @@ Home shows how this month's spending is going, in INR:
 - **Account and date:** the chips above the amount; tap to change.
 - **Category:** the suggestions, or **All** for the icons. A category with sub-categories shows them, plus **Other** for the category itself ("Food › Other"). On the Mac, type to search.
 - **Details:** merchant, note and labels, collapsed; its line says what's filled in.
-- **May already be recorded** (U7b): when the ledger already has a transaction with the same amount on the same account within 2 days (say, one confirmed from the Inbox), a line above the save button names it ("Swiggy · ₹450 · Yesterday"). Tap it to open that one, or save anyway: nothing is blocked. Not shown on Edit or for an Inbox message, which has Merge.
+- **May already be recorded** (U7b): when the ledger already has a transaction with the same amount on the same account within 2 days (say, one confirmed from the Inbox), a line above the save button names it ("Swiggy · ₹450 · Yesterday"). Tap it to open that one, or save anyway: nothing is blocked. Not shown on Edit; an Inbox message has its own warning and question (above).
 - **Edit** (tap a transaction): the same form, with **⋯** for **Record refund** (expenses) and **Delete transaction**, and the bank message under **From message** when it came from the Inbox.
 - **Keys on the Mac:** Enter saves, ⌘Enter saves and starts the next one (from any field), Esc closes; once closed, focus goes back to what opened it. Leaving with unsaved changes (Esc, ✕ or Back) asks first.
 
