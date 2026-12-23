@@ -5,6 +5,7 @@ import {
   ArchiveIcon,
   CreditCardIcon,
   EllipsisIcon,
+  FileSpreadsheetIcon,
   PencilIcon,
   PencilLineIcon,
   PlusIcon,
@@ -17,15 +18,17 @@ import type { AccountWithBalance } from '@/data';
 import { accountLinks } from '@/lib/accounts';
 import { useLayout } from '@/lib/layout';
 
-/** A phone's action: icon over label in one of three equal columns, ≥ 44 px (UX_PLAN U10.3). */
+/** A phone's action: icon over label in one of equal columns, ≥ 44 px (UX_PLAN U10.3). */
 const TILE =
   'flex min-h-16 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-card px-2 py-2 text-footnote font-medium text-primary outline-none transition-[background-color,transform] duration-fast select-none hover:bg-accent/60 active:scale-[0.97] active:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:active:scale-100 [&_svg]:size-5';
 
 /**
  * The account page's actions (SPEC §6.1, v0.40): **Add** (a transaction on the account),
  * **Transfer** (from it) or **Pay bill** on a credit card (a transfer to it), and **Reset
- * balance**, "Update value" on an `other` account (not for an account whose balance is hidden). Add and Transfer open the form over the page,
- * prefilled. Three equal columns on phones and tablets, a row of buttons on the desktop.
+ * balance**, "Update value" on an `other` account (not for an account whose balance is hidden),
+ * and **Statement** on a bank account or card (SPEC §6.8). Add and Transfer open the form over the
+ * page, prefilled. Equal columns on phones and tablets (four actions make two rows on a phone), a
+ * row of buttons on the desktop.
  */
 export function AccountActions({
   account,
@@ -58,6 +61,15 @@ export function AccountActions({
             onClick: onResetBalance,
           },
         ]),
+    ...(account.type === 'bank' || isCard
+      ? [
+          {
+            label: 'Statement',
+            icon: <FileSpreadsheetIcon aria-hidden />,
+            to: `/statements?accountId=${account.id}`,
+          },
+        ]
+      : []),
   ];
   const desktop = layout === 'desktop';
   const cls = desktop ? buttonVariants({ variant: 'outline' }) : TILE;
@@ -66,7 +78,13 @@ export function AccountActions({
       role="group"
       aria-label="Account actions"
       data-testid="account-actions"
-      className={clsx(desktop ? 'flex flex-wrap gap-2' : 'grid grid-cols-3 gap-2')}
+      className={clsx(
+        desktop
+          ? 'flex flex-wrap gap-2'
+          : items.length === 4
+            ? 'grid grid-cols-2 gap-2 sm:grid-cols-4'
+            : 'grid grid-cols-3 gap-2',
+      )}
     >
       {items.map((item) =>
         item.to ? (

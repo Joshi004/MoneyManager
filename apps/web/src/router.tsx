@@ -131,6 +131,14 @@ const routes: RouteObject[] = [
           (m) => m.MonthClosePage,
         ),
       },
+      // The statement parsers, and SheetJS once a file is picked, stay out of the main chunk.
+      {
+        path: 'statements',
+        ...lazyPage(
+          () => import('@/routes/statements'),
+          (m) => m.StatementsPage,
+        ),
+      },
       { path: 'more', element: <MorePage /> },
       {
         path: 'more/backup',

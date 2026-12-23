@@ -5,6 +5,7 @@
  */
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { flushOutbox } from './outbox';
 
 /** Re-render on a timer so relative times ("2 min ago") stay current. */
 export function useNow(intervalMs: number): number {
@@ -39,6 +40,7 @@ export interface SyncStatus {
   failed: boolean;
   /** Offline, a query on screen has never loaded and waits for the connection (its skeleton shows). */
   waiting: boolean;
+  /** Send what waits on this device, then fetch again what is on screen. */
   refresh: () => Promise<void>;
 }
 
@@ -72,7 +74,8 @@ export function waitingForConnection(
 
 export function useSyncStatus(): SyncStatus {
   const client = useQueryClient();
-  const fetching = useIsFetching() > 0;
+  // Not the offline copy, fetched behind the screens.
+  const fetching = useIsFetching({ type: 'active' }) > 0;
   const online = useOnline();
   const now = useNow(30_000);
 
@@ -100,7 +103,15 @@ export function useSyncStatus(): SyncStatus {
     () => waitingForConnection(cache.findAll({ type: 'active' }).map((q) => q.state)),
   );
 
-  const refresh = useCallback(() => client.refetchQueries({ type: 'active' }), [client]);
+  const refresh = useCallback(async () => {
+    const since = Date.now();
+    await flushOutbox({ force: true });
+    // What was sent has already refetched the ledger.
+    await client.refetchQueries({
+      type: 'active',
+      predicate: (q) => q.state.dataUpdatedAt <= since,
+    });
+  }, [client]);
   return { updatedAt, now, fetching, online, failed, waiting, refresh };
 }
 

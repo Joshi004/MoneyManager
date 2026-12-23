@@ -1321,9 +1321,9 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - [x] 11e.3 The sheet (outside the main chunk), its preview in words, Undo; E2E 35, and 15, 28 and 29 adjusted for the label only.
 
 **11f Review screen**
-- [ ] 11f.1 `/statements`: pick, review, add in groups of 25, done with Undo; every state of SPEC §6.8; separate phone and Mac layouts; keyboard.
-- [ ] 11f.2 Entry points: account page, Inbox menu, More, sidebar, ⌘K.
-- [ ] 11f.3 `check-bundle.mjs`: a budget of its own for the SheetJS chunk (135 kB). E2E 36 and screens.
+- [x] 11f.1 `/statements`: pick, review, add in groups of 25, done with Undo; every state of SPEC §6.8; separate phone and Mac layouts; keyboard.
+- [x] 11f.2 Entry points: account page, Inbox menu, More, sidebar, ⌘K.
+- [x] 11f.3 `check-bundle.mjs`: a budget of its own for the SheetJS chunk (135 kB). E2E 36 and screens.
 
 **11g Balance on the review, month close, finish**
 - [ ] 11g.1 Balance card on the review: compare, explain, Reset balance.
@@ -1346,7 +1346,7 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - What was built (key files):
 - New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
 - Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
-- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds; the starting balance is measured at the account's latest actual balance in any earlier month (SPEC v0.56).
+- Decided by the agent for the owner (2026-12-23, to review): Excel only through a vendored SheetJS; new rows straight to the ledger; Reset balance and its split; neither the file nor its name stored; imported months never offered; removals never suggested. 11e: an open live month with its own gap also keeps the starting balance from changing (as a locked one does); `other` accounts get the same split under Update value, without the question; Reset balance's toast stays 8 seconds; the starting balance is measured at the account's latest actual balance in any earlier month (SPEC v0.56). 11f: Undo also puts back the transactions the import corrected, unless they changed since (SPEC v0.57); everything added from one opened file is one import with one Undo, also after going back to the rows left out; a statement whose digits fit no account asks which one, and suggests saving the digits.
 - Known issues / follow-ups:
 - Notes for the next phase:
 - Owner verified on:
@@ -1409,7 +1409,7 @@ The app opens instantly and works without signal. You can add, edit and delete t
 - [x] 13.1 SPEC §7.2, §7.4, decision log, changelog; this scope in the plan.
 - [x] 13.2 (13a) A known id answers 200 on create and confirm; labels in the create batch.
 - [x] 13.3 (13b) Outbox operations, folding, overlay and filters in core, with filter cases shared with the API's tests.
-- [ ] 13.4 (13c) Outbox store, one write path, runner, offline window, overlay in the hooks; an HTML 5xx is no longer read as an expired session.
+- [x] 13.4 (13c) Outbox store, one write path, runner, offline window, overlay in the hooks; an HTML 5xx is no longer read as an expired session.
 - [ ] 13.5 (13d) Banner, sync sheet, row marks, Sync now in More and ⌘K, form and backup messages.
 - [ ] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
 - [ ] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
@@ -1425,6 +1425,13 @@ The app opens instantly and works without signal. You can add, edit and delete t
 - What was built (key files):
 - New dependencies:
 - Deviations from this plan (and SPEC updates):
+- Decided by the agent for the owner (2026-12-23, to review), 13c:
+  - The offline copy is refreshed on opening, after a change, and on returning to an app left open for 12 hours.
+  - A request cut off by a restart is tried again after 30 seconds, since it may still be running on the server.
+  - An entry saved online appears once the server's answer is loaded, as before; it is marked as waiting only when it couldn't be sent.
+  - Saving an edit that changes nothing sends nothing; in a locked month it is still refused.
+  - Edits send only the changed fields, so another device's edit of other fields stands.
+  - The main chunk grew by about 9 kB gzip against the planned 6 kB; it is within the budget (320.3 of 326 kB).
 - Known issues / follow-ups:
 - Owner verified on:
 

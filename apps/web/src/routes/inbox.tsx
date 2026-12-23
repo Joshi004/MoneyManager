@@ -23,7 +23,7 @@ import {
   type InboxItem,
   type ItemStatus,
 } from '@mm/parsers';
-import { CheckCheckIcon, ClipboardPasteIcon } from 'lucide-react';
+import { CheckCheckIcon, ClipboardPasteIcon, FileSpreadsheetIcon } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { BulkConfirmSheet } from '@/components/inbox/bulk-confirm-sheet';
@@ -261,11 +261,22 @@ export function InboxPage() {
     <LargeTitleHeader
       title="Inbox"
       actions={
-        <Button asChild variant="outline">
-          <Link to="/inbox/paste">
-            <ClipboardPasteIcon /> Paste
-          </Link>
-        </Button>
+        <span className="flex items-center gap-2">
+          <Button
+            asChild
+            variant={desktop ? 'outline' : 'ghost'}
+            size={desktop ? 'default' : 'icon'}
+          >
+            <Link to="/statements" aria-label="Import statement">
+              <FileSpreadsheetIcon /> {desktop ? 'Import statement' : null}
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/inbox/paste">
+              <ClipboardPasteIcon /> Paste
+            </Link>
+          </Button>
+        </span>
       }
     />
   );

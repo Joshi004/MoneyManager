@@ -15,9 +15,12 @@ export const keys = {
   categoryLimitHistory: (categoryId: string) => ['category-limits', 'history', categoryId] as const,
   transactions: (filters: TransactionQuery) => ['transactions', 'list', filters] as const,
   transaction: (id: string) => ['transactions', 'one', id] as const,
+  /** Kept for offline use, from this date on (data/offline.ts). */
+  offlineWindow: (from: string) => ['transactions', 'window', from] as const,
   fxRate: (from: string, to: string) => ['fx', from, to] as const,
   jobs: ['jobs'] as const,
   inbox: ['inbox'] as const,
+  statements: ['statements'] as const,
   months: ['months', 'list'] as const,
   month: (month: string) => ['months', 'one', month] as const,
   report: (query: ReportQuery) => ['reports', query] as const,

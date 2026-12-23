@@ -2,7 +2,13 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
-import { clearReloginMarker, createQueryClient, persistOptions } from '@/data';
+import {
+  clearReloginMarker,
+  createQueryClient,
+  keepOfflineCopy,
+  persistOptions,
+  startOutbox,
+} from '@/data';
 import { initTheme } from '@/lib/theme';
 import { router } from '@/router';
 import './index.css';
@@ -12,6 +18,8 @@ initTheme();
 document.addEventListener('touchstart', () => {}, { passive: true });
 clearReloginMarker();
 const queryClient = createQueryClient();
+// Entries saved on this device and not sent yet (SPEC §7.4): read before the first screen.
+startOutbox(queryClient);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -20,7 +28,11 @@ createRoot(document.getElementById('root')!).render(
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={persistOptions}
-      onSuccess={() => void queryClient.invalidateQueries()}
+      onSuccess={() => {
+        void queryClient.invalidateQueries();
+        keepOfflineCopy(queryClient);
+      }}
+      onError={() => keepOfflineCopy(queryClient)}
     >
       <RouterProvider router={router} />
     </PersistQueryClientProvider>

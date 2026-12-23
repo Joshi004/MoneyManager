@@ -9,6 +9,7 @@ import {
   BriefcaseIcon,
   CalendarCheckIcon,
   ChartPieIcon,
+  FileSpreadsheetIcon,
   HomeIcon,
   InboxIcon,
   LandmarkIcon,
@@ -61,7 +62,7 @@ export const TABS: readonly Tab[] = [
     label: 'More',
     icon: MoreHorizontalIcon,
     roots: ['/more'],
-    owns: ['/more', '/stats', '/months', '/budgets'],
+    owns: ['/more', '/stats', '/months', '/budgets', '/statements'],
   },
 ];
 
@@ -151,6 +152,12 @@ export const SIDEBAR_GROUPS: readonly NavGroup[] = [
         keywords: 'theme preferences',
       },
       { to: '/more/backup', label: 'Backup & export', icon: ArchiveIcon, keywords: 'csv download' },
+      {
+        to: '/statements',
+        label: 'Import statement',
+        icon: FileSpreadsheetIcon,
+        keywords: 'bank card excel xls',
+      },
       { to: '/more/system', label: 'System status', icon: ActivityIcon, keywords: 'jobs rates' },
     ],
   },
@@ -249,10 +256,10 @@ export function isOverlay(pathname: string): boolean {
 
 /**
  * A page shown full screen on phones, without the tab bar or the add button (UX_PLAN U14.5):
- * closing a month (`/months/YYYY-MM/close`).
+ * closing a month (`/months/YYYY-MM/close`), and importing a statement (`/statements`).
  */
 export function isFullScreen(pathname: string): boolean {
-  return /^\/months\/\d{4}-\d{2}\/close\/?$/.test(pathname);
+  return under(pathname, '/statements') || /^\/months\/\d{4}-\d{2}\/close\/?$/.test(pathname);
 }
 
 /**
@@ -293,10 +300,13 @@ export function overlayBackground(pathname: string): '/' | '/inbox' {
   return pathname === '/inbox/paste' ? '/inbox' : '/';
 }
 
-/** Overlays aren't remembered: a tab never reopens on a half-filled Add, Edit or Paste. */
+/**
+ * Overlays aren't remembered: a tab never reopens on a half-filled Add, Edit or Paste. Nor are
+ * the two tasks shown full screen.
+ */
 export function rememberPath(pathname: string, search: string): void {
   const tab = tabFor(pathname);
-  if (!tab || isOverlay(pathname) || pathname.endsWith('/close')) return;
+  if (!tab || isOverlay(pathname) || isFullScreen(pathname) || pathname.endsWith('/close')) return;
   lastPath.set(tab, pathname + withoutSelection(pathname, search));
 }
 

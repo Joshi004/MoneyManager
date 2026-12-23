@@ -45,6 +45,8 @@ describe('filterCommands', () => {
     expect(labels('reports')[0]).toBe('Stats');
     expect(labels('portfolio')[0]).toBe('Investments');
     expect(labels('limits')[0]).toBe('Budgets');
+    expect(labels('statement')[0]).toBe('Import statement');
+    expect(labels('excel')).toContain('Import statement');
   });
   it('ranks a word of the label above a keyword', () => {
     const l = labels('month');

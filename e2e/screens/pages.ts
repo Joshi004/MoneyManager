@@ -1,4 +1,11 @@
 import { expect, type Page } from '@playwright/test';
+import {
+  hdfcBankGrid,
+  hdfcCardGrid,
+  workbook,
+  type BuildRow,
+  type Grid,
+} from '../../packages/parsers/test/statements/build';
 import { filterBy, filterChip, setCurrency, showAllCategories } from '../helpers';
 
 /** Today's month, YYYY-MM, in local time. */
@@ -47,6 +54,207 @@ const resetTo = (balance: string | null) => async (page: Page) => {
     dialog.getByTestId('value-preview').or(dialog.getByTestId('value-problem')),
   ).not.toHaveText('Type the real balance to compare.');
 };
+
+// ---------- Import statement (Phase 11f) ----------
+
+/** A day of this month, never after today. */
+const dayOf = (d: number) =>
+  `${thisMonth()}-${String(Math.min(d, new Date().getDate())).padStart(2, '0')}`;
+const upi = (shop: string, n: number) => `UPI-${shop}-SHOP@OKTEST-ZZZZ0000002-6000000000${n}-TEST`;
+
+/** Everyday Savings this month: the salary, rent and card payment are in the app already. */
+const STATEMENT: BuildRow[] = [
+  { date: dayOf(1), amount: 2_40_000_00, text: 'NEFT CR-ZZZZ0000001-ACME CORP-ASHA TESTER-N1' },
+  { date: dayOf(1), amount: -45_000_00, text: 'NEFT DR-ZZZZ0000003-LANDLORD-NETBANK-N2' },
+  { date: dayOf(5), amount: -18_250_00, text: 'IB BILLPAY DR-UTIBCP-400000XXXXXX9034' },
+  { date: dayOf(6), amount: -1_460_00, text: upi('CITY MALL', 11) },
+  { date: dayOf(8), amount: -2_515_00, text: 'POS 400000XXXXXX8891 HARBOUR HOTEL POS DEBIT' },
+  { date: dayOf(9), amount: -385_00, text: upi('PAPER LANTERN BOOKS AND STATIONERY', 12) },
+  { date: dayOf(10), amount: -5_000_00, text: 'NWD-400000XXXXXX8891-TEST0001-TESTCITY' },
+  { date: dayOf(12), amount: -750_00, text: upi('ORCHID CLINIC', 13) },
+  { date: dayOf(14), amount: 1_240_00, text: `REV-${upi('CITY MALL', 14)}` },
+  { date: dayOf(15), amount: -899_00, text: upi('BLUE KITE STUDIO', 15) },
+  { date: dayOf(16), amount: 312_50, text: 'INTEREST PAID TILL TODAY' },
+];
+
+async function pickStatement(page: Page, grid: Grid) {
+  await page.getByTestId('statement-file').setInputFiles({
+    name: 'statement.xls',
+    mimeType: 'application/vnd.ms-excel',
+    buffer: Buffer.from(await workbook(grid, 'xls')),
+  });
+}
+const savingsStatement = (rows = STATEMENT, number = '10000004821') =>
+  hdfcBankGrid({
+    from: dayOf(1),
+    to: dayOf(31),
+    opening: 1_00_000_00,
+    rows,
+    number,
+  });
+const reviewStatement = async (page: Page) => {
+  await pickStatement(page, savingsStatement());
+  await expect(page.getByTestId('statement-counts')).toBeVisible();
+};
+
+/**
+ * Two transactions to check and one the bank hasn't posted, only in this page's answers; and an
+ * import that succeeds (or fails) without writing anything.
+ */
+const statementAnswers =
+  (importOk = true) =>
+  async (page: Page) => {
+    await page.route('**/api/transactions?**', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const list = (await (await route.fetch()).json()) as { id: string; merchant: string }[];
+      const rent = list.find((t) => t.merchant === 'Landlord');
+      const like = (n: number, date: string, amount: number, merchant: string, over = {}) => ({
+        ...rent,
+        id: `0194f000-0000-7000-8000-00000000000${n}`,
+        date,
+        amount,
+        baseAmount: amount,
+        merchant,
+        ...over,
+      });
+      await route.fulfill({
+        json: rent
+          ? [
+              ...list,
+              like(1, dayOf(8), 2_480_00, 'Harbour Hotel', { amountIsEstimate: true }),
+              like(2, dayOf(8), 750_00, 'Orchid Clinic'),
+              like(3, dayOf(31), 640_00, 'Night Owl Cabs'),
+            ]
+          : list,
+      });
+    });
+    await page.route('**/api/statements/import', (route) =>
+      importOk
+        ? route.fulfill({ status: 201, json: { import: null, added: 0, matched: 0 } })
+        : route.fulfill({
+            status: 500,
+            json: { error: { code: 'INTERNAL', message: 'Something went wrong on the server' } },
+          }),
+    );
+  };
+
+const statementScreens: ScreenPage[] = [
+  { name: 'statements', path: '/statements' },
+  {
+    name: 'statements-refused',
+    path: '/statements',
+    onPage: true,
+    act: async (page) => {
+      const grid = savingsStatement();
+      await pickStatement(
+        page,
+        grid.map((r) => (r[1] === STATEMENT[3]!.text ? r.with(4, 1) : r)),
+      );
+      await expect(page.getByTestId('statement-refusal')).toBeVisible();
+    },
+  },
+  {
+    name: 'statements-account',
+    path: '/statements',
+    onPage: true,
+    act: async (page) => {
+      await pickStatement(page, savingsStatement(STATEMENT, '10000007777'));
+      await expect(page.getByTestId('statement-account')).toBeVisible();
+    },
+  },
+  {
+    name: 'statements-review',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(),
+    act: reviewStatement,
+  },
+  {
+    name: 'statements-check',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(),
+    act: async (page) => {
+      await reviewStatement(page);
+      await page.getByRole('button', { name: 'Same transaction' }).click();
+      await page.getByTestId('statement-matched-list').locator('summary').click();
+      await page
+        .getByTestId('statement-to-check')
+        .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    },
+  },
+  {
+    name: 'statements-row',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(),
+    act: async (page) => {
+      await reviewStatement(page);
+      await page
+        .getByTestId('statement-row')
+        .filter({ hasText: /blue kite/i })
+        .click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    },
+  },
+  {
+    name: 'statements-failed',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(false),
+    act: async (page) => {
+      await reviewStatement(page);
+      await page.getByRole('button', { name: /^Add \d+$/ }).click();
+      await expect(page.getByTestId('statement-notice')).toBeVisible();
+    },
+  },
+  {
+    name: 'statements-done',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(),
+    act: async (page) => {
+      await reviewStatement(page);
+      await page.getByRole('button', { name: /^Add \d+$/ }).click();
+      await expect(page.getByTestId('statement-done')).toBeVisible();
+    },
+  },
+  {
+    name: 'statements-nothing',
+    path: '/statements',
+    onPage: true,
+    act: async (page) => {
+      await pickStatement(page, savingsStatement(STATEMENT.slice(0, 3)));
+      await expect(page.getByTestId('statement-nothing')).toBeVisible();
+    },
+  },
+  // Every month of the period is locked: a normal answer. (A card needs one to pick from.)
+  {
+    name: 'statements-closed',
+    path: '/statements',
+    onPage: true,
+    act: async (page) => {
+      await pickStatement(
+        page,
+        hdfcCardGrid({
+          to: `${lastMonth()}-15`,
+          opening: -4_000_00,
+          number: '400000XXXXXX9034',
+          rows: [
+            { date: `${lastMonth()}-03`, time: '14:05', amount: -450_00, text: 'BEAN THERE CITY' },
+            { date: `${lastMonth()}-07`, time: '19:30', amount: -1_299_00, text: 'BOOK NOOK CITY' },
+          ],
+        }),
+      );
+      const account = page.getByTestId('statement-account');
+      await expect(account.or(page.getByTestId('statement-nothing'))).toBeVisible();
+      if (await account.isVisible())
+        await account.getByRole('button').filter({ hasText: 'Rewards Card' }).click();
+      await expect(page.getByTestId('statement-nothing')).toBeVisible();
+      await page.getByTestId('statement-closed-list').locator('summary').click();
+    },
+  },
+];
 
 /**
  * Every page `pnpm screens` photographs: a file name, a path, and a key or steps to take once it
@@ -629,6 +837,8 @@ export function screenPages(ids: {
         await expect(dialog.getByRole('button', { name: 'Fuel · Transport' })).toBeVisible();
       },
     },
+    // Import statement (Phase 11f).
+    ...statementScreens,
     // Settings, Backup & export and System status (U15): How to restore and Recent runs open.
     { name: 'settings', path: '/more/settings' },
     { name: 'backup', path: '/more/backup' },

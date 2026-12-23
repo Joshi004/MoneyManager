@@ -124,11 +124,13 @@ test.describe('phone', () => {
     await page.waitForLoadState('networkidle');
     await context.setOffline(true);
     try {
-      // This month's full list was never loaded (Home asks for the latest 5 only).
       await page
         .getByRole('navigation', { name: 'Main' })
         .getByRole('link', { name: 'Transactions' })
         .click();
+      // A month older than the three kept for offline use.
+      for (let i = 0; i < 3; i++)
+        await page.getByRole('button', { name: 'Previous month' }).click();
       await expect(page.getByTestId('sync-status')).toHaveText(
         'Offline · this page loads when you’re back online',
       );

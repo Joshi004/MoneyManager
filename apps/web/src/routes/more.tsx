@@ -3,6 +3,7 @@ import {
   ActivityIcon,
   ArchiveIcon,
   CalendarCheckIcon,
+  FileSpreadsheetIcon,
   LineChartIcon,
   PiggyBankIcon,
   RefreshCwIcon,
@@ -110,6 +111,12 @@ export function MorePage() {
               </span>
             )
           }
+        />
+        <Row
+          to="/statements"
+          icon={<Tile icon={FileSpreadsheetIcon} />}
+          title="Import statement"
+          detail="Add what a bank or card statement has"
         />
         <Row
           to="/more/system"

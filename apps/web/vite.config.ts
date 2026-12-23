@@ -109,6 +109,8 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
+  // Imported only once a statement is picked: found then, the dev server would reload the page.
+  optimizeDeps: { include: ['@mm/parsers > xlsx'] },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

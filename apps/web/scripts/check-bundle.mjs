@@ -4,7 +4,7 @@
  * (`pnpm build` does; `pnpm size` alone). Prints every chunk's raw and gzip size and fails when:
  *   - the main chunk (the entry in dist/index.html) is over its budget;
  *   - any other JavaScript chunk (a lazy page, panel or shared chunk) is over the per-chunk budget;
- *   - the Recharts chunks together are over theirs;
+ *   - the Recharts chunks together are over theirs, or SheetJS (loaded when a statement is picked);
  *   - the CSS is over its budget;
  *   - an image in dist/assets (a bank logo) is over its budget: run `pnpm --filter @mm/web logos`;
  *   - the service worker's precache is over its total, misses a built file or lists a launch image.
@@ -23,6 +23,7 @@ const BUDGET = {
   main: 326 * KB, // measured 309.4 kB gzip (U16 A), next 10 kB + 5 %
   chunk: 100 * KB,
   recharts: 130 * KB,
+  sheetjs: 135 * KB, // measured 117 kB gzip (Phase 11); only /statements loads it, on a file
   css: 20 * KB,
   image: 20 * KB, // raw bytes each; logos are 4–14 kB (scripts/optimize-logos.mjs)
   precache: 3_000 * KB, // raw bytes the service worker stores
@@ -68,6 +69,9 @@ const isRecharts = (c) =>
   c.modules.every((m) => m.startsWith('npm:') || m.startsWith('\0')) &&
   c.modules.some((m) => m === 'npm:recharts');
 
+/** SheetJS alone: it must not be bundled with the app's own code, which would load it early. */
+const isSheetJs = (c) => c.modules.some((m) => m === 'npm:xlsx');
+
 const rows = [];
 let rechartsGzip = 0;
 let rechartsRaw = 0;
@@ -84,7 +88,15 @@ for (const file of builtAssets.sort()) {
       rechartsRaw += size.raw;
       rows.push({ file, kind: 'recharts', ...size, budget: null });
     } else {
-      rows.push({ file, kind: 'chunk', ...size, budget: budget('chunk') });
+      const kind = isSheetJs(chunk) ? 'sheetjs' : 'chunk';
+      if (
+        kind === 'sheetjs' &&
+        chunk.modules.some((m) => !m.startsWith('npm:') && !m.startsWith('\0'))
+      )
+        problems.push(
+          `${file} holds SheetJS and the app's own modules: load it with import('xlsx').`,
+        );
+      rows.push({ file, kind, ...size, budget: budget(kind) });
     }
   }
 }

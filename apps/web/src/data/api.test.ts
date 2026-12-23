@@ -53,6 +53,35 @@ describe('request()', () => {
     expect(spy).toHaveBeenCalled();
   });
 
+  it.each([429, 500, 503])('an HTML %i page is the server, not the login', async (status) => {
+    const spy = vi.spyOn(session, 'markSessionExpired');
+    respond(new Response('<!doctype html><html>Error 1027</html>', { status }));
+    const err = await failure(request('POST', '/transactions', { body: {} }));
+    expect(err).toMatchObject({ status, code: 'INTERNAL' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('a request that takes too long, or whose answer breaks off, has no answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal!.addEventListener('abort', () => reject(init.signal!.reason)),
+          ),
+      ),
+    );
+    const late = await failure(request('POST', '/transactions', { body: {}, timeoutMs: 5 }));
+    expect(late).toMatchObject({ status: 0, code: 'NETWORK' });
+    respond({
+      status: 201,
+      ok: true,
+      text: () => Promise.reject(new TypeError('network error')),
+    } as Partial<Response>);
+    const cut = await failure(request('POST', '/transactions', { body: {} }));
+    expect(cut).toMatchObject({ status: 0, code: 'NETWORK' });
+  });
+
   it('reports "offline" when the device has no connection', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));

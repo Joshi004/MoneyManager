@@ -43,7 +43,7 @@ function sessionExpired(status: number): ApiError {
 export async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  options: { body?: unknown; query?: Query } = {},
+  options: { body?: unknown; query?: Query; timeoutMs?: number } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {
     // Cloudflare Access answers 401 (not a redirect to the login page) when it sees this.
@@ -52,6 +52,7 @@ export async function request<T>(
   if (options.body !== undefined) headers['content-type'] = 'application/json';
 
   let res: Response;
+  let text = '';
   try {
     res = await fetch(withQuery(`/api${path}`, options.query), {
       method,
@@ -59,7 +60,10 @@ export async function request<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       // A redirect here means Access wants a login; never follow it to another origin.
       redirect: 'manual',
+      ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
     });
+    // The connection can also end while the answer arrives.
+    if (res.status !== 204 && res.type !== 'opaqueredirect') text = await res.text();
   } catch {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
@@ -71,11 +75,14 @@ export async function request<T>(
   if (res.status === 401 || res.type === 'opaqueredirect') throw sessionExpired(res.status);
   if (res.status === 204) return undefined as T;
 
-  const text = await res.text();
   let data: unknown;
   try {
     data = text ? JSON.parse(text) : undefined;
   } catch {
+    // Cloudflare's own error pages are HTML too: the server is busy or down, the login is fine.
+    if (res.status === 429 || res.status >= 500) {
+      throw new ApiError(res.status, 'INTERNAL', "The server isn't answering. Try again.");
+    }
     // An HTML page instead of JSON: the Access login page served in place of the API.
     if (/^\s*</.test(text)) throw sessionExpired(res.status);
     throw new ApiError(res.status, 'INTERNAL', 'The server sent an unexpected response.');

@@ -14,6 +14,8 @@ export function markSessionExpired(): void {
   for (const listener of listeners) listener();
 }
 
+export const isSessionExpired = () => expired;
+
 export function useSessionExpired(): boolean {
   return useSyncExternalStore(
     (listener) => {

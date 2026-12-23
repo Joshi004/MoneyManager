@@ -36,6 +36,7 @@ describe('tabFor', () => {
     expect(tabFor('/stats')).toBe('more');
     expect(tabFor('/budgets')).toBe('more');
     expect(tabFor('/months/2026-11/close')).toBe('more');
+    expect(tabFor('/statements')).toBe('more');
   });
   it('matches whole path segments only', () => {
     expect(tabFor('/accountsx')).toBeNull();
@@ -198,6 +199,7 @@ describe('tabHref', () => {
     rememberPath('/transactions', '?month=2026-11&txn=abc');
     expect(tabHref(tabById('transactions'))).toBe('/transactions?month=2026-11');
     rememberPath('/months/2026-11/close', '');
+    rememberPath('/statements', '?accountId=abc');
     expect(tabHref(tabById('more'))).toBe('/more');
   });
 });
@@ -231,7 +233,8 @@ describe('navDirection', () => {
 });
 
 describe('isFullScreen', () => {
-  it('is the month-close checklist only', () => {
+  it('is the month-close checklist and the statement import only', () => {
+    expect(isFullScreen('/statements')).toBe(true);
     expect(isFullScreen('/months/2026-11/close')).toBe(true);
     expect(isFullScreen('/months/2026-11/close/')).toBe(true);
     expect(isFullScreen('/months/close')).toBe(false);

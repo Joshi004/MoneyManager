@@ -1,0 +1,285 @@
+/**
+ * What the device can answer and check without a connection (SPEC §7.4, v0.53; Phase 13c): the
+ * offline window (the transactions of this month and the two before it), a transaction found in
+ * any cached list, the row an entry will become, and the checks of an entry saved offline.
+ * Everything is read from the query cache; the operations laid over it are in outbox.ts.
+ */
+import {
+  addMonths,
+  buildRow,
+  conflict,
+  currentMonth,
+  DEFAULT_SETTINGS,
+  foreignSide,
+  monthLabel,
+  monthOf,
+  nowIso,
+  overlayTransactions,
+  selectTransactions,
+  validateTransaction,
+  validationError,
+  type Category,
+  type FxRateResponse,
+  type InstrumentWithFolios,
+  type Label,
+  type MonthListItem,
+  type OutboxOp,
+  type Settings,
+  type Transaction,
+  type TransactionCreate,
+  type TransactionQuery,
+  type TransactionUpdate,
+} from '@mm/core';
+import {
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
+import type { AccountWithBalance } from './accounts';
+import { request } from './api';
+import { keys } from './keys';
+
+// ---------- The offline window ----------
+
+/** What GET /api/transactions returns at most. */
+const WINDOW_LIMIT = 1000;
+/** Data this new isn't fetched again for offline use. */
+const FRESH_MS = 5 * 60_000;
+
+export interface OfflineWindow {
+  /** The first day it holds in full. */
+  from: string;
+  rows: Transaction[];
+}
+type Held = { data: OfflineWindow; dataUpdatedAt: number };
+
+const windowStart = () => `${addMonths(currentMonth(), -2)}-01`;
+const isWindow = (key: QueryKey) => key[0] === 'transactions' && key[1] === 'window';
+
+/** The rows as a window: when the answer was cut, it starts after its oldest day. */
+export function asWindow(from: string, rows: Transaction[], limit = WINDOW_LIMIT): OfflineWindow {
+  const oldest = rows.length >= limit ? rows.at(-1) : undefined;
+  if (!oldest) return { from, rows };
+  const next = new Date(Date.parse(`${oldest.date}T00:00:00Z`) + 86_400_000);
+  return { from: next.toISOString().slice(0, 10), rows };
+}
+
+/** The newest window on the device: last month's until this month's is fetched. */
+export function heldWindow(qc: QueryClient): Held | undefined {
+  let newest: Held | undefined;
+  for (const { queryKey, state } of qc.getQueryCache().findAll({ queryKey: ['transactions'] })) {
+    if (!isWindow(queryKey) || !state.data) continue;
+    if (!newest || state.dataUpdatedAt > newest.dataUpdatedAt) newest = state as Held;
+  }
+  return newest;
+}
+
+/** The window while `enabled` (offline); online nothing subscribes to it. */
+export function useHeldWindow(enabled: boolean): Held | undefined {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    useCallback(
+      (listener) => (enabled ? qc.getQueryCache().subscribe(listener) : () => {}),
+      [qc, enabled],
+    ),
+    () => (enabled ? heldWindow(qc) : undefined),
+  );
+}
+
+/**
+ * A list as the API would answer it, from the window and the waiting operations; undefined when
+ * the window may not hold all of it. A list without a start is complete once it reaches its limit.
+ */
+export function listFromWindow(
+  { data, dataUpdatedAt }: Held,
+  query: TransactionQuery,
+  ops: readonly OutboxOp[],
+  categories: readonly Category[],
+): Transaction[] | undefined {
+  const all = overlayTransactions(data.rows, ops, dataUpdatedAt, {}, categories);
+  const rows = selectTransactions(all, query, categories);
+  const month = query.month ? `${query.month}-01` : '';
+  const start = query.from && query.from > month ? query.from : month;
+  if (start >= data.from) return rows;
+  const last = query.limit && rows.length >= query.limit ? rows.at(-1) : undefined;
+  return last && last.date >= data.from ? rows : undefined;
+}
+
+/** A transaction from the newest cached answer that holds it. */
+export function cachedTransaction(
+  qc: QueryClient,
+  id: string,
+): { row: Transaction; at: number } | undefined {
+  let found: { row: Transaction; at: number } | undefined;
+  for (const { queryKey, state } of qc.getQueryCache().findAll({ queryKey: ['transactions'] })) {
+    if (!state.data || (found && state.dataUpdatedAt <= found.at)) continue;
+    const [, kind] = queryKey;
+    const rows =
+      kind === 'window'
+        ? (state.data as OfflineWindow).rows
+        : kind === 'one'
+          ? [state.data as Transaction]
+          : kind === 'list'
+            ? (state.data as Transaction[])
+            : [];
+    const row = rows.find((t) => t.id === id);
+    if (row) found = { row, at: state.dataUpdatedAt };
+  }
+  return found;
+}
+
+/**
+ * Fetch what offline use needs: the window, and what the shell and the first screens show. Data
+ * under 5 minutes old and newer than `changedAt` (the last change of the ledger) is left alone.
+ */
+export async function warmOffline(qc: QueryClient, changedAt: number): Promise<void> {
+  const month = currentMonth();
+  const from = windowStart();
+  const window = keys.offlineWindow(from);
+  const loads: [QueryKey, () => Promise<unknown>][] = [
+    [
+      window,
+      async () =>
+        asWindow(
+          from,
+          await request<Transaction[]>('GET', '/transactions', {
+            query: { from, limit: WINDOW_LIMIT },
+          }),
+        ),
+    ],
+    [keys.accounts, () => request('GET', '/accounts')],
+    [keys.labels, () => request('GET', '/labels')],
+    [keys.months, () => request('GET', '/months')],
+    [keys.settings, () => request('GET', '/settings')],
+    [keys.spending(month), () => request('GET', '/spending', { query: { month } })],
+    [keys.categoryLimits(month), () => request('GET', '/category-limits', { query: { month } })],
+  ];
+  await Promise.all(
+    loads.map(([queryKey, queryFn]) => {
+      const at = qc.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+      if (at > changedAt && Date.now() - at < FRESH_MS) return undefined;
+      return qc.prefetchQuery({ queryKey, queryFn, staleTime: 0 });
+    }),
+  );
+  // Last month's window, once this month's is here.
+  if (qc.getQueryData(window)) {
+    qc.removeQueries({ predicate: (q) => isWindow(q.queryKey) && q.queryKey[2] !== from });
+  }
+}
+
+const LEDGER = new Set(['transactions', 'spending', 'accounts']);
+
+/** The age of the oldest answer an entry shows in: on screen, or kept for offline use. */
+export function ledgerFetchedAt(qc: QueryClient): number {
+  const kept = [
+    keys.offlineWindow(windowStart()),
+    keys.accounts,
+    keys.spending(currentMonth()),
+  ].map((key) => qc.getQueryState(key)?.dataUpdatedAt ?? 0);
+  const active = qc
+    .getQueryCache()
+    .findAll({ type: 'active', predicate: (q) => LEDGER.has(String(q.queryKey[0])) })
+    .map((q) => q.state.dataUpdatedAt)
+    .filter((at) => at > 0);
+  return Math.min(...kept, ...active);
+}
+
+// ---------- A hook's answer ----------
+
+/** `query` with the waiting entries in its data; `query` itself when nothing changed it. */
+export function withData<T>(query: UseQueryResult<T>, data: T | undefined): UseQueryResult<T> {
+  if (data === undefined || data === query.data) return query;
+  return { ...query, data } as UseQueryResult<T>;
+}
+
+/** An answer made on the device, while `query` is switched off. */
+export function answered<T>(query: UseQueryResult<T>, data: T, at: number): UseQueryResult<T> {
+  return {
+    ...query,
+    data,
+    dataUpdatedAt: at,
+    status: 'success',
+    error: null,
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    isLoading: false,
+    isInitialLoading: false,
+    isLoadingError: false,
+    isRefetchError: false,
+    isPlaceholderData: false,
+  } as UseQueryResult<T>;
+}
+
+// ---------- An entry's row and its checks ----------
+
+const cached = <T>(qc: QueryClient, key: QueryKey) => qc.getQueryData<T>(key);
+export const cachedCategories = (qc: QueryClient) =>
+  cached<Category[]>(qc, keys.categories) ?? NO_CATEGORIES;
+const NO_CATEGORIES: Category[] = [];
+export const cachedBase = (qc: QueryClient) =>
+  (cached<Settings>(qc, keys.settings) ?? DEFAULT_SETTINGS).baseCurrency;
+
+/**
+ * The row an entry or edit will become, from what is cached. A foreign one is valued at the
+ * cached rate for display; the server picks its own when the entry arrives. For a `confirm`,
+ * pass `source: 'sms'`. Throws when an account isn't cached.
+ */
+export function entryRow(
+  qc: QueryClient,
+  input: TransactionUpdate & Pick<TransactionCreate, 'id' | 'source'>,
+  before: Transaction | null,
+): Transaction {
+  return buildRow(input, before, {
+    now: nowIso(),
+    baseCurrency: cachedBase(qc),
+    accounts: cached<AccountWithBalance[]>(qc, keys.accounts) ?? [],
+    labels: cached<Label[]>(qc, keys.labels) ?? [],
+    folios: (cached<InstrumentWithFolios[]>(qc, keys.instruments) ?? []).flatMap((i) =>
+      i.folios.map((f) => ({ id: f.id, instrumentId: i.id })),
+    ),
+    rate: (from, to) => {
+      const rate = cached<FxRateResponse>(qc, keys.fxRate(from, to));
+      return rate?.fresh ? rate.rateScaled : null;
+    },
+  });
+}
+
+/**
+ * The server's checks that the cache can answer, for an entry that can't be sent now: locked
+ * months, and the rules of `validateTransaction`, in the server's words. `row` is null for a delete.
+ */
+export function checkEntry(
+  qc: QueryClient,
+  row: Transaction | null,
+  before: Transaction | null,
+): void {
+  const months = cached<MonthListItem[]>(qc, keys.months) ?? [];
+  for (const t of [before, row]) {
+    const month = t && monthOf(t.date);
+    if (months.some((m) => m.month === month && m.status === 'locked')) {
+      throw conflict(`${monthLabel(month!)} is locked. Unlock it to change its transactions.`);
+    }
+  }
+  if (!row) return;
+  const accounts = cached<AccountWithBalance[]>(qc, keys.accounts) ?? [];
+  const instruments = cached<InstrumentWithFolios[]>(qc, keys.instruments) ?? [];
+  const counterAccount = accounts.find((a) => a.id === row.counterAccountId);
+  const instrument = instruments.find((i) => i.id === row.instrumentId);
+  const folio = instrument?.folios.find((f) => f.id === row.folioId);
+  validateTransaction(row, {
+    account: accounts.find((a) => a.id === row.accountId),
+    counterAccount,
+    category: cachedCategories(qc).find((c) => c.id === row.categoryId),
+    instrument: instrument && { ...instrument, deletedAt: null },
+    folio: folio && { ...folio, instrumentId: row.instrumentId!, deletedAt: null },
+    previous: before ?? undefined,
+  });
+  const base = cachedBase(qc);
+  const foreign = foreignSide(row.currency, counterAccount?.currency, base);
+  if (foreign && row.baseRate === null) {
+    throw validationError(`Enter how much 1 ${foreign} is in ${base}`, 'baseRate');
+  }
+}

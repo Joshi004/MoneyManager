@@ -2,6 +2,7 @@ import {
   addMonths,
   balanceTrend,
   currentMonth,
+  overlayAccounts,
   monthsBetween,
   type Account,
   type AccountBalanceAt,
@@ -15,8 +16,11 @@ import {
   type TrendPoint,
 } from '@mm/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { request } from './api';
 import { keys } from './keys';
+import { cachedBase, withData } from './offline';
+import { useOutboxOps } from './outbox';
 
 export type AccountWithBalance = Account & {
   balance: number;
@@ -26,11 +30,23 @@ export type AccountWithBalance = Account & {
   rateDate?: string | null;
 };
 
+/** Balances include the entries that wait on this device (SPEC §7.4, v0.53). */
 export function useAccounts() {
-  return useQuery({
+  const qc = useQueryClient();
+  const ops = useOutboxOps();
+  const query = useQuery({
     queryKey: keys.accounts,
     queryFn: () => request<AccountWithBalance[]>('GET', '/accounts'),
   });
+  const waiting = ops.length > 0;
+  const accounts = waiting ? query.data : undefined;
+  const at = waiting ? query.dataUpdatedAt : 0;
+  const base = waiting ? cachedBase(qc) : '';
+  const data = useMemo(
+    () => accounts && overlayAccounts(accounts, ops, at, base),
+    [accounts, ops, at, base],
+  );
+  return withData(query, data);
 }
 
 function useInvalidateAccounts() {

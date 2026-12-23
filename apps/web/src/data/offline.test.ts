@@ -1,0 +1,182 @@
+import {
+  addMonths,
+  currentMonth,
+  newOp,
+  type Transaction,
+  type TransactionCreate,
+  type TransactionQuery,
+} from '@mm/core';
+import { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { request } from './api';
+import { keys } from './keys';
+import {
+  asWindow,
+  cachedTransaction,
+  checkEntry,
+  entryRow,
+  heldWindow,
+  ledgerFetchedAt,
+  listFromWindow,
+  warmOffline,
+} from './offline';
+
+vi.mock('./api', () => ({ request: vi.fn(() => Promise.resolve([])) }));
+
+const MONTH = currentMonth();
+const PREVIOUS = addMonths(MONTH, -1);
+const START = `${addMonths(MONTH, -2)}-01`;
+
+const ACCOUNTS = [
+  { id: 'bank', name: 'Bank', currency: 'INR', status: 'active' },
+  { id: 'old', name: 'Old bank', currency: 'INR', status: 'closed' },
+  { id: 'dirham', name: 'Dirham', currency: 'AED', status: 'active' },
+].map((a) => ({ ...a, openingDate: '2026-01-01', deletedAt: null, balance: 0 }));
+const CATEGORY = { id: 'food', name: 'Food', kind: 'expense', parentId: null, isSystem: false };
+
+let qc: QueryClient;
+beforeEach(() => {
+  qc = new QueryClient();
+  qc.setQueryData(keys.accounts, ACCOUNTS);
+  qc.setQueryData(keys.categories, [{ ...CATEGORY, archivedAt: null, deletedAt: null }]);
+  qc.setQueryData(keys.months, [{ month: PREVIOUS, status: 'locked' }]);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(request).mockClear();
+});
+
+const entry = (id: string, over: Partial<TransactionCreate> = {}): TransactionCreate => ({
+  id,
+  type: 'expense',
+  date: `${MONTH}-01`,
+  accountId: 'bank',
+  amount: 100_00,
+  categoryId: 'food',
+  ...over,
+});
+const row = (id: string, over: Partial<TransactionCreate> = {}): Transaction =>
+  entryRow(qc, entry(id, over), null);
+
+describe('the offline window', () => {
+  it('starts after its oldest day when the answer was cut', () => {
+    const rows = [row('a', { date: '2026-12-05' }), row('b', { date: '2026-11-30' })];
+    expect(asWindow('2026-10-01', rows, 3).from).toBe('2026-10-01');
+    expect(asWindow('2026-10-01', rows, 2).from).toBe('2026-12-01');
+  });
+
+  it('answers a list only when it holds all of it', () => {
+    const rows = [
+      row('new', { date: `${MONTH}-01`, note: 'tea' }),
+      row('old', { date: `${PREVIOUS}-03` }),
+    ];
+    const list = (query: TransactionQuery, ops: Parameters<typeof listFromWindow>[2] = []) =>
+      listFromWindow({ data: { from: START, rows }, dataUpdatedAt: 1000 }, query, ops, [])?.map(
+        (t) => t.id,
+      );
+    expect(list({ month: MONTH })).toEqual(['new']);
+    expect(list({ from: `${PREVIOUS}-01`, to: `${PREVIOUS}-28` })).toEqual(['old']);
+    expect(list({ month: MONTH, q: 'TEA' })).toEqual(['new']);
+    expect(list({ month: addMonths(MONTH, -3) })).toBeUndefined();
+    expect(list({ from: '2020-01-01' })).toBeUndefined();
+    // Without a start: complete once the limit is reached.
+    expect(list({ limit: 2 })).toEqual(['new', 'old']);
+    expect(list({ limit: 50 })).toBeUndefined();
+    // Waiting entries are part of it.
+    const op = newOp({
+      opId: 'op',
+      kind: 'create',
+      entityId: 'mine',
+      createdAt: '',
+      row: row('mine'),
+    });
+    expect(list({ month: MONTH }, [op])?.sort()).toEqual(['mine', 'new']);
+  });
+
+  it('is fetched with the rest of the offline copy, and again only when old or changed', async () => {
+    vi.useFakeTimers();
+    const calls = () => vi.mocked(request).mock.calls.map(([, path]) => path);
+    const last = keys.offlineWindow(`${addMonths(MONTH, -3)}-01`);
+    qc.setQueryData(last, { from: '', rows: [] });
+    // Accounts and months are already here and fresh.
+    await warmOffline(qc, 0);
+    expect(calls().sort()).toEqual([
+      '/category-limits',
+      '/labels',
+      '/settings',
+      '/spending',
+      '/transactions',
+    ]);
+    expect(vi.mocked(request)).toHaveBeenCalledWith('GET', '/transactions', {
+      query: { from: START, limit: 1000 },
+    });
+    expect(heldWindow(qc)?.data).toEqual({ from: START, rows: [] });
+    // Last month's window is dropped once this month's is here.
+    expect(qc.getQueryData(last)).toBeUndefined();
+
+    vi.mocked(request).mockClear();
+    await warmOffline(qc, 0);
+    expect(calls()).toEqual([]);
+    const changedAt = Date.now();
+    expect(ledgerFetchedAt(qc)).toBeLessThanOrEqual(changedAt);
+    vi.advanceTimersByTime(1000);
+    await warmOffline(qc, changedAt);
+    expect(calls()).toHaveLength(7);
+    expect(ledgerFetchedAt(qc)).toBeGreaterThan(changedAt);
+  });
+});
+
+describe('a transaction on the device', () => {
+  it('comes from the newest answer that holds it', () => {
+    const at = (updatedAt: number) => ({ updatedAt });
+    qc.setQueryData(keys.transactions({ limit: 5 }), [row('a', { note: 'list' })], at(2000));
+    qc.setQueryData(keys.transaction('a'), row('a', { note: 'one' }), at(1000));
+    qc.setQueryData(
+      keys.offlineWindow(START),
+      { from: START, rows: [row('a', { note: 'window' }), row('b')] },
+      at(1500),
+    );
+    // A statement review has another shape and is never read.
+    qc.setQueryData(['transactions', 'statement', 'bank'], { ledger: [] }, at(3000));
+    expect(cachedTransaction(qc, 'a')).toMatchObject({ row: { note: 'list' }, at: 2000 });
+    expect(cachedTransaction(qc, 'b')?.at).toBe(1500);
+    expect(cachedTransaction(qc, 'c')).toBeUndefined();
+  });
+});
+
+describe('an entry saved offline is checked first', () => {
+  const check = (over: Partial<TransactionCreate>, before: Transaction | null = null) =>
+    checkEntry(qc, row('a', over), before);
+
+  it.each<[string, Partial<TransactionCreate>, RegExp, string | undefined]>([
+    ['a locked month', { date: `${PREVIOUS}-10` }, /is locked\. Unlock it to change/, undefined],
+    ['a closed account', { accountId: 'old' }, /Old bank is closed/, 'accountId'],
+    ['a date before the opening', { date: '2025-12-31' }, /opening date/, 'date'],
+    ['no exchange rate', { accountId: 'dirham' }, /Enter how much 1 AED is in INR/, 'baseRate'],
+  ])('%s is refused', (_name, over, message, field) => {
+    let error: unknown;
+    try {
+      check(over);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toMatchObject({ message: expect.stringMatching(message) });
+    expect((error as { field?: string }).field).toBe(field);
+  });
+
+  it('accepts a good one, and values a foreign one at the cached rate', () => {
+    expect(() => check({})).not.toThrow();
+    const rate = { fresh: true, rateScaled: 24 * 10 ** 10 };
+    qc.setQueryData(keys.fxRate('AED', 'INR'), rate);
+    expect(() => check({ accountId: 'dirham' })).not.toThrow();
+    expect(row('a', { accountId: 'dirham', amount: 10_00 }).baseAmount).toBe(240_00);
+    qc.setQueryData(keys.fxRate('AED', 'INR'), { ...rate, fresh: false });
+    expect(() => check({ accountId: 'dirham' })).toThrow(/Enter how much/);
+  });
+
+  it('a transaction in a locked month can be neither moved out nor deleted', () => {
+    const locked = row('a', { date: `${PREVIOUS}-10` });
+    expect(() => check({}, locked)).toThrow(/is locked/);
+    expect(() => checkEntry(qc, null, locked)).toThrow(/is locked/);
+  });
+});

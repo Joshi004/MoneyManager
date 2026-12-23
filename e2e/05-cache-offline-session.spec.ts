@@ -1,10 +1,10 @@
 /**
- * Phase 2 behaviour in the browser: data freshness and refresh, the on-device cache, the
- * offline message when saving, and "Session expired — Log in again".
+ * Phase 2 behaviour in the browser: data freshness and refresh, the on-device cache, reading and
+ * saving offline (more in 37), and "Session expired — Log in again".
  * (Local dev has no Cloudflare Access; an expired login is simulated with 401 responses.)
  */
 import { expect, type Page, test } from '@playwright/test';
-import { accountRow, addAccount, expectToast, pickCategory } from './helpers';
+import { accountRow, addAccount, openDetails, pickCategory } from './helpers';
 
 /** The persisted query cache in IndexedDB (apps/web/src/data/persist.ts), as text. */
 async function persistedCache(page: Page): Promise<string> {
@@ -79,9 +79,18 @@ test('cached data shows on reopening, even when the server is unreachable', asyn
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('reading works offline; saving says "You\'re offline"', async ({ page, context }) => {
+  test('reading works offline; an entry is saved on the device and sent later', async ({
+    page,
+    context,
+  }) => {
+    const saved = page.getByTestId('txn-row').filter({ hasText: 'E2E SAVED OFFLINE' });
+    // Everything loaded once, so the screens below open from the cache; the lists come from the
+    // copy of the last three months, fetched a few seconds after the start.
+    const copy = page.waitForResponse(
+      (r) => /\/api\/transactions\?from=[^&]+&limit=1000$/.test(r.url()) && r.ok(),
+    );
     await page.goto('/');
-    // Everything loaded once, so the screens below open from the cache.
+    await copy;
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('sync-status')).toBeHidden();
 
@@ -98,13 +107,24 @@ test.describe('on a phone', () => {
       await page.getByRole('link', { name: 'Add transaction' }).click();
       await page.getByLabel('Amount').fill('42');
       await pickCategory(page, 'Groceries');
+      await openDetails(page);
+      await page.getByLabel('Merchant').fill('E2E SAVED OFFLINE');
       await page.getByRole('button', { name: 'Add expense' }).click();
-      await expectToast(page, "You're offline — try again when connected");
-      // Still on the form, nothing lost.
-      await expect(page.getByLabel('Amount')).toHaveValue('42');
+      // The form closes and the entry is in the list.
+      await expect(page.getByLabel('Amount')).toBeHidden();
+      await expect(saved).toHaveCount(1);
     } finally {
       await context.setOffline(false);
     }
+    const recorded = async () => {
+      const res = await page.request.get('/api/transactions?q=E2E SAVED OFFLINE');
+      return (await res.json()) as { id: string }[];
+    };
+    await expect.poll(async () => (await recorded()).length).toBe(1);
+    await expect(saved).toHaveCount(1);
+    // The specs after this one count what is recorded.
+    const [entry] = await recorded();
+    expect((await page.request.delete(`/api/transactions/${entry!.id}`)).ok()).toBe(true);
   });
 });
 

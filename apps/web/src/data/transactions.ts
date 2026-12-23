@@ -1,64 +1,235 @@
-import type {
-  Transaction,
-  TransactionCreate,
-  TransactionDetail,
-  TransactionQuery,
-  TransactionUpdate,
+import {
+  changedInput,
+  DomainError,
+  ERROR_STATUS,
+  newId,
+  newOp,
+  nowIso,
+  overlayTransaction,
+  overlayTransactions,
+  type OutboxOp,
+  type Transaction,
+  type TransactionCreate,
+  type TransactionDetail,
+  type TransactionQuery,
+  type TransactionUpdate,
 } from '@mm/core';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { request } from './api';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { ApiError, OFFLINE_MESSAGE, request } from './api';
 import { keys } from './keys';
+import {
+  answered,
+  cachedCategories,
+  cachedTransaction,
+  checkEntry,
+  entryRow,
+  listFromWindow,
+  useHeldWindow,
+  withData,
+} from './offline';
+import { currentOps, invalidateLedger, saveOp, useOutboxOps, type SaveResult } from './outbox';
+import { useOnline } from './sync-status';
 
-export function useTransactions(filters: TransactionQuery, options: { enabled?: boolean } = {}) {
-  return useQuery({
+/**
+ * A list, with the entries that wait on this device in it (SPEC §7.4, v0.53). Offline, dates the
+ * offline window covers are answered from it when it is newer than the cached list.
+ */
+export function useTransactions(
+  filters: TransactionQuery,
+  options: { enabled?: boolean } = {},
+): UseQueryResult<Transaction[]> {
+  const qc = useQueryClient();
+  const ops = useOutboxOps();
+  const waiting = ops.length > 0;
+  const enabled = options.enabled ?? true;
+  const online = useOnline();
+  const window = useHeldWindow(enabled && !online);
+  const categories = waiting || window ? cachedCategories(qc) : undefined;
+  // Callers pass a new object each time: a stable key keeps the result's identity.
+  const filterKey = JSON.stringify(filters);
+
+  const local = useMemo(() => {
+    if (!window || !categories) return undefined;
+    const query = JSON.parse(filterKey) as TransactionQuery;
+    const cachedAt = qc.getQueryState(keys.transactions(query))?.dataUpdatedAt ?? 0;
+    if (cachedAt >= window.dataUpdatedAt) return undefined;
+    return listFromWindow(window, query, ops, categories);
+  }, [qc, window, categories, filterKey, ops]);
+
+  const query = useQuery({
     queryKey: keys.transactions(filters),
     queryFn: () => request<Transaction[]>('GET', '/transactions', { query: filters }),
-    placeholderData: keepPreviousData,
-    enabled: options.enabled ?? true,
+    // The previous list stays while this one loads, with its own waiting entries.
+    placeholderData: categories
+      ? (rows, from) =>
+          rows &&
+          from &&
+          overlayTransactions(rows, ops, from.state.dataUpdatedAt, from.queryKey[2], categories)
+      : keepPreviousData,
+    enabled: enabled && !local,
   });
+
+  const rows = waiting && !local && !query.isPlaceholderData ? query.data : undefined;
+  const at = waiting ? query.dataUpdatedAt : 0;
+  const data = useMemo(
+    () =>
+      rows &&
+      categories &&
+      overlayTransactions(rows, ops, at, JSON.parse(filterKey) as TransactionQuery, categories),
+    [rows, ops, at, filterKey, categories],
+  );
+  return local && window ? answered(query, local, window.dataUpdatedAt) : withData(query, data);
 }
 
-export function useTransaction(id: string | undefined) {
-  return useQuery({
+/**
+ * One transaction as it will be once this device's entries are sent. A new one is answered here
+ * without asking the server; one deleted here is a 404. Offline, one never opened is taken from
+ * the lists on the device (without its messages).
+ */
+export function useTransaction(id: string | undefined): UseQueryResult<TransactionDetail> {
+  const qc = useQueryClient();
+  const ops = useOutboxOps();
+  const online = useOnline();
+  const own = ops.filter((op) => op.entityId === id);
+  const isNew = own.some((op) => adds(op) && op.state !== 'sent');
+  const held =
+    id && !online && !isNew && !qc.getQueryData(keys.transaction(id))
+      ? cachedTransaction(qc, id)
+      : undefined;
+  const query = useQuery({
     queryKey: keys.transaction(id ?? ''),
     // With the messages it came from (U2); a cache from before U2 may lack them.
     queryFn: () => request<TransactionDetail>('GET', `/transactions/${id}`),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && !isNew && !held,
   });
+
+  // Just sent, and not loaded here yet: wait for the server's row, as for any other. Showing ours
+  // first would start an open form again when the server's arrives.
+  const isLoading = online && query.data === undefined && own.every((op) => op.state === 'sent');
+  const checks = !isLoading && (own.length > 0 || held !== undefined);
+  const base = checks ? (query.data ?? held?.row) : undefined;
+  const at = !checks ? 0 : held ? held.at : query.dataUpdatedAt;
+  const row = useMemo(
+    () => (checks && id ? overlayTransaction(id, base, ops, at) : undefined),
+    [checks, id, base, ops, at],
+  );
+  if (row === undefined) return query;
+  if (row === null) {
+    return {
+      ...answered(query, undefined, at),
+      status: 'error',
+      error: new ApiError(404, 'NOT_FOUND', 'Transaction not found'),
+      isError: true,
+      isLoadingError: true,
+      isSuccess: false,
+    } as UseQueryResult<TransactionDetail>;
+  }
+  const detail = row as TransactionDetail;
+  return query.data ? withData(query, detail) : answered(query, detail, at);
 }
+
+const adds = (op: OutboxOp) => op.kind === 'create' || op.kind === 'confirm';
 
 /** Any transaction change can move balances, summaries and lists. */
 export function useInvalidateLedger() {
   const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: ['transactions'] }),
-      qc.invalidateQueries({ queryKey: ['spending'] }),
-      qc.invalidateQueries({ queryKey: ['reports'] }),
-      qc.invalidateQueries({ queryKey: keys.accounts }),
-      // An open month's tally is computed from its transactions.
-      qc.invalidateQueries({ queryKey: ['months'] }),
-      // An investment or redemption moves a holding.
-      qc.invalidateQueries({ queryKey: keys.instruments }),
-      qc.invalidateQueries({ queryKey: keys.portfolio }),
-    ]);
+  return () => invalidateLedger(qc);
 }
 
-export function useCreateTransaction() {
-  const invalidate = useInvalidateLedger();
-  return useMutation({
-    mutationFn: (input: TransactionCreate) =>
-      request<Transaction>('POST', '/transactions', { body: input }),
-    onSuccess: invalidate,
+// ---------- Saving: through the outbox, online too ----------
+
+/** The offline checks throw as the server's refusal would, so forms show them the same way. */
+function refuse(check: () => void): void {
+  try {
+    check();
+  } catch (err) {
+    if (!(err instanceof DomainError)) throw err;
+    throw new ApiError(ERROR_STATUS[err.code], err.code, err.message, err.field);
+  }
+}
+
+/** The row an entry becomes; null when its accounts aren't cached (the server still decides). */
+function rowOrNull(build: () => Transaction): Transaction | null {
+  try {
+    return build();
+  } catch {
+    return null;
+  }
+}
+
+/** The transaction as the screens show it. */
+function shownTransaction(qc: QueryClient, id: string): Transaction | null {
+  const held = cachedTransaction(qc, id);
+  return overlayTransaction(id, held?.row, currentOps(), held?.at ?? 0) ?? null;
+}
+
+const stamp = () => ({ opId: newId(), createdAt: nowIso() });
+
+/** An entry this device couldn't store, whose answer never came: saved again, it keeps its id. */
+let unanswered: { input: string; id: string } | undefined;
+
+async function createEntry(qc: QueryClient, input: TransactionCreate): Promise<SaveResult> {
+  const text = JSON.stringify(input);
+  const id = input.id ?? (unanswered?.input === text ? unanswered.id : newId());
+  const body = { ...input, id };
+  const row = rowOrNull(() => entryRow(qc, body, null));
+  const op = newOp({ ...stamp(), kind: 'create', entityId: id, body, row });
+  try {
+    return await saveOp(op, () => refuse(() => checkEntry(qc, entryRow(qc, body, null), null)));
+  } catch (err) {
+    const refused = err instanceof ApiError && err.status >= 400 && err.status < 500;
+    unanswered = refused ? undefined : { input: text, id };
+    throw err;
+  }
+}
+
+async function updateEntry(
+  qc: QueryClient,
+  { id, ...input }: TransactionUpdate & { id: string },
+): Promise<SaveResult> {
+  const before = shownTransaction(qc, id);
+  // Only what changed is sent, so another device's edit of other fields stands.
+  const body = before ? changedInput(input, before) : input;
+  const row = before && rowOrNull(() => entryRow(qc, input, before));
+  // Saving a refused entry unchanged sends it again.
+  const refused = currentOps().some((op) => op.entityId === id && op.state === 'rejected');
+  if (Object.keys(body).length === 0 && !refused) {
+    // Nothing to send. A locked month still says so, as the server does.
+    refuse(() => checkEntry(qc, null, before));
+    return { id, queued: false };
+  }
+  return saveOp(newOp({ ...stamp(), kind: 'update', entityId: id, body, row, before }), () => {
+    if (!before) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
+    refuse(() => checkEntry(qc, entryRow(qc, input, before), before));
   });
 }
 
+async function deleteEntry(qc: QueryClient, id: string): Promise<SaveResult> {
+  const before = shownTransaction(qc, id);
+  return saveOp(newOp({ ...stamp(), kind: 'delete', entityId: id, before }), () => {
+    if (!before) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
+    refuse(() => checkEntry(qc, null, before));
+  });
+}
+
+/** `queued` in the result: saved on this device, sent when connected. */
+export function useCreateTransaction() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (input: TransactionCreate) => createEntry(qc, input) });
+}
+
 export function useUpdateTransaction() {
-  const invalidate = useInvalidateLedger();
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: TransactionUpdate & { id: string }) =>
-      request<Transaction>('PATCH', `/transactions/${id}`, { body: input }),
-    onSuccess: invalidate,
+    mutationFn: (input: TransactionUpdate & { id: string }) => updateEntry(qc, input),
   });
 }
 
@@ -77,9 +248,6 @@ export function useSetTransactionLabels() {
 }
 
 export function useDeleteTransaction() {
-  const invalidate = useInvalidateLedger();
-  return useMutation({
-    mutationFn: (id: string) => request<void>('DELETE', `/transactions/${id}`),
-    onSuccess: invalidate,
-  });
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => deleteEntry(qc, id) });
 }

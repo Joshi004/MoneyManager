@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.56 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
+| **Status** | Draft v0.57 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
 | **Last updated** | 2026-12-23 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -568,7 +568,7 @@ These are the only edits offered, never applied by themselves. **Removing a tran
 1. **Pick** a file (on the Mac, also drop one).
 2. **Review** everything that would be added, before anything is saved: *To add*, *To check*, *In the app, not on the statement*, and collapsed *Already in the app* and *Closed months*. A row is ticked when it is complete; one without a category or other account isn't. The amount is the bank's and can't be changed. Unticked rows are left alone and appear again next time.
 3. **Add** records the ticked rows **straight in the ledger**, not in the Inbox: the review is the confirmation. They are saved in groups of up to 25, each all or nothing; if one fails, the earlier ones stay and Add continues with the rest.
-4. **Done**, with **Undo**: it deletes exactly the transactions this import added and returns Inbox items to the Inbox. It is refused for one edited since, or in a month locked since.
+4. **Done**, with **Undo**: it deletes exactly the transactions this import added and returns Inbox items to the Inbox. It is refused for one edited since, or in a month locked since. The transactions whose amount was corrected, or that became a transfer, go back to what they were, unless they changed since (v0.57). One Undo covers everything added from the file while it was open.
 
 Importing a statement again, or one that overlaps, adds only what is new. The review opens from the account's page, the Inbox menu, More › Data, the sidebar, ⌘K and the month close. No badge, reminder or nudge points to it. It needs a connection, and entries waiting to be sent go first (§7.4).
 
@@ -1075,6 +1075,7 @@ Placed in `data/` (never committed):
 | 2026-12-23 | **Reset balance measures the starting balance at the account's latest actual balance, not only the previous month's** (v0.56, §6.1; decided by the agent for the owner, 2026-12-23, to review) | Until December is closed, a January reset had nothing to compare with and would have recorded an imported account's whole starting error as January spending. Months still open in between get a hint, not a block: the owner may not want to close them first |
 | 2026-12-23 | **Rows in imported months are never offered, and the review never suggests removing a transaction** (v0.54, §6.8; decided by the agent for the owner, to review) | An imported month's spending is already recorded as one total, so its rows would count twice. A transaction that isn't on a statement has often just not posted yet, so the owner opens it and decides |
 | 2026-12-23 | **Equal amounts whose bank references prove two different payments are not matched by themselves** (v0.55, §6.8; decided by the agent for the owner, to review) | Matching them would hide a payment that is missing. The owner sees the pair as *possible* and decides, so nothing is added twice either. Only references of the same kind are compared: SMS and statements often print different ids for one payment |
+| 2026-12-23 | **Undo of a statement import also puts back the transactions it corrected** (v0.57, §6.8; decided by the agent for the owner, to review) | One button means the whole import: leaving the corrected amounts behind would need a list of what stayed changed. One changed since keeps its new values, and the app says so |
 
 ## 16. Glossary
 
@@ -1103,6 +1104,7 @@ Placed in `data/` (never committed):
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-23 | v0.57 | §6.8 The review: Undo also puts back the transactions whose amount or type the import corrected, and covers everything added from the file (decision log). |
 | 2026-12-23 | v0.56 | §6.1 Reset balance: the starting balance is measured at the account's latest actual balance in any earlier month; a hint when months in between are still open; an open month with its own gap also keeps the starting balance from changing (decision log). |
 | 2026-12-23 | v0.55 | §6.8 matching: an equal amount within the date window is only *possible*, not matched, when references of the same kind differ (decision log). |
 | 2026-12-23 | v0.54 | Phases 11 and 12 planned: §6.8 rewritten (Excel only, read on the device and discarded; self-check; one-to-one matching; closed months; the review adds straight to the ledger, with Undo; the balance compared and explained). §6.1: Update value becomes Reset balance, which corrects a wrong starting balance separately from what is unaccounted; the account page gains Statement. §6.4: Import statement on the balance rows. §6.7 channel table, §7.1, §7.2 and §7.7 (SheetJS in, R2 out), §8 (`statement_import`, `statement_line`), §9, §11, Q7 resolved, decision log. |
