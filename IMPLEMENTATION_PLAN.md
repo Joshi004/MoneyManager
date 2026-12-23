@@ -42,7 +42,7 @@ It has two readers:
 | 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ✅, 10c ⬜ | 10a, 10b: 2026-12-21 |
 | 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🔍 built 2026-12-23; the deploy and the owner's check are open | |
 | 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c 🔍; 12d–12f ⬜, waiting for the owner's statements | |
-| 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🟨 | |
+| 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🔍 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
 
@@ -1423,7 +1423,7 @@ Ticked for 12a–12c; 12d–12f start from it again.
 
 ## Phase 13: Offline-first (entries made offline, sent by themselves)
 
-**Status:** 🟨 · **Milestone:** E · **Size:** M · **Depends on:** Phase 2
+**Status:** 🔍 · **Milestone:** E · **Size:** M · **Depends on:** Phase 2
 
 ### In plain words
 The app opens instantly and works without signal. You can add, edit and delete transactions offline, say in a lift or on a flight, and confirm or ignore Inbox items. They're saved on the phone and sent automatically when the app is open and you're back online. An entry the server refuses stays visible until you fix or discard it. The last three months of transactions can be browsed offline; reports show their last figures.
@@ -1442,9 +1442,10 @@ The app opens instantly and works without signal. You can add, edit and delete t
 - [x] 13.3 (13b) Outbox operations, folding, overlay and filters in core, with filter cases shared with the API's tests.
 - [x] 13.4 (13c) Outbox store, one write path, runner, offline window, overlay in the hooks; an HTML 5xx is no longer read as an expired session.
 - [x] 13.5 (13d) Banner, sync sheet, row marks, Sync now in More and ⌘K, form and backup messages.
-- [ ] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
-- [ ] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
-- [ ] 13.8 Deploy. DESIGN.md, README, Definition of Done, completion record.
+- [x] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
+- [x] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
+- [x] 13.8 DESIGN.md, README, Definition of Done, completion record.
+- [ ] 13.9 Deploy (by the orchestrator).
 
 ### 🧪 How you verify
 1. Turn on Airplane Mode on the iPhone → add two expenses → they show in the app, with "2 waiting".
@@ -1452,10 +1453,15 @@ The app opens instantly and works without signal. You can add, edit and delete t
 3. Delete a transaction on the Mac → it disappears on the iPhone after the next sync.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-24 (not deployed yet)
 - What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
+  - 13a–13b: a known id answers 200 on create and confirm (`apps/api/src/routes/transactions.ts`, `inbox.ts`); the outbox as pure functions (`packages/core/src/outbox.ts`), with filter cases shared with the API's tests (`outbox-cases.ts`, `apps/api/test/transaction-filters.test.ts`).
+  - 13c: the outbox on the device and its runner (`apps/web/src/data/outbox.ts`), the offline copy (`data/offline.ts`), the overlay in the hooks (`data/transactions.ts`, `accounts.ts`, `spending.ts`).
+  - 13d: the banner, the sync sheet and the marks on rows (`components/app-status.tsx`, `sync-sheet.tsx`, `lib/sync.ts`, `lib/sync-items.ts`).
+  - 13e: Confirm and Ignore offline with their Undo (`data/inbox.ts`, `components/inbox/use-inbox-actions.ts`); a message handled on another device; Sync first (`lib/sync-first.ts`, `components/sync-first.tsx`) on the statement import, Reset balance, Update value and Lock month; rates of the accounts' currencies for offline use; the offline cold start.
+  - Tests: `e2e/37-offline.spec.ts`, `38-inbox-offline.spec.ts`, `39-sync-first.spec.ts`, `40-cold-start.spec.ts` (shared steps in `e2e/offline.ts`); DESIGN.md §9 and §12.
+- New dependencies: none. No migration.
+- Deviations from this plan (and SPEC updates): SPEC v0.60 (§7.4 in detail). The deploy is its own item, 13.9.
 - Decided by the agent for the owner (2026-12-23, to review), 13c:
   - The offline copy is refreshed on opening, after a change, and on returning to an app left open for 12 hours.
   - A request cut off by a restart is tried again after 30 seconds, since it may still be running on the server.
@@ -1471,8 +1477,24 @@ The app opens instantly and works without signal. You can add, edit and delete t
   - The message about entries that may already be recorded stays until it is closed, since it can come long after the entry was typed.
   - A form left open while a sync lands keeps what was typed, and saves only the fields that were changed.
   - Rarely used panels (currency, category filter, investment fields, Inbox actions) load when needed, to make room in the main chunk.
+- Decided by the agent for the owner (2026-12-23, to review), 13e:
+  - A message that another device handled first: this device's Confirm shows in no list and counts in no total, not only in no total, and can only be discarded.
+  - An ignored message in the sync sheet has Keep in the Inbox instead of Discard, and it isn't asked: nothing typed is lost.
+  - Discarding a Confirm whose answer was lost deletes the transaction if the server has it; its message then stays out of the Inbox.
+  - Undo of a Confirm or Ignore whose answer was lost first asks the server again, so it needs a connection; without one it offers Try again.
+  - Confirm all, Merge and Paste need a connection.
+  - Sync first also counts refused entries until they are settled, and also stops choosing a statement file.
+  - Rates are kept for the currencies of active accounts only. An entry in another currency still asks for its rate offline.
+  - A device that is online but can't reach the server behaves as offline.
+- Found by the offline cold start on a real build (13.7) and fixed in 13e:
+  - Opening the app where the server can't be reached dropped every cached answer whose refresh failed, so the next start without a connection had no data (since Phase 2). Failed refreshes now leave the device's copy in place.
+  - Online but out of the server's reach, a month never opened showed an error instead of the device's transactions and waiting entries.
+  - The Add form had no recent categories offline when the last three months held fewer than 50 transactions.
+  - "Couldn't refresh" stayed after the entries had been sent; what had failed is now loaded again then.
 - Fixed in 13d: after ⌘Enter (save and add another) the saved amount could come back into the empty form, when the amount got the focus before the cleared form had rendered (since U16; E2E 34).
 - Known issues / follow-ups:
+  - An iPhone sends only while the app is open. The cold start was tested in Chrome, not on an iPhone; step 1 of 🧪 covers it.
+  - A request that hangs without an answer keeps a never-opened list on its skeleton until the browser gives up; reads have no time limit of their own.
 - Owner verified on:
 
 ---
@@ -1565,6 +1587,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Phase 13e built (SPEC v0.60): the Inbox offline, Sync first, the offline cold start tested; the deploy is now item 13.9 |
 | 2026-12-23 | Phase 11 and 12a–12c built, status 🔍 (SPEC v0.54–v0.58): 11g added the balance on the review, a month's closing balance from a statement, and moving a gap that a later reset already covers (11g.2a, new). Open: deploy with migration `0013`, the owner's check, 12d–12f |
 | 2026-12-23 | Phase 11: 11e.4 added (SPEC v0.59): the first check of an imported account corrects its starting balance and records nothing in December. The deploy now needs migrations `0013` and `0014` |
 | 2026-12-23 | Phases 11 and 12 replanned (SPEC v0.54): Excel only, a review that adds straight to the ledger, Reset balance; sub-phases 11a–11g, with the parsers 12a–12c built alongside 11b; PNB, Axis bank and the Axis Flipkart card wait for the owner's statements |

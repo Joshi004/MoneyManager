@@ -27,8 +27,8 @@ export function createQueryClient() {
         refetchOnWindowFocus: true,
       },
       mutations: {
-        // Saving needs a connection (offline entry arrives in Phase 13). Try at once and fail
-        // with "You're offline" instead of silently pausing until the connection returns.
+        // Try at once and fail with "You're offline" instead of silently pausing until the
+        // connection returns. What may wait goes through the outbox (outbox.ts).
         networkMode: 'always',
         retry: false,
       },

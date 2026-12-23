@@ -101,7 +101,8 @@ async function pendingMessages(db: Db, ids: readonly string[]) {
   const found = await findMessages(db, unique);
   if (found.length !== unique.length) throw notFound('Message not found');
   if (found.some((m) => m.status !== 'pending')) {
-    throw conflict('These messages were already handled: refresh the Inbox');
+    // The field tells a waiting Confirm that its message was handled on another device (v0.60).
+    throw conflict('These messages were already handled: refresh the Inbox', 'messageIds');
   }
   return unique;
 }

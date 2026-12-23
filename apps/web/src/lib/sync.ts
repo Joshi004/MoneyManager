@@ -3,8 +3,9 @@
  * refused, and the sync sheet's open state. The outbox itself is in data/outbox.ts; the sheet's
  * list is in sync-items.ts, which loads with the sheet.
  */
-import { isGone, type OutboxOp } from '@mm/core';
+import { isGone, isHandledElsewhere, type OutboxOp } from '@mm/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { isSessionExpired } from '@/data/session';
 
 /** "1 entry", "2 entries". */
 export const entryCount = (n: number) => (n === 1 ? '1 entry' : `${n} entries`);
@@ -15,9 +16,14 @@ export const countOf = (ops: readonly OutboxOp[]) => new Set(ops.map((op) => op.
 export const attentionText = (n: number) =>
   `${entryCount(n)} ${n === 1 ? 'needs' : 'need'} attention`;
 
+/** The toast of something only this device has yet: "Saved on this device · sends when connected". */
+export const hereText = (done: string) =>
+  `${done} on this device · sends ${isSessionExpired() ? 'after you log in again' : 'when connected'}`;
+
 /** Why an entry needs attention, in the owner's words. */
 export function reasonFor(op: OutboxOp): string {
   if (isGone(op)) return 'Deleted on another device';
+  if (isHandledElsewhere(op)) return 'Already handled on another device';
   if (op.state !== 'rejected') return "The server can't save it right now. The app keeps trying.";
   return op.error?.message ?? 'Could not save';
 }

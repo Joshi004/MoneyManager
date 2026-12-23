@@ -38,7 +38,8 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AccountWithBalance } from './accounts';
-import { request } from './api';
+import { ApiError, request } from './api';
+import { fxRateQuery } from './fx';
 import { keys } from './keys';
 
 // ---------- The offline window ----------
@@ -76,7 +77,7 @@ export function heldWindow(qc: QueryClient): Held | undefined {
   return newest;
 }
 
-/** The window while `enabled` (offline); online nothing subscribes to it. */
+/** The window while `enabled` (without the server); otherwise nothing subscribes to it. */
 export function useHeldWindow(enabled: boolean): Held | undefined {
   const qc = useQueryClient();
   return useSyncExternalStore(
@@ -90,19 +91,21 @@ export function useHeldWindow(enabled: boolean): Held | undefined {
 
 /**
  * A list as the API would answer it, from the window and the waiting operations; undefined when
- * the window may not hold all of it. A list without a start is complete once it reaches its limit.
+ * the window may not hold all of it. A list without a start is complete once it reaches its limit;
+ * with `partly`, it is answered with what there is ("the last 50", for the Add form's defaults).
  */
 export function listFromWindow(
   { data, dataUpdatedAt }: Held,
   query: TransactionQuery,
   ops: readonly OutboxOp[],
   categories: readonly Category[],
+  partly = false,
 ): Transaction[] | undefined {
   const all = overlayTransactions(data.rows, ops, dataUpdatedAt, {}, categories);
   const rows = selectTransactions(all, query, categories);
   const month = query.month ? `${query.month}-01` : '';
   const start = query.from && query.from > month ? query.from : month;
-  if (start >= data.from) return rows;
+  if (start >= data.from || (partly && !start)) return rows;
   const last = query.limit && rows.length >= query.limit ? rows.at(-1) : undefined;
   return last && last.date >= data.from ? rows : undefined;
 }
@@ -131,8 +134,9 @@ export function cachedTransaction(
 }
 
 /**
- * Fetch what offline use needs: the window, and what the shell and the first screens show. Data
- * under 5 minutes old and newer than `changedAt` (the last change of the ledger) is left alone.
+ * Fetch what offline use needs: the window, what the shell and the first screens show, and the
+ * rates of the accounts' currencies, which value a foreign entry. Data under 5 minutes old and
+ * newer than `changedAt` (the last change of the ledger) is left alone; a rate for an hour.
  */
 export async function warmOffline(qc: QueryClient, changedAt: number): Promise<void> {
   const month = currentMonth();
@@ -163,6 +167,13 @@ export async function warmOffline(qc: QueryClient, changedAt: number): Promise<v
       return qc.prefetchQuery({ queryKey, queryFn, staleTime: 0 });
     }),
   );
+  const base = cachedBase(qc);
+  const foreign = new Set(
+    (cached<AccountWithBalance[]>(qc, keys.accounts) ?? [])
+      .filter((a) => a.status === 'active' && a.currency !== base)
+      .map((a) => a.currency),
+  );
+  await Promise.all([...foreign].map((from) => qc.prefetchQuery(fxRateQuery(from, base))));
   // Last month's window, once this month's is here.
   if (qc.getQueryData(window)) {
     qc.removeQueries({ predicate: (q) => isWindow(q.queryKey) && q.queryKey[2] !== from });
@@ -194,7 +205,20 @@ export function withData<T>(query: UseQueryResult<T>, data: T | undefined): UseQ
   return { ...query, data } as UseQueryResult<T>;
 }
 
-/** An answer made on the device, while `query` is switched off. */
+/**
+ * Nothing loaded, and the last try didn't reach the server although the device says it is online
+ * (a weak signal, a Wi-Fi without internet) or the login has expired: this device's copy is the
+ * best answer. It stays while the query tries again.
+ */
+export function outOfReach(query: UseQueryResult<unknown>): boolean {
+  if (query.data !== undefined && !query.isPlaceholderData) return false;
+  const { error } = query;
+  return error
+    ? error instanceof ApiError && (error.status === 0 || error.code === 'SESSION_EXPIRED')
+    : query.errorUpdatedAt > 0;
+}
+
+/** An answer made on the device, while `query` is switched off or can't reach the server. */
 export function answered<T>(query: UseQueryResult<T>, data: T, at: number): UseQueryResult<T> {
   return {
     ...query,

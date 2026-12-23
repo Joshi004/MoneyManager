@@ -4,7 +4,13 @@
  * the Mac. Opened from the banner, More and ⌘K; loaded the first time (app-status.tsx).
  */
 import type { Category } from '@mm/core';
-import { CircleCheckIcon, RefreshCwIcon, Trash2Icon, Undo2Icon } from 'lucide-react';
+import {
+  CircleCheckIcon,
+  MessageSquareOffIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -20,6 +26,7 @@ import {
 } from '@/components/ui/responsive-panel';
 import {
   addAsNew,
+  ApiError,
   currentOps,
   discardEntry,
   formatUpdatedAgo,
@@ -27,14 +34,17 @@ import {
   useAccounts,
   useCategories,
   useInstruments,
+  useMessages,
   useOutboxStatus,
+  useRestoreInbox,
   useSessionExpired,
   useSyncStatus,
+  withdrawEntry,
   type AccountWithBalance,
 } from '@/data';
 import { useMoney } from '@/lib/format';
 import { reasonFor } from '@/lib/sync';
-import { discardQuestion, syncItems, type SyncItem } from '@/lib/sync-items';
+import { discardQuestion, messageText, syncItems, type SyncItem } from '@/lib/sync-items';
 import { rowInstrument, rowParts } from '@/lib/transaction-row';
 import { cn } from '@/lib/utils';
 
@@ -43,7 +53,7 @@ const KIND_TEXT: Record<SyncItem['kind'], string> = {
   update: 'Edited',
   delete: 'To be deleted',
   confirm: 'From a message',
-  ignore: 'Ignored message',
+  ignore: 'To be ignored',
 };
 
 export default function SyncSheet({
@@ -59,6 +69,8 @@ export default function SyncSheet({
   const accounts = useAccounts().data ?? [];
   const categories = useCategories().data ?? [];
   const instruments = useInstruments().data;
+  const messagesOf = useMessages();
+  const restore = useRestoreInbox();
   const money = useMoney();
   const navigate = useNavigate();
   // The entry whose Retry (or other action) is running: it keeps its place in the list meanwhile.
@@ -72,23 +84,27 @@ export default function SyncSheet({
   const working = sending || fetching;
 
   /** "₹420 · Groceries". */
-  const nameOf = ({ row }: SyncItem) =>
-    row
-      ? `${money(row.amount, row.currency)} · ${
-          rowParts(row, {
-            accounts,
-            categories,
-            instrument: rowInstrument(row, instruments),
-          }).title
-        }`
-      : 'this entry';
+  const nameOf = ({ row, kind, messageIds }: SyncItem) =>
+    kind === 'ignore'
+      ? messageText(messagesOf(messageIds))
+      : row
+        ? `${money(row.amount, row.currency)} · ${
+            rowParts(row, {
+              accounts,
+              categories,
+              instrument: rowInstrument(row, instruments),
+            }).title
+          }`
+        : 'this entry';
 
   async function run(item: SyncItem, action: () => Promise<void>) {
     setBusy(item.id);
     try {
       await action();
-    } catch {
-      toast.error("This device couldn't store the change. Try again.");
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError ? e.message : "This device couldn't store the change. Try again.",
+      );
     } finally {
       setBusy(null);
     }
@@ -100,6 +116,15 @@ export default function SyncSheet({
       await retryEntry(opId);
       const still = currentOps().find((op) => op.opId === opId && op.state === 'rejected');
       if (still) toast.error(reasonFor(still));
+    });
+
+  /** Drops an entry; an ignore the server already has is taken back there. */
+  const drop = (item: SyncItem) =>
+    run(item, async () => {
+      if (item.kind !== 'ignore') await discardEntry(item.discard.opId);
+      else if (!(await withdrawEntry(item.id))) {
+        await restore.mutateAsync({ messageIds: item.messageIds });
+      }
     });
 
   async function edit(item: SyncItem) {
@@ -117,7 +142,13 @@ export default function SyncSheet({
         : 'Entries are sent while the app is open.';
 
   const row = (item: SyncItem, onClick?: () => void) => (
-    <EntryRow item={item} accounts={accounts} categories={categories} onClick={onClick} />
+    <EntryRow
+      item={item}
+      message={item.kind === 'ignore' ? messageText(messagesOf(item.messageIds)) : null}
+      accounts={accounts}
+      categories={categories}
+      onClick={onClick}
+    />
   );
   const question = asking && discardQuestion(asking, nameOf(asking));
 
@@ -164,7 +195,7 @@ export default function SyncSheet({
                               Edit
                             </Button>
                           ) : null}
-                          {item.row ? (
+                          {item.canRetry ? (
                             <Button
                               variant="outline"
                               size="sm"
@@ -181,13 +212,15 @@ export default function SyncSheet({
                         size="sm"
                         disabled={busy !== null}
                         onClick={() =>
-                          // Keeping a transaction loses nothing, so it isn't asked.
-                          item.kind === 'delete'
-                            ? void run(item, () => discardEntry(item.discard.opId))
-                            : setAsking(item)
+                          // Keeping a transaction or message loses nothing, so it isn't asked.
+                          item.keeps ? void drop(item) : setAsking(item)
                         }
                       >
-                        {item.kind === 'delete' ? 'Keep transaction' : 'Discard'}
+                        {!item.keeps
+                          ? 'Discard'
+                          : item.kind === 'delete'
+                            ? 'Keep transaction'
+                            : 'Keep in the Inbox'}
                       </Button>
                     </div>
                   </div>
@@ -207,21 +240,17 @@ export default function SyncSheet({
                     variant="ghost"
                     size="icon"
                     disabled={busy !== null}
-                    aria-label={
-                      item.kind === 'delete' ? `Keep ${nameOf(item)}` : `Discard ${nameOf(item)}`
-                    }
+                    aria-label={`${
+                      !item.keeps
+                        ? 'Discard'
+                        : item.kind === 'delete'
+                          ? 'Keep'
+                          : 'Keep in the Inbox:'
+                    } ${nameOf(item)}`}
                     className="text-muted-foreground"
-                    onClick={() =>
-                      item.kind === 'delete'
-                        ? void run(item, () => discardEntry(item.discard.opId))
-                        : setAsking(item)
-                    }
+                    onClick={() => (item.keeps ? void drop(item) : setAsking(item))}
                   >
-                    {item.kind === 'delete' ? (
-                      <Undo2Icon aria-hidden />
-                    ) : (
-                      <Trash2Icon aria-hidden />
-                    )}
+                    {item.keeps ? <Undo2Icon aria-hidden /> : <Trash2Icon aria-hidden />}
                   </Button>
                 </li>
               ))}
@@ -260,7 +289,7 @@ export default function SyncSheet({
           onConfirm={() => {
             const item = asking;
             setAsking(null);
-            if (item) void run(item, () => discardEntry(item.discard.opId));
+            if (item) void drop(item);
           }}
         />
       </PanelContent>
@@ -293,15 +322,32 @@ function Group({
 /** The entry as its list shows it, with its day and what it is (new, edited, to be deleted). */
 function EntryRow({
   item,
+  message,
   accounts,
   categories,
   onClick,
 }: {
   item: SyncItem;
+  /** An ignore: what its messages say. */
+  message: string | null;
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
   onClick?: (() => void) | undefined;
 }) {
+  if (message !== null) {
+    // Lined up with the transactions' rows: the icon's column, then the text.
+    return (
+      <div className="flex items-start gap-3 px-2 py-2">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
+          <MessageSquareOffIcon aria-hidden className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-sm break-words">{message}</span>
+          <span className="block text-footnote text-muted-foreground">{KIND_TEXT.ignore}</span>
+        </span>
+      </div>
+    );
+  }
   if (!item.row) {
     return <p className="px-2 py-2 text-sm font-medium">{KIND_TEXT[item.kind]}</p>;
   }

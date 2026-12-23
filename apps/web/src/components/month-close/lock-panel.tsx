@@ -3,6 +3,7 @@ import { LockIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
+import { SyncFirst } from '@/components/sync-first';
 import { Button } from '@/components/ui/button';
 import { Label, Textarea } from '@/components/ui/input';
 import {
@@ -15,11 +16,13 @@ import {
 import { useLockMonth } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { remainingText } from '@/lib/month-close';
+import { useSyncFirst } from '@/lib/sync-first';
 
 /**
  * Lock (UX_PLAN U14.2): "Lock November 2026", available once every balance, rate and price is in
  * and no gap is left (SPEC §6.4 v0.45), with what's left under it until then. It opens a small
- * sheet with optional notes; once locked, the month's page replaces the checklist.
+ * sheet with optional notes; once locked, the month's page replaces the checklist. Entries waiting
+ * on this device go first (SPEC §7.4): a locked month would refuse them.
  */
 export function LockPanel({
   detail,
@@ -36,6 +39,7 @@ export function LockPanel({
 }) {
   const navigate = useNavigate();
   const lock = useLockMonth(detail.month);
+  const block = useSyncFirst();
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState(detail.notes ?? '');
   const hintId = useId();
@@ -44,6 +48,7 @@ export function LockPanel({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (block) return;
     onLocking(true);
     try {
       await lock.mutateAsync({ notes });
@@ -57,11 +62,12 @@ export function LockPanel({
   }
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
+      {progress.canLock ? <SyncFirst block={block} needs="Locking a month" /> : null}
       <Button
         size="lg"
         className="w-full"
-        disabled={!progress.canLock}
+        disabled={!progress.canLock || block !== null}
         aria-describedby={left ? hintId : undefined}
         onClick={() => setOpen(true)}
       >
@@ -99,7 +105,13 @@ export function LockPanel({
                 placeholder="e.g. Paid the annual insurance"
               />
             </div>
-            <Button type="submit" size="lg" className="w-full" disabled={lock.isPending}>
+            <SyncFirst block={block} needs="Locking a month" />
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={lock.isPending || block !== null}
+            >
               <LockIcon />
               {lock.isPending ? 'Locking…' : 'Lock month'}
             </Button>

@@ -6,7 +6,7 @@
  * or discarded. Sets up its own accounts through the API, so it also runs
  * on its own. Synthetic data only (R10).
  */
-import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   accountRow,
   expectToast,
@@ -16,6 +16,18 @@ import {
   selectAccount,
   setDate,
 } from './helpers';
+import {
+  addExpense,
+  banner,
+  openSync,
+  openWithCopy,
+  outbox,
+  recorded,
+  row,
+  SAVED_HERE,
+  syncEntry,
+  waitingMark,
+} from './offline';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -29,14 +41,6 @@ function month(n: number): string {
 /** Unique per run, so the spec can be repeated on one database (`--repeat-each`). */
 const named = (name: string) => `${name} ${test.info().repeatEachIndex + 1}`;
 const TODAY = `${month(0)}-${pad(new Date().getDate())}`;
-
-interface Stored {
-  id: string;
-  amount: number;
-  merchant: string | null;
-  note: string | null;
-  date: string;
-}
 
 async function createAccount(
   page: Page,
@@ -84,80 +88,8 @@ async function createExpense(page: Page, accountId: string, data: Record<string,
   expect(res.status(), await res.text()).toBe(201);
 }
 
-/** What the server has recorded for an account. */
-async function recorded(page: Page, accountId: string): Promise<Stored[]> {
-  const res = await page.request.get(`/api/transactions?accountId=${accountId}`);
-  return (await res.json()) as Stored[];
-}
-
-/** Open the app and wait until it has its offline copy (fetched a few seconds after the start). */
-async function openWithCopy(page: Page) {
-  const copy = page.waitForResponse(
-    (r) => /\/api\/transactions\?from=[^&]+&limit=1000$/.test(r.url()) && r.ok(),
-  );
-  // The sync sheet's code too: a build has it in the service worker, the dev server doesn't.
-  const sheet = page.waitForResponse((r) => r.url().includes('/lib/sync-items'));
-  await page.goto('/transactions');
-  await copy;
-  await sheet;
-  await page.waitForLoadState('networkidle');
-}
-
-const row = (page: Page, text: string) => page.getByTestId('txn-row').filter({ hasText: text });
-
-async function addExpense(
-  page: Page,
-  account: string,
-  amount: string,
-  merchant: string,
-  date?: string,
-) {
-  await page.getByRole('link', { name: 'Add transaction' }).click();
-  await page.getByLabel('Amount', { exact: true }).fill(amount);
-  await selectAccount(page, 'Account', account);
-  await pickCategory(page, 'Food');
-  await openDetails(page);
-  await page.getByLabel('Merchant').fill(merchant);
-  if (date) await setDate(page, date);
-  await page.getByRole('button', { name: 'Add expense' }).click();
-  await expect(page.getByLabel('Amount', { exact: true })).toBeHidden();
-}
-
-const banner = (page: Page) => page.getByTestId('sync-status');
-const waitingMark = (page: Page, text: string) => row(page, text).getByLabel('Waiting to sync');
 /** An edit the server has. */
 const SAVED = /Saved(?! on this device)/;
-const SAVED_HERE = 'Saved on this device · sends when connected';
-
-/** Open the sync sheet from the banner. */
-async function openSync(page: Page): Promise<Locator> {
-  await banner(page).getByRole('button').first().click();
-  const sheet = page.getByRole('dialog', { name: 'Sync', exact: true });
-  await expect(sheet).toBeVisible();
-  return sheet;
-}
-const syncEntry = (sheet: Locator, text: string) =>
-  sheet.getByTestId('sync-entry').filter({ hasText: text });
-
-/** The outbox on the device (apps/web/src/data/outbox.ts): each entry's state and last failure. */
-async function outbox(page: Page): Promise<{ state: string; error: string | null }[]> {
-  return page.evaluate(
-    () =>
-      new Promise((resolve, reject) => {
-        const open = indexedDB.open('money-manager-outbox');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const get = open.result.transaction('ops', 'readonly').objectStore('ops').get('ops');
-          get.onerror = () => reject(get.error);
-          get.onsuccess = () => {
-            const ops = (get.result ?? []) as { state: string; error: { code: string } | null }[];
-            resolve(ops.map((op) => ({ state: op.state, error: op.error?.code ?? null })));
-          };
-          open.result.close();
-        };
-      }),
-  );
-}
 
 /** The status of every POST of a transaction from this context. */
 function watchPosts(context: BrowserContext): number[] {

@@ -67,7 +67,7 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 |---|---|
 | `pnpm dev` | API Worker on http://localhost:8787 and web app on http://localhost:5173 (which forwards `/api` to the Worker) |
 | `pnpm test` | Unit and API tests: core logic, API (in the Workers runtime) and web helpers |
-| `pnpm test:e2e` | End-to-end tests: drives the real app in your installed Google Chrome (about 30 s). Uses its own ports (5199, 8799) and its own throwaway database, so your data is untouched; it can run while `pnpm dev` does |
+| `pnpm test:e2e` | End-to-end tests: drives the real app in your installed Google Chrome (about 30 s). Uses its own ports (5199, 8799) and its own throwaway database, so your data is untouched; it can run while `pnpm dev` does. `e2e/40-cold-start.spec.ts` also makes a build in a temporary folder and starts the app from it without a network |
 | `pnpm test:e2e:report` | Open the HTML report of the last end-to-end run (screenshots and traces of failures) |
 | `pnpm screens` | Screenshots of every page and gallery entry on a phone (430 × 932), a tablet (834 × 1194) and a Mac (1440 × 900), light and dark, into `test-results/screens/`, with an accessibility check on each: axe (WCAG 2.2 AA), one main landmark and one h1, and 44 px touch targets on the phone and tablet (DESIGN.md §24). Times in IST. Uses the end-to-end database and ports |
 | `pnpm --filter @mm/web logos` | Make the small bank and fund-house logos the app bundles from the originals in `data/logos/` (git-ignored); see `apps/web/src/assets/institutions/SOURCES.md` |
@@ -215,6 +215,16 @@ No migration in this phase.
 - **Loading, empty and failed**: every page shows a skeleton while it loads, one sentence and one action when there's nothing to show, and the error with **Retry** when loading fails. Offline, a page never opened on this device says "Offline · this page loads when you're back online".
 - **A closed account** reads as closed at the top of its page: plain card colour, name and balance greyed, the Closed badge.
 - Categories and accounts show their icon or logo wherever they're listed (Net worth's breakdowns, the month close's gaps, Stats' top changes too). On a category's sheet, **Monthly limit** or **Add sub-category** asks before dropping a name, icon or colour you haven't saved.
+
+No migration in this phase.
+
+### Without a connection (Phase 13)
+
+- **What works:** the app opens; the last three months of transactions can be browsed; you can add, edit and delete transactions (in a foreign currency too, for the currencies of your accounts), and confirm or ignore Inbox messages. They count in lists, balances and the month's spending at once, marked as waiting. Stats, Net worth, Investments and Month close show their last figures.
+- **Sending:** by itself while the app is open and connected (an iPhone sends nothing in the background). The line under the page title says how many wait; tap it for the **Sync** sheet, which lists them. Each is recorded once, also when an answer got lost.
+- **Needs attention:** an entry the server refuses, e.g. because its month was locked meanwhile, stays in the Sync sheet with the reason: **Edit**, **Retry** or **Discard**. "Already handled on another device" (an Inbox message) counts nowhere; discard it.
+- **Send first:** importing a statement, **Reset balance**, **Update value** and **Lock month** wait until nothing is waiting or refused on this device, because their figures come from the server. What you typed or ticked stays.
+- **Needs a connection:** Confirm all, Merge and Paste in the Inbox, and everything else.
 
 No migration in this phase.
 

@@ -6,9 +6,10 @@ import {
   type TransactionCreate,
   type TransactionQuery,
 } from '@mm/core';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { request } from './api';
+import type * as Api from './api';
+import { ApiError, request } from './api';
 import { keys } from './keys';
 import {
   asWindow,
@@ -18,10 +19,16 @@ import {
   heldWindow,
   ledgerFetchedAt,
   listFromWindow,
+  outOfReach,
   warmOffline,
 } from './offline';
 
-vi.mock('./api', () => ({ request: vi.fn(() => Promise.resolve([])) }));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof Api>()),
+  request: vi.fn((_method: string, path: string) =>
+    Promise.resolve(path === '/settings' ? { baseCurrency: 'INR' } : []),
+  ),
+}));
 
 const MONTH = currentMonth();
 const PREVIOUS = addMonths(MONTH, -1);
@@ -79,6 +86,11 @@ describe('the offline window', () => {
     expect(list({ month: MONTH, q: 'TEA' })).toEqual(['new']);
     expect(list({ month: addMonths(MONTH, -3) })).toBeUndefined();
     expect(list({ from: '2020-01-01' })).toBeUndefined();
+    // "The last 50" for the Add form: what there is; an older month stays unanswered.
+    const held = { data: { from: START, rows }, dataUpdatedAt: 1000 };
+    expect(listFromWindow(held, { limit: 50 }, [], [])).toBeUndefined();
+    expect(listFromWindow(held, { limit: 50 }, [], [], true)).toHaveLength(2);
+    expect(listFromWindow(held, { from: '2020-01-01' }, [], [], true)).toBeUndefined();
     // Without a start: complete once the limit is reached.
     expect(list({ limit: 2 })).toEqual(['new', 'old']);
     expect(list({ limit: 50 })).toBeUndefined();
@@ -102,6 +114,8 @@ describe('the offline window', () => {
     await warmOffline(qc, 0);
     expect(calls().sort()).toEqual([
       '/category-limits',
+      // The dirham account's, to value a foreign entry; the base currency needs none.
+      '/fx/rate',
       '/labels',
       '/settings',
       '/spending',
@@ -109,6 +123,9 @@ describe('the offline window', () => {
     ]);
     expect(vi.mocked(request)).toHaveBeenCalledWith('GET', '/transactions', {
       query: { from: START, limit: 1000 },
+    });
+    expect(vi.mocked(request)).toHaveBeenCalledWith('GET', '/fx/rate', {
+      query: { from: 'AED', to: 'INR' },
     });
     expect(heldWindow(qc)?.data).toEqual({ from: START, rows: [] });
     // Last month's window is dropped once this month's is here.
@@ -178,5 +195,33 @@ describe('an entry saved offline is checked first', () => {
     const locked = row('a', { date: `${PREVIOUS}-10` });
     expect(() => check({}, locked)).toThrow(/is locked/);
     expect(() => checkEntry(qc, null, locked)).toThrow(/is locked/);
+  });
+});
+
+describe('out of reach', () => {
+  const query = (over: Record<string, unknown>) =>
+    outOfReach({
+      data: undefined,
+      isPlaceholderData: false,
+      error: null,
+      errorUpdatedAt: 0,
+      ...over,
+    } as unknown as UseQueryResult<unknown>);
+  const network = new ApiError(0, 'NETWORK', '');
+
+  it('is a query with nothing loaded that got no answer, or an expired login', () => {
+    expect(query({ error: network, errorUpdatedAt: 1 })).toBe(true);
+    expect(query({ error: new ApiError(401, 'SESSION_EXPIRED', ''), errorUpdatedAt: 1 })).toBe(
+      true,
+    );
+    // While it tries again, also behind the previous list.
+    expect(query({ errorUpdatedAt: 1 })).toBe(true);
+    expect(query({ errorUpdatedAt: 1, data: [], isPlaceholderData: true })).toBe(true);
+  });
+
+  it('is not the first load, loaded data, or an error the server gave', () => {
+    expect(query({})).toBe(false);
+    expect(query({ data: [], error: network, errorUpdatedAt: 1 })).toBe(false);
+    expect(query({ error: new ApiError(500, 'INTERNAL', ''), errorUpdatedAt: 1 })).toBe(false);
   });
 });

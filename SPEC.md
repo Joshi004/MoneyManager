@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.59 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
+| **Status** | Draft v0.60 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
 | **Last updated** | 2026-12-23 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
@@ -785,7 +785,12 @@ AGENTS.md               rules for AI agents (CLAUDE.md imports it)
 
 - **Phase 2 (first step):** the app's query cache (TanStack Query) is saved to IndexedDB, so screens show the last-known data instantly on open and refresh in the background. Saving needs a connection.
 - **Phase 13 (offline entry, v0.53):** adding, editing and deleting a transaction, and confirming or ignoring an Inbox item, work without a connection. The entry is saved in an **outbox** on the device and sent when the app is open and connected (iOS has no Background Sync); until then it shows in lists, balances and the month's spending, marked as waiting. IDs are generated on the device (UUIDv7) and the server records an id once, so sending again never adds twice. The last three months of transactions are kept on the device for browsing. Reports, Net worth, Investments and Month close show the last figures from the server. Everything else needs a connection and says so.
-- A rejected entry (locked month, closed account, deleted elsewhere) stays on the device with its reason until the owner fixes, retries or discards it. Importing a statement, resetting a balance and locking a month wait until the outbox is empty, because they work from the server's balances.
+- A rejected entry (locked month, closed account, deleted elsewhere) stays on the device with its reason until the owner fixes, retries or discards it.
+- **Inbox offline** (v0.60): a message confirmed or ignored without a connection leaves the Inbox list and its badge at once, and the toast says that it is saved on this device only. Undo works while it waits (nothing is sent) and after it was sent (the server puts the message back). The sync sheet shows an ignored message with its sender and text and offers *Keep in the Inbox*. *Confirm all*, *Merge* and *Paste* need a connection.
+- **Handled on another device** (v0.60): when another device confirmed or ignored the message first, this device's entry is refused with "Already handled on another device" and can only be discarded. It shows in no list and counts in no balance or spending, because the other device's decision stands. The device's own entry sent twice is recorded once and isn't refused.
+- **Sync first** (v0.60): importing a statement, resetting a balance or updating a value, and locking a month work from the server's figures. While this device has waiting or refused entries they don't go ahead: one line says why, with *Sync now*, or *Review* for a refused entry. What was typed or ticked stays, and the line goes by itself once nothing is unsent. Offline they say that they need a connection.
+- **Connected, but the server doesn't answer** (v0.60; a weak signal, a Wi-Fi without internet, an expired login): the app behaves as offline. It shows what is on the device, entries wait, and a refresh that fails never removes data from the device.
+- **Foreign currency offline** (v0.60): today's exchange rates of the currencies of the active accounts are kept on the device, so such an entry doesn't ask for a rate.
 - Throughout: the server is the source of truth. With a single user, the last write wins (an edit sends only the fields that changed, so edits of different fields on two devices both survive); no CRDTs or multi-device conflict resolution.
 - iOS can evict PWA storage. The cache is rebuilt from the server; unsent entries can't be, so the app asks the browser for persistent storage when the first one is saved.
 
@@ -1090,6 +1095,8 @@ Placed in `data/` (never committed):
 | 2026-12-23 | **An unrecorded gap of an open month keeps the starting balance from being corrected** (v0.58, §6.1; decided by the agent for the owner, to review) | With December's closing balance entered but its gap not recorded, a January reset took the gap for a wrong start; recording the gap afterwards then left the balance too low |
 | 2026-12-23 | **An imported month-end balance is not a check: the first check of an imported account corrects its starting balance, stored beside the sheet's figure** (v0.59, §6.1, §6.5, §6.8, §6.9; decided by the agent for the owner, 2026-12-23, to review) | A rehearsal with the real files showed that several of the sheet's November balances don't match the banks. The first reset would have recorded that as December income or spending, though it is from before the live start. The corrected figure gets its own column next to the sheet's: imported months, the import's re-runs and Undo need the original, while the first live month needs the right one. Overwriting the figure would lose it at the next re-run |
 | 2026-12-23 | **What moved after a statement's period is named and never reset** (v0.59, §6.8; decided by the agent for the owner, 2026-12-23, to review) | SBI prints the balance of the download day under a statement that ended earlier. Its difference is made of real payments that come with the next statement |
+| 2026-12-23 | **An Inbox entry that another device already handled counts nowhere and can only be discarded** (v0.60, §7.4; decided by the agent for the owner, to review) | The other device's confirm is already in the server's figures, so counting this one too would double it, and its ignore means it isn't a transaction. Sending it again can never succeed |
+| 2026-12-23 | **Statement import, Reset balance, Update value and Lock month wait for refused entries too, not only waiting ones** (v0.60, §7.4; decided by the agent for the owner, to review) | A refused entry is still missing from the server's figures. Going ahead would record its amount as unaccounted money, or lock its month without it |
 | 2026-12-23 | **Undo of a statement import also puts back the transactions it corrected** (v0.57, §6.8; decided by the agent for the owner, to review) | One button means the whole import: leaving the corrected amounts behind would need a list of what stayed changed. One changed since keeps its new values, and the app says so |
 
 ## 16. Glossary
@@ -1119,6 +1126,7 @@ Placed in `data/` (never committed):
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-23 | v0.60 | §7.4 Offline entry in detail: the Inbox offline with Undo, a message already handled on another device, *Sync first* for statement import, Reset balance, Update value and Lock month, the server out of reach although the device is online, and exchange rates kept on the device (decision log). |
 | 2026-12-23 | v0.59 | §6.1 The first check of an imported account corrects its starting balance: the sheet's month-end figure is not a check, and the corrected one is stored beside it. §6.8 the balance card names that difference, and what moved after the statement's period. §6.9 the bridge's *Starting balances corrected*. §6.5 re-runs keep the correction. §8 (decision log). |
 | 2026-12-23 | v0.58 | §6.8 Balance in detail (when Reset balance is offered, what it sets, when there is no card). §6.4 a gap already covered by a later reset is moved to its month. §6.1 an unrecorded gap of an open month keeps the starting balance from changing (decision log). |
 | 2026-12-23 | v0.57 | §6.8 The review: Undo also puts back the transactions whose amount or type the import corrected, and covers everything added from the file (decision log). |

@@ -13,9 +13,9 @@ import {
   dropSent,
   endsRun,
   foldOp,
-  heldMessageIds,
   inputFromRow,
   isGone,
+  isHandledElsewhere,
   isUnreadable,
   matchesTransactionQuery,
   needsAttention,
@@ -24,6 +24,7 @@ import {
   nextDueAt,
   nextOp,
   overlayAccounts,
+  overlayMessages,
   overlaySpending,
   overlayTransaction,
   overlayTransactions,
@@ -42,6 +43,7 @@ import {
   TransactionCreateSchema,
   TransactionUpdateSchema,
   type SpendingResponse,
+  type RawMessage,
   type Transaction,
   type TransactionCreate,
   type TransactionUpdate,
@@ -298,9 +300,16 @@ describe('when an operation counts', () => {
       expect(bank.balance).toBe(there ? 99_580_00 : 100_000_00);
       const total = overlaySpending(serverSpending([]), [o], fetchedAt).total;
       expect(total).toBe(there ? 420_00 : 0);
-      expect(dropSent([o], fetchedAt)).toEqual(there ? [o] : []);
+      expect(dropSent([o], fetchedAt, 0)).toEqual(there ? [o] : []);
     }
-    expect(dropSent([createOp(entry(1))], 9999)).toHaveLength(1);
+    expect(dropSent([createOp(entry(1))], 9999, 9999)).toHaveLength(1);
+    // A confirm also waits for the Inbox, an ignore only for that.
+    const sent = { state: 'sent' as const, ackedAt: 2000, messageIds: ['m1'] };
+    const confirm = op('confirm', { entityId: uuid(1), ...sent });
+    const ignore = op('ignore', { entityId: 'm1', ...sent });
+    expect(dropSent([confirm, ignore], 2001, 2000)).toEqual([confirm, ignore]);
+    expect(dropSent([confirm, ignore], 2000, 2001)).toEqual([confirm]);
+    expect(dropSent([confirm, ignore], 2001, 2001)).toEqual([]);
   });
 
   it('a rejected entry and edit still count; a rejected delete does not', () => {
@@ -324,16 +333,89 @@ describe('when an operation counts', () => {
     }
   });
 
-  it('holds back the messages of a confirm or ignore', () => {
-    const confirm = op('confirm', { entityId: uuid(1), messageIds: ['m1', 'm2'] });
-    const ignored = op('ignore', {
-      entityId: 'm3',
-      messageIds: ['m3'],
-      state: 'sent',
-      ackedAt: 2000,
+  it('a confirm handled on another device counts nowhere, nor does an edit behind it', () => {
+    const HANDLED = {
+      ...REJECTED,
+      error: { code: 'CONFLICT', message: 'already handled', field: 'messageIds' },
+    } satisfies Partial<OutboxOp>;
+    const confirm = op('confirm', { entityId: row.id, row, messageIds: ['m1'], ...HANDLED });
+    expect(isHandledElsewhere(confirm)).toBe(true);
+    const accounts = serverAccounts([]);
+    const edit = updateOp(row, { amount: 1_00 });
+    for (const ops of [[confirm], [confirm, edit]]) {
+      expect(overlayAccounts(accounts, ops, 0, 'INR')).toBe(accounts);
+      expect(overlaySpending(serverSpending([]), ops, 0)).toEqual(serverSpending([]));
+      expect(overlayTransactions([], ops, 0, {}, [])).toEqual([]);
+      expect(overlayTransaction(row.id, undefined, ops, 0)).toBeUndefined();
+    }
+    // Any other refusal keeps counting until the owner decides, as an entry does.
+    const locked = op('confirm', { entityId: row.id, row, messageIds: ['m1'], ...REJECTED });
+    expect(isHandledElsewhere(locked)).toBe(false);
+    expectSame([], [locked], [row]);
+    // Only a confirm: the same field on another kind means something else.
+    expect(isHandledElsewhere(createOp(entry(1), HANDLED))).toBe(false);
+    // Discard drops it; nothing is sent.
+    expect(discardOp([confirm], confirm.opId, { opId: 'd', createdAt: NOW })).toEqual([]);
+  });
+});
+
+describe('overlayMessages', () => {
+  const message = (id: string): RawMessage => ({
+    id,
+    channel: 'paste',
+    sender: null,
+    body: id,
+    receivedAt: T0,
+    utcOffset: null,
+    latitude: null,
+    longitude: null,
+    status: 'pending',
+    transactionId: null,
+    decidedAt: null,
+  });
+  const messages = ['m1', 'm2', 'm3', 'm4'].map(message);
+  const confirm = op('confirm', { entityId: uuid(1), messageIds: ['m1', 'm2'] });
+  const ignored = op('ignore', {
+    entityId: 'm3',
+    messageIds: ['m3'],
+    state: 'sent',
+    ackedAt: 2000,
+  });
+  const statuses = (ops: OutboxOp[], fetchedAt: number) =>
+    overlayMessages(messages, ops, fetchedAt).map((m) => m.status);
+
+  it('shows the messages of a confirm or ignore as decided, until the data contains it', () => {
+    expect(statuses([confirm, ignored], 1000)).toEqual([
+      'confirmed',
+      'confirmed',
+      'ignored',
+      'pending',
+    ]);
+    expect(statuses([confirm, ignored], 3000)).toEqual([
+      'confirmed',
+      'confirmed',
+      'pending',
+      'pending',
+    ]);
+    expect(overlayMessages(messages, [confirm], 0)[0]).toEqual({
+      ...message('m1'),
+      status: 'confirmed',
+      transactionId: uuid(1),
+      decidedAt: NOW,
     });
-    expect([...heldMessageIds([confirm, ignored], 1000)]).toEqual(['m1', 'm2', 'm3']);
-    expect([...heldMessageIds([confirm, ignored], 3000)]).toEqual(['m1', 'm2']);
+  });
+
+  it('keeps those of any refused entry out, but handled elsewhere only until the next Inbox', () => {
+    expect(statuses([{ ...confirm, ...REJECTED }], 3000)[0]).toBe('confirmed');
+    const error = { code: 'CONFLICT', message: 'x', field: 'messageIds' };
+    const handled = { ...confirm, ...REJECTED, error };
+    expect(statuses([handled], 1000)[0]).toBe('confirmed');
+    expect(statuses([handled], 1001)[0]).toBe('pending');
+  });
+
+  it('gives the same list back when nothing applies', () => {
+    expect(overlayMessages(messages, [], 0)).toBe(messages);
+    expect(overlayMessages(messages, [ignored], 3000)).toBe(messages);
   });
 });
 

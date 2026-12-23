@@ -17,6 +17,7 @@ import {
   foldOp,
   inputFromRow,
   isGone,
+  isHandledElsewhere,
   needsAttention,
   neverAttempted,
   newId,
@@ -35,7 +36,7 @@ import {
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { createStore, get, update } from 'idb-keyval';
 import { useMemo, useSyncExternalStore } from 'react';
-import { ApiError, request } from './api';
+import { ApiError, OFFLINE_MESSAGE, request } from './api';
 import { keys } from './keys';
 import { heldWindow, ledgerFetchedAt, warmOffline } from './offline';
 import { isSessionExpired } from './session';
@@ -75,6 +76,7 @@ const subscribe = (listener: () => void) => {
 };
 
 const isUnsent = (op: OutboxOp) => op.state !== 'sent';
+const adds = (op: OutboxOp) => op.kind === 'create' || op.kind === 'confirm';
 const isVisible = () => document.visibilityState !== 'hidden';
 /** Whether a request can be answered now. */
 const canSend = () => navigator.onLine !== false && !isSessionExpired();
@@ -144,16 +146,20 @@ export function invalidateLedger(qc: QueryClient): Promise<unknown> {
 const isLedger = ({ queryKey: [area, kind] }: { queryKey: QueryKey }) =>
   kind !== 'statement' && (area === 'inbox' || LEDGER_KEYS.some(([key]) => key === area));
 
-/** An answer still on its way may be from before the entry: don't let it look newer. */
-const cancelLedger = () => void client?.cancelQueries({ predicate: isLedger });
+/** What some operations change: the ledger (not an ignore), and the Inbox for its messages. */
+const keysOf = (list: readonly OutboxOp[]): QueryKey[] => [
+  ...(list.some((op) => op.kind !== 'ignore') ? LEDGER_KEYS : []),
+  ...(list.some((op) => op.messageIds.length > 0) ? [keys.inbox] : []),
+];
 
-async function refetchAfter(sent: readonly OutboxOp[]): Promise<void> {
-  if (!client) return;
-  const inbox = sent.some((op) => op.messageIds.length > 0);
-  await Promise.all([
-    invalidateLedger(client),
-    inbox ? client.invalidateQueries({ queryKey: keys.inbox }) : undefined,
-  ]);
+/** An answer still on its way may be from before the entry: don't let it look newer. */
+function cancelStale({ kind }: OutboxOp): void {
+  const filter = kind === 'ignore' ? { queryKey: keys.inbox } : { predicate: isLedger };
+  void client?.cancelQueries(filter);
+}
+
+async function refetchAfter(done: readonly OutboxOp[]): Promise<void> {
+  await Promise.all(keysOf(done).map((queryKey) => client?.invalidateQueries({ queryKey })));
 }
 
 function requestFor({ kind, entityId, body }: OutboxOp): Promise<unknown> {
@@ -175,11 +181,11 @@ function requestFor({ kind, entityId, body }: OutboxOp): Promise<unknown> {
 async function send(op: OutboxOp): Promise<{ answer: OutboxAnswer; error?: unknown }> {
   try {
     await requestFor(op);
-    cancelLedger();
+    cancelStale(op);
     return { answer: { status: 200 } };
   } catch (error) {
     const answer = error instanceof ApiError ? error : { status: 0 };
-    if (classifyAnswer(op.kind, answer) === 'sent') cancelLedger();
+    if (classifyAnswer(op.kind, answer) === 'sent') cancelStale(op);
     return { answer, error };
   }
 }
@@ -243,6 +249,8 @@ export async function saveOp(op: OutboxOp, check?: () => void): Promise<SaveResu
   if (outcome === 'rejected' && isNew) {
     // The form keeps the entry and shows why.
     await changeOrRemember((current) => current.filter((o) => o.opId !== opId));
+    // Its messages were handled on another device: the Inbox on screen is out of date.
+    if (answer.field === 'messageIds') void refetchAfter([started]);
     throw error;
   }
   if (outcome !== 'sent') direct.delete(opId);
@@ -250,9 +258,11 @@ export async function saveOp(op: OutboxOp, check?: () => void): Promise<SaveResu
   if (outcome === 'rejected') throw error;
   if (outcome !== 'sent') return { id, queued: true };
   await refetchAfter([started]);
+  // The ledger didn't change, so nothing else comes to drop it.
+  if (kind === 'ignore') void dropContained();
   const acked = ops.find((o) => o.opId === opId)?.ackedAt ?? 0;
   // The refetch failed (the connection went): the entry shows from here until one succeeds.
-  if (client && !refetchedSince(client, acked)) reveal([opId]);
+  if (client && !refetchedSince(client, [started], acked)) reveal([opId]);
   return { id, queued: false };
 }
 
@@ -269,9 +279,9 @@ async function sendUnstored(op: OutboxOp): Promise<SaveResult> {
   return { id: op.entityId, queued: false };
 }
 
-/** Whether every ledger answer on screen is newer than `at`. */
-const refetchedSince = (qc: QueryClient, at: number) =>
-  LEDGER_KEYS.every((queryKey) =>
+/** Whether every answer on screen that these operations change is newer than `at`. */
+const refetchedSince = (qc: QueryClient, done: readonly OutboxOp[], at: number) =>
+  keysOf(done).every((queryKey) =>
     qc
       .getQueryCache()
       .findAll({ queryKey, type: 'active' })
@@ -300,8 +310,11 @@ function setSending(value: boolean) {
   notify();
 }
 
-/** Send what is due, oldest first; `force` ignores the backoff. */
-async function run(force: boolean, sent: OutboxOp[]): Promise<void> {
+/**
+ * Send what is due, oldest first; `force` ignores the backoff. Adds to `sent` what the server has,
+ * and to `stale` the confirms whose messages another device handled.
+ */
+async function run(force: boolean, sent: OutboxOp[], stale: OutboxOp[]): Promise<void> {
   const tried = new Set<string>();
   while (canSend()) {
     let started: OutboxOp | undefined;
@@ -319,6 +332,7 @@ async function run(force: boolean, sent: OutboxOp[]): Promise<void> {
     const { answer } = await send(started);
     await settle(started, answer);
     if (classifyAnswer(started.kind, answer) === 'sent') sent.push(started);
+    else if (isHandledElsewhere(settleOp(started, answer, 0))) stale.push(started);
     if (endsRun(answer)) return;
   }
 }
@@ -327,11 +341,12 @@ async function run(force: boolean, sent: OutboxOp[]): Promise<void> {
 export async function flushOutbox({ force = false } = {}): Promise<void> {
   if (!canSend() || !nextOp(ops, Date.now(), { force })) return schedule();
   const sent: OutboxOp[] = [];
+  const stale: OutboxOp[] = [];
   const guarded = async (free: boolean) => {
     if (!free) return;
     setSending(true);
     try {
-      await run(force, sent);
+      await run(force, sent, stale);
     } catch {
       // IndexedDB failed: what waits stays as it is.
     } finally {
@@ -344,16 +359,19 @@ export async function flushOutbox({ force = false } = {}): Promise<void> {
     );
   } else await guarded(!sending);
   schedule();
-  if (sent.length > 0) await afterRun(sent);
+  if (sent.length > 0) await afterRun(sent, stale);
+  else if (stale.length > 0) await refetchAfter(stale);
 }
 
-async function afterRun(sent: readonly OutboxOp[]): Promise<void> {
-  await refetchAfter(sent);
+async function afterRun(sent: readonly OutboxOp[], stale: readonly OutboxOp[]): Promise<void> {
+  // The server answers again: also load what failed on screen while it didn't.
+  void client?.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' });
+  await refetchAfter([...sent, ...stale]);
   await warm();
   const ids = new Set(sent.map((op) => op.entityId));
   const others = (client && heldWindow(client)?.data.rows)?.filter((t) => !ids.has(t.id)) ?? [];
   const duplicates = sent
-    .filter((op) => op.kind === 'create' && op.row && possibleDuplicates(op.row, others).length > 0)
+    .filter((op) => adds(op) && op.row && possibleDuplicates(op.row, others).length > 0)
     .map((op) => op.entityId);
   syncedListeners.forEach((listener) => listener({ count: ids.size, duplicates }));
 }
@@ -382,6 +400,28 @@ export const retryEntry = (opId: string) =>
 export const discardEntry = (opId: string) =>
   changeAndSend((current) => discardOp(current, opId, { opId: newId(), createdAt: nowIso() }));
 
+/**
+ * Undo of a confirm or ignore, by its `SaveResult.id`: true when it never left this device, so it
+ * is only dropped; false when the server has it and must take it back. One whose answer was lost
+ * is sent again first, to know which; without an answer this throws and the entry stays.
+ */
+export async function withdrawEntry(id: string): Promise<boolean> {
+  const own = (list: readonly OutboxOp[]) => list.find((op) => op.entityId === id && isUnsent(op));
+  const onlyHere = (op: OutboxOp | undefined): op is OutboxOp =>
+    op !== undefined && op.messageIds.length > 0 && (neverAttempted(op) || op.state === 'rejected');
+  if (own(ops) && !onlyHere(own(ops))) await flushOutbox({ force: true });
+  let dropped = false;
+  await change((current) => {
+    const op = own(current);
+    dropped = onlyHere(op);
+    return onlyHere(op)
+      ? discardOp(current, op.opId, { opId: newId(), createdAt: nowIso() })
+      : current;
+  });
+  if (!dropped && own(ops)?.messageIds.length) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
+  return dropped;
+}
+
 /** Record an edited transaction that was deleted on another device again, as a new one. */
 export const addAsNew = (opId: string) =>
   changeAndSend((current) =>
@@ -405,11 +445,19 @@ export const addAsNew = (opId: string) =>
 async function warm(): Promise<void> {
   clearTimeout(warmTimer);
   if (!client || !canSend() || !isVisible()) return;
-  await warmOffline(client, Math.max(changedAt, ...ops.map((op) => op.ackedAt ?? 0)));
+  const ledger = ops.filter((op) => op.kind !== 'ignore');
+  await warmOffline(client, Math.max(changedAt, ...ledger.map((op) => op.ackedAt ?? 0)));
+  await dropContained();
+}
+
+/** Drop the sent operations that the data on this device contains. */
+async function dropContained(): Promise<void> {
+  if (!client) return;
   const fetchedAt = ledgerFetchedAt(client);
-  if (dropSent(ops, fetchedAt).length === ops.length) return;
+  const inboxAt = client.getQueryState(keys.inbox)?.dataUpdatedAt ?? 0;
+  if (dropSent(ops, fetchedAt, inboxAt).length === ops.length) return;
   // If it can't be stored now, the next time does it.
-  await change((current) => dropSent(current, fetchedAt)).catch(() => {});
+  await change((current) => dropSent(current, fetchedAt, inboxAt)).catch(() => {});
 }
 
 function warmSoon(): void {
@@ -431,10 +479,10 @@ async function onOtherTab(): Promise<void> {
   const before = ops;
   await reload().catch(() => {});
   const known = new Set(before.filter((op) => !isUnsent(op)).map((op) => op.opId));
-  if (!client || ops.every((op) => isUnsent(op) || known.has(op.opId))) return;
+  const sent = ops.filter((op) => !isUnsent(op) && !known.has(op.opId));
   // What it sent is new here too; a hidden tab fetches it when it is shown.
   const refetchType = isVisible() ? 'active' : 'none';
-  for (const queryKey of LEDGER_KEYS) void client.invalidateQueries({ queryKey, refetchType });
+  for (const queryKey of keysOf(sent)) void client?.invalidateQueries({ queryKey, refetchType });
 }
 
 /** Read the outbox and start the runner. Call once, before the first render. */

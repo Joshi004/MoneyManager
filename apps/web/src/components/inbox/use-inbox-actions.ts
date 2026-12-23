@@ -3,20 +3,27 @@
  * ready, Merge and Ignore. Every Confirm and Ignore has Undo in its toast; the last one is also
  * kept for ⌘Z (`undoLast`). Free of `@mm/parsers`, so the Add/Edit form can use it too.
  *
+ * Confirm and Ignore also work offline (Phase 13e): they wait in the outbox, the toast says so, and
+ * Undo then drops them here instead of asking the server. The rest needs a connection.
+ *
  * The toasts' Undo uses `mutateAsync`: the card that started the action is gone by then, and a
  * mutation's per-call callbacks don't run once its component has unmounted.
  */
 import type { InboxDraft, MessageEventIn } from '@mm/core';
 import { toast } from 'sonner';
 import {
+  ApiError,
   useConfirmInbox,
   useConfirmManyInbox,
   useIgnoreInbox,
   useMergeInbox,
   useRestoreInbox,
   useUnconfirmInbox,
+  withdrawEntry,
+  type SaveResult,
 } from '@/data';
 import { draftToCreate, undoEvent } from '@/lib/inbox-ui';
+import { hereText } from '@/lib/sync';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -31,26 +38,34 @@ export function undoLast(): boolean {
   return undo !== null;
 }
 
-function toastWithUndo(text: string, undo: () => Promise<void>) {
+/** `done`, or where it is while it waits (`queued`), with Undo. */
+function toastWithUndo(done: string, queued: boolean, undo: () => Promise<unknown>) {
   const run = () => {
     lastUndo = null;
-    void undo();
+    undo().then(
+      () => toast.success('Back in the Inbox'),
+      (e: unknown) => {
+        // Without a connection nothing was undone: it can be tried again.
+        const retry = e instanceof ApiError && e.status === 0;
+        if (retry) lastUndo ??= run;
+        toast.error(message(e, 'Could not undo'), {
+          ...(retry ? { action: { label: 'Try again', onClick: run } } : {}),
+        });
+      },
+    );
   };
   lastUndo = run;
-  toast.success(text, { action: { label: 'Undo', onClick: run } });
+  const action = { label: 'Undo', onClick: run };
+  if (queued) toast(hereText(done), { action });
+  else toast.success(done, { action });
 }
 
-/** "Confirmed · Undo": Undo deletes exactly these transactions and returns their messages. */
-export function useUndoConfirm() {
+/** "Confirmed · Undo": Undo deletes exactly that transaction and returns its messages. */
+export function useConfirmedToast() {
   const unconfirm = useUnconfirmInbox();
-  return (transactionIds: string[], text: string) =>
-    toastWithUndo(text, async () => {
-      try {
-        await unconfirm.mutateAsync(transactionIds);
-        toast.success('Back in the Inbox');
-      } catch (e) {
-        toast.error(message(e, 'Could not undo'));
-      }
+  return ({ id, queued }: SaveResult) =>
+    toastWithUndo('Confirmed', queued, async () => {
+      if (!(await withdrawEntry(id))) await unconfirm.mutateAsync([id]);
     });
 }
 
@@ -68,16 +83,17 @@ export function useInboxActions() {
   const mergeInto = useMergeInbox();
   const ignoreMessages = useIgnoreInbox();
   const restore = useRestoreInbox();
-  const undoConfirm = useUndoConfirm();
+  const unconfirm = useUnconfirmInbox();
+  const confirmedToast = useConfirmedToast();
 
   async function confirm({ messageIds, draft, event }: ItemInput): Promise<boolean> {
     try {
-      const txn = await confirmOne.mutateAsync({
+      const saved = await confirmOne.mutateAsync({
         messageIds,
         transaction: draftToCreate(draft),
         ...(event ? { event } : {}),
       });
-      undoConfirm([txn.id], 'Confirmed');
+      confirmedToast(saved);
       return true;
     } catch (e) {
       toast.error(message(e, 'Could not confirm'));
@@ -95,7 +111,9 @@ export function useInboxActions() {
           ...(i.event ? { event: i.event } : {}),
         })),
       });
-      undoConfirm(transactionIds, `${transactionIds.length} confirmed`);
+      toastWithUndo(`${transactionIds.length} confirmed`, false, () =>
+        unconfirm.mutateAsync(transactionIds),
+      );
       return true;
     } catch (e) {
       toast.error(message(e, 'Could not confirm'));
@@ -131,16 +149,16 @@ export function useInboxActions() {
     text = 'Ignored',
   ): Promise<boolean> {
     try {
-      await ignoreMessages.mutateAsync({ messageIds, ...(event ? { event } : {}) });
-      toastWithUndo(text, async () => {
-        try {
-          await restore.mutateAsync({
-            messageIds,
-            ...(event ? { event: undoEvent(event) } : {}),
-          });
-        } catch (e) {
-          toast.error(message(e, 'Could not undo'));
-        }
+      const { id, queued } = await ignoreMessages.mutateAsync({
+        messageIds,
+        ...(event ? { event } : {}),
+      });
+      toastWithUndo(text, queued, async () => {
+        if (await withdrawEntry(id)) return;
+        await restore.mutateAsync({
+          messageIds,
+          ...(event ? { event: undoEvent(event) } : {}),
+        });
       });
       return true;
     } catch (e) {

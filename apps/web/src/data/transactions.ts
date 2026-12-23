@@ -2,6 +2,7 @@ import {
   changedInput,
   DomainError,
   ERROR_STATUS,
+  isHandledElsewhere,
   newId,
   newOp,
   nowIso,
@@ -32,6 +33,7 @@ import {
   checkEntry,
   entryRow,
   listFromWindow,
+  outOfReach,
   useHeldWindow,
   withData,
 } from './offline';
@@ -40,7 +42,8 @@ import { useOnline } from './sync-status';
 
 /**
  * A list, with the entries that wait on this device in it (SPEC §7.4, v0.53). Offline, dates the
- * offline window covers are answered from it when it is newer than the cached list.
+ * offline window covers are answered from it when it is newer than the cached list. Online, but with
+ * the server out of reach, a list this device never loaded is answered the same way.
  */
 export function useTransactions(
   filters: TransactionQuery,
@@ -86,36 +89,37 @@ export function useTransactions(
       overlayTransactions(rows, ops, at, JSON.parse(filterKey) as TransactionQuery, categories),
     [rows, ops, at, filterKey, categories],
   );
-  // Offline, a list this device has nothing of: at least its own entries. The query stays paused,
-  // so the banner says that the rest loads later.
-  const own = useMemo(() => {
-    if (online || !categories) return undefined;
-    const rowsHere = overlayTransactions(
-      [],
-      ops,
-      0,
-      JSON.parse(filterKey) as TransactionQuery,
-      categories,
-    );
-    return rowsHere.length > 0 ? rowsHere : undefined;
-  }, [online, ops, filterKey, categories]);
+  // A list this device never loaded, offline or out of reach: what the window has of it, or at
+  // least its own entries. The query goes on trying, so the banner says that the rest loads later.
+  const lost = enabled && online && outOfReach(query);
+  const lostWindow = useHeldWindow(lost) ?? window;
+  const known = lost ? cachedCategories(qc) : online ? undefined : categories;
+  const copy = useMemo(() => {
+    if (!known) return undefined;
+    const query = JSON.parse(filterKey) as TransactionQuery;
+    const held = lostWindow && listFromWindow(lostWindow, query, ops, known, true);
+    if (held) return { rows: held, at: lostWindow.dataUpdatedAt };
+    const own = overlayTransactions([], ops, 0, query, known);
+    return own.length > 0 ? { rows: own, at: 0 } : undefined;
+  }, [known, lostWindow, ops, filterKey]);
   if (local && window) return answered(query, local, window.dataUpdatedAt);
-  if (own && enabled && query.data === undefined) return answered(query, own, 0);
+  if (copy && enabled && (lost || query.data === undefined))
+    return answered(query, copy.rows, copy.at);
   return withData(query, data);
 }
 
 /**
  * One transaction as it will be once this device's entries are sent. A new one is answered here
- * without asking the server; one deleted here is a 404. Offline, one never opened is taken from
- * the lists on the device (without its messages).
+ * without asking the server; one deleted here is a 404. Offline, or with the server out of reach,
+ * one never opened is taken from the lists on the device (without its messages).
  */
 export function useTransaction(id: string | undefined): UseQueryResult<TransactionDetail> {
   const qc = useQueryClient();
   const ops = useOutboxOps();
   const online = useOnline();
   const own = ops.filter((op) => op.entityId === id);
-  const isNew = own.some((op) => adds(op) && op.state !== 'sent');
-  const held =
+  const isNew = own.some((op) => adds(op) && op.state !== 'sent' && !isHandledElsewhere(op));
+  const offline =
     id && !online && !isNew && !qc.getQueryData(keys.transaction(id))
       ? cachedTransaction(qc, id)
       : undefined;
@@ -123,12 +127,15 @@ export function useTransaction(id: string | undefined): UseQueryResult<Transacti
     queryKey: keys.transaction(id ?? ''),
     // With the messages it came from (U2); a cache from before U2 may lack them.
     queryFn: () => request<TransactionDetail>('GET', `/transactions/${id}`),
-    enabled: Boolean(id) && !isNew && !held,
+    enabled: Boolean(id) && !isNew && !offline,
   });
+  const lost = id && online && !isNew && outOfReach(query) ? cachedTransaction(qc, id) : undefined;
+  const held = offline ?? lost;
 
   // Just sent, and not loaded here yet: wait for the server's row, as for any other. Showing ours
   // first would start an open form again when the server's arrives.
-  const isLoading = online && query.data === undefined && own.every((op) => op.state === 'sent');
+  const isLoading =
+    online && !held && query.data === undefined && own.every((op) => op.state === 'sent');
   const checks = !isLoading && (own.length > 0 || held !== undefined);
   const base = checks ? (query.data ?? held?.row) : undefined;
   const at = !checks ? 0 : held ? held.at : query.dataUpdatedAt;
@@ -196,7 +203,15 @@ function recordedTransaction(id: string, shown: Transaction | null): Transaction
   return adds(op) ? null : (op.before ?? shown);
 }
 
-const stamp = () => ({ opId: newId(), createdAt: nowIso() });
+export const stamp = () => ({ opId: newId(), createdAt: nowIso() });
+
+/** What a new entry becomes, and what is checked when it can't be sent at once. */
+export function newEntry(qc: QueryClient, input: TransactionCreate) {
+  return {
+    row: rowOrNull(() => entryRow(qc, input, null)),
+    check: () => refuse(() => checkEntry(qc, entryRow(qc, input, null), null)),
+  };
+}
 
 /** An entry this device couldn't store, whose answer never came: saved again, it keeps its id. */
 let unanswered: { input: string; id: string } | undefined;
@@ -205,10 +220,12 @@ async function createEntry(qc: QueryClient, input: TransactionCreate): Promise<S
   const text = JSON.stringify(input);
   const id = input.id ?? (unanswered?.input === text ? unanswered.id : newId());
   const body = { ...input, id };
-  const row = rowOrNull(() => entryRow(qc, body, null));
-  const op = newOp({ ...stamp(), kind: 'create', entityId: id, body, row });
+  const { row, check } = newEntry(qc, body);
   try {
-    return await saveOp(op, () => refuse(() => checkEntry(qc, entryRow(qc, body, null), null)));
+    return await saveOp(
+      newOp({ ...stamp(), kind: 'create', entityId: id, body, row }),
+      check,
+    );
   } catch (err) {
     const refused = err instanceof ApiError && err.status >= 400 && err.status < 500;
     unanswered = refused ? undefined : { input: text, id };

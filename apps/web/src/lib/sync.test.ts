@@ -1,7 +1,8 @@
 import { newOp, type OutboxOp, type Transaction } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import { attentionText, reasonFor, syncLine } from './sync';
-import { discardQuestion, syncItems } from './sync-items';
+import { syncBlock } from './sync-first';
+import { discardQuestion, messageText, syncItems } from './sync-items';
 
 const fine = {
   online: true,
@@ -109,6 +110,69 @@ describe('syncItems', () => {
     const error = { code: 'INTERNAL', message: 'Boom' };
     const [item] = syncItems([op('create', { attempts: 5, error })]);
     expect(reasonFor(item!.refused!)).toMatch(/keeps trying/);
+  });
+});
+
+describe('syncItems from the Inbox', () => {
+  const handled = {
+    state: 'rejected' as const,
+    attempts: 1,
+    error: { code: 'CONFLICT', message: 'x', field: 'messageIds' },
+  };
+  it('a confirm handled on another device can only be discarded', () => {
+    const [item] = syncItems([op('confirm', { messageIds: ['m1'], ...handled })]);
+    expect(item).toMatchObject({ canEdit: false, canRetry: false, keeps: false, gone: false });
+    expect(reasonFor(item!.refused!)).toBe('Already handled on another device');
+    expect(discardQuestion(item!, '₹420 · Shop').description).toMatch(/on another device/);
+  });
+  it('a confirm refused for another reason can be edited and sent again', () => {
+    const [item] = syncItems([op('confirm', { messageIds: ['m1'], ...refused('CONFLICT') })]);
+    expect(item).toMatchObject({ canEdit: true, canRetry: true, keeps: false });
+    expect(discardQuestion(item!, '₹420 · Shop').description).toBe(
+      'It was never recorded. Its message goes back to the Inbox.',
+    );
+  });
+  it('an ignore says which message, and is kept rather than discarded', () => {
+    const [item] = syncItems([
+      op('ignore', { entityId: 'm1', messageIds: ['m1', 'm2'], row: null }),
+    ]);
+    expect(item).toMatchObject({ keeps: true, canEdit: false, messageIds: ['m1', 'm2'] });
+    expect(messageText([{ sender: 'VM-TEST', body: 'Get 50%\n off' }])).toBe(
+      'VM-TEST · Get 50% off',
+    );
+    expect(
+      messageText([
+        { sender: null, body: 'x'.repeat(200) },
+        { sender: null, body: 'y' },
+      ]),
+    ).toBe(`${'x'.repeat(89)}… · and 1 more`);
+    expect(messageText([])).toBe('A message');
+  });
+});
+
+describe('syncBlock', () => {
+  const clear = { online: true, count: 0, attention: 0, expired: false };
+  const text = (over: Partial<typeof clear>) =>
+    syncBlock({ ...clear, ...over })?.text('Locking a month');
+  it('nothing waits: nothing stands in the way', () => {
+    expect(syncBlock(clear)).toBeNull();
+    expect(syncBlock({ ...clear, expired: true })).toBeNull();
+  });
+  it('waiting entries go first, with Sync now; a refused one needs Review', () => {
+    expect(text({ count: 1 })).toBe(
+      '1 entry is waiting and isn’t in these figures yet. Send it first.',
+    );
+    expect(text({ count: 2 })).toMatch(/^2 entries are waiting .* Send them first\.$/);
+    expect(syncBlock({ ...clear, count: 2 })?.action).toBe('sync');
+    expect(syncBlock({ ...clear, count: 2, attention: 1 })?.action).toBe('review');
+    expect(text({ count: 2, attention: 1 })).toBe('1 entry needs attention. Settle it first.');
+  });
+  it('offline it needs a connection; an expired login needs a login', () => {
+    expect(text({ online: false, count: 1, attention: 1 })).toBe(
+      'You’re offline. Locking a month needs a connection.',
+    );
+    expect(text({ count: 1, expired: true })).toMatch(/Log in again to send it first/);
+    expect(syncBlock({ ...clear, count: 1, expired: true })?.action).toBeNull();
   });
 });
 

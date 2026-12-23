@@ -2,32 +2,52 @@
  * The Inbox (SPEC §6.7, Phase 9b). The API stores messages and decisions; this module reads them
  * and builds the items in the browser with `@mm/parsers` (R19: no parsing in the Worker).
  */
-import type {
-  InboxConfirmMany,
-  InboxConfirmManyResult,
-  InboxMessageIn,
-  InboxPostResult,
-  InboxResponse,
-  MessageEventIn,
-  Transaction,
-  TransactionCreate,
+import {
+  newId,
+  newOp,
+  overlayMessages,
+  type InboxConfirmMany,
+  type InboxConfirmManyResult,
+  type InboxMessageIn,
+  type InboxPostResult,
+  type InboxResponse,
+  type MessageEventIn,
+  type RawMessage,
+  type Transaction,
+  type TransactionCreate,
 } from '@mm/core';
 import type * as ParsersModule from '@mm/parsers';
 import type { InboxView } from '@mm/parsers';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAccounts } from './accounts';
 import { request } from './api';
 import { useCategories } from './categories';
 import { useInstruments } from './instruments';
 import { keys } from './keys';
-import { useInvalidateLedger } from './transactions';
+import { withData } from './offline';
+import { saveOp, useOutboxOps } from './outbox';
+import { newEntry, stamp, useInvalidateLedger } from './transactions';
 
-export function useInbox() {
-  return useQuery({
+/** The Inbox, without the messages that a waiting Confirm or Ignore on this device decided. */
+export function useInbox(): UseQueryResult<InboxResponse> {
+  const ops = useOutboxOps();
+  const query = useQuery({
     queryKey: keys.inbox,
     queryFn: () => request<InboxResponse>('GET', '/inbox'),
   });
+  const { data, dataUpdatedAt } = query;
+  const shown = useMemo(() => {
+    const messages = data && overlayMessages(data.messages, ops, dataUpdatedAt);
+    return messages === data?.messages ? data : { ...data!, messages: messages! };
+  }, [data, dataUpdatedAt, ops]);
+  return withData(query, shown);
+}
+
+/** The messages of a waiting entry (the sync sheet), as far as this device still has them. */
+export function useMessages(): (ids: readonly string[]) => RawMessage[] {
+  const all = useInbox().data?.messages;
+  return (ids) => all?.filter((m) => ids.includes(m.id)) ?? [];
 }
 
 // The parsers load on demand, after the first screen (UX_PLAN U4.9): they're a large part of
@@ -122,18 +142,30 @@ export function usePasteMessages() {
   });
 }
 
+/**
+ * Confirm through the outbox (Phase 13e): `queued` in the result means it waits on this device.
+ * Each Confirm is a new transaction id: after Undo the server would answer the old one with the
+ * deleted transaction.
+ */
 export function useConfirmInbox() {
-  const invalidate = useInvalidateInbox();
-  const ledger = useInvalidateLedger();
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: {
       messageIds: string[];
       transaction: TransactionCreate;
       /** For the decision log (U2). */
       event?: MessageEventIn;
-    }) =>
-      request<Transaction>('POST', '/inbox/confirm', { body: input }),
-    onSuccess: () => Promise.all([invalidate(), ledger()]),
+    }) => {
+      const id = newId();
+      const transaction = { ...input.transaction, id };
+      const { row, check } = newEntry(qc, { ...transaction, source: 'sms' });
+      const { messageIds } = input;
+      const body = { ...input, transaction };
+      return saveOp(
+        newOp({ ...stamp(), kind: 'confirm', entityId: id, body, row, messageIds }),
+        check,
+      );
+    },
   });
 }
 
@@ -179,12 +211,14 @@ export function useMergeInbox() {
   });
 }
 
+/** Ignore through the outbox, as Confirm. */
 export function useIgnoreInbox() {
-  const invalidate = useInvalidateInbox();
   return useMutation({
-    mutationFn: (input: { messageIds: string[]; event?: MessageEventIn }) =>
-      request<{ ignored: number }>('POST', '/inbox/ignore', { body: input }),
-    onSuccess: invalidate,
+    mutationFn: (input: { messageIds: string[]; event?: MessageEventIn }) => {
+      const { messageIds } = input;
+      const entityId = messageIds[0]!;
+      return saveOp(newOp({ ...stamp(), kind: 'ignore', entityId, body: input, messageIds }));
+    },
   });
 }
 

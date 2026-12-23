@@ -8,7 +8,7 @@ import {
   type TransactionCreate,
   type TransactionUpdate,
 } from '@mm/core';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Api from './api';
 import { keys } from './keys';
@@ -28,6 +28,8 @@ const world = vi.hoisted(() => ({
   writes: [] as string[],
   reads: [] as string[],
   rows: new Map<string, Record<string, unknown>>(),
+  /** Messages the server has as decided. */
+  decided: new Set<string>(),
 }));
 
 vi.mock('idb-keyval', () => {
@@ -65,8 +67,10 @@ vi.mock('./api', async (original) => {
         }
         return path === '/accounts' ? [ACCOUNT] : [];
       }
-      const body = options.body as TransactionCreate;
-      const id = path.split('/')[2] ?? body?.id ?? '';
+      const about = options.body as { messageIds?: string[]; transaction?: TransactionCreate };
+      const messageIds = about?.messageIds ?? [];
+      const body = about?.transaction ?? (options.body as TransactionCreate);
+      const id = body?.id ?? messageIds[0] ?? path.split('/')[2] ?? '';
       world.writes.push(`${method} ${id}`);
       const answer = world.answers.shift() ?? 'ok';
       if (typeof answer === 'function') await answer();
@@ -80,7 +84,13 @@ vi.mock('./api', async (original) => {
         throw new actual.ApiError(status, code as 'INTERNAL', message, field);
       }
       const known = world.rows.get(id);
-      if (method === 'POST' && !known) world.rows.set(id, { ...row(body) });
+      if (messageIds.length > 0 && !known) {
+        if (messageIds.some((m) => world.decided.has(m))) {
+          throw new actual.ApiError(409, 'CONFLICT', 'Already handled', 'messageIds');
+        }
+        for (const m of messageIds) world.decided.add(m);
+      }
+      if (method === 'POST' && !known && path !== '/inbox/ignore') world.rows.set(id, { ...row(body) });
       if (method === 'PATCH') {
         if (!known) throw new actual.ApiError(404, 'NOT_FOUND', 'Transaction not found');
         world.rows.set(id, { ...known, ...body });
@@ -132,6 +142,16 @@ const updateOp = (before: Transaction, input: TransactionUpdate) =>
     row: row(input as TransactionCreate, before),
     before,
   });
+const confirmOp = (id: string, ...messageIds: string[]) =>
+  op({
+    kind: 'confirm',
+    entityId: id,
+    messageIds,
+    body: { messageIds, transaction: entry(id) },
+    row: row(entry(id)),
+  });
+const ignoreOp = (...messageIds: string[]) =>
+  op({ kind: 'ignore', entityId: messageIds[0]!, messageIds, body: { messageIds } });
 const deleteOp = (before: Transaction) => op({ kind: 'delete', entityId: before.id, before });
 
 const stored = () => (world.disk ?? []) as OutboxOp[];
@@ -153,6 +173,11 @@ async function openTab() {
   const outbox = await import('./outbox');
   const client = new QueryClient();
   client.setQueryData(keys.accounts, [ACCOUNT]);
+  // The shell shows the Inbox's badge on every page, so it is always being watched.
+  new QueryObserver(client, {
+    queryKey: keys.inbox,
+    queryFn: async () => (await import('./api')).request('GET', '/inbox'),
+  }).subscribe(() => {});
   outbox.startOutbox(client);
   outbox.keepOfflineCopy(client);
   await vi.advanceTimersByTimeAsync(0);
@@ -163,6 +188,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(world, { disk: undefined, diskFails: false, answers: [], writes: [], reads: [] });
   world.rows.clear();
+  world.decided.clear();
   held = false;
   channels = [];
   events = new EventTarget();
@@ -460,6 +486,99 @@ describe('the runner', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(world.writes).toEqual(['POST a']);
     expect(stored()).toMatchObject([{ state: 'rejected', body: later }]);
+  });
+});
+
+describe('Confirm and Ignore', () => {
+  it('online: sent at once; an ignore refetches the Inbox only', async () => {
+    const tab = await openTab();
+    await vi.advanceTimersByTimeAsync(5_000);
+    world.reads = [];
+    expect(await tab.saveOp(ignoreOp('m1', 'm2'))).toEqual({ id: 'm1', queued: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(world.reads).toEqual(['/inbox']);
+    expect(stored()).toEqual([]);
+    expect(await tab.saveOp(confirmOp('a', 'm3'))).toEqual({ id: 'a', queued: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(world.reads.filter((path) => path === '/inbox')).toHaveLength(2);
+    expect(saved()).toEqual(['a']);
+    expect(stored()).toEqual([]);
+  });
+
+  it('offline: they wait, and are sent once when the connection is back', async () => {
+    const tab = await openTab();
+    await online(false);
+    expect(await tab.saveOp(confirmOp('a', 'm1'))).toEqual({ id: 'a', queued: true });
+    expect(await tab.saveOp(ignoreOp('m2'))).toEqual({ id: 'm2', queued: true });
+    const synced = vi.fn();
+    tab.onOutboxSynced(synced);
+    await online(true);
+    expect(world.writes).toEqual(['POST a', 'POST m2']);
+    expect(synced).toHaveBeenCalledExactlyOnceWith({ count: 2, duplicates: [] });
+    expect([...world.decided]).toEqual(['m1', 'm2']);
+    expect(stored()).toEqual([]);
+  });
+
+  it('Undo while it waits drops it here; nothing is sent', async () => {
+    const tab = await openTab();
+    await online(false);
+    await tab.saveOp(confirmOp('a', 'm1'));
+    await tab.saveOp(ignoreOp('m2'));
+    expect(await tab.withdrawEntry('a')).toBe(true);
+    expect(await tab.withdrawEntry('m2')).toBe(true);
+    expect(stored()).toEqual([]);
+    await online(true);
+    expect(world.writes).toEqual([]);
+  });
+
+  it('Undo once it was sent is for the server', async () => {
+    const tab = await openTab();
+    await online(false);
+    await tab.saveOp(confirmOp('a', 'm1'));
+    await online(true);
+    expect(await tab.withdrawEntry('a')).toBe(false);
+  });
+
+  it('Undo after a lost answer: sent again first, to know; offline it stays', async () => {
+    const tab = await openTab();
+    world.answers.push('lost');
+    expect(await tab.saveOp(confirmOp('a', 'm1'))).toMatchObject({ queued: true });
+    await online(false);
+    await expect(tab.withdrawEntry('a')).rejects.toThrow("You're offline");
+    expect(states()).toEqual(['confirm a waiting 1']);
+    vi.stubGlobal('navigator', { ...navigator, onLine: true });
+    expect(await tab.withdrawEntry('a')).toBe(false);
+    expect(world.writes).toEqual(['POST a', 'POST a']);
+    expect(saved()).toEqual(['a']);
+  });
+
+  it('handled on another device: a waiting confirm is refused, a waiting ignore is done', async () => {
+    const tab = await openTab();
+    await online(false);
+    await tab.saveOp(confirmOp('a', 'm1'));
+    await tab.saveOp(ignoreOp('m2'));
+    world.decided.add('m1').add('m2');
+    world.reads = [];
+    await online(true);
+    expect(stored()).toMatchObject([
+      { entityId: 'a', state: 'rejected', error: { code: 'CONFLICT', field: 'messageIds' } },
+    ]);
+    expect(world.reads).toContain('/inbox');
+    expect(saved()).toEqual([]);
+    await tab.discardEntry(stored()[0]!.opId);
+    expect(stored()).toEqual([]);
+    expect(world.writes).toEqual(['POST a', 'POST m2']);
+  });
+
+  it('online, a confirm of a message handled elsewhere is not kept, and the Inbox is refetched', async () => {
+    const tab = await openTab();
+    await vi.advanceTimersByTimeAsync(5_000);
+    world.decided.add('m1');
+    world.reads = [];
+    await expect(tab.saveOp(confirmOp('a', 'm1'))).rejects.toThrow('Already handled');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(stored()).toEqual([]);
+    expect(world.reads).toContain('/inbox');
   });
 });
 

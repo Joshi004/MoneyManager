@@ -87,6 +87,41 @@ async function refuseOne(page: Page) {
   await expect(page.getByTestId('sync-status')).toContainText('1 entry needs attention');
 }
 
+/**
+ * An expense that waits (or was refused), made in another tab: the page under test stays as it is.
+ * It is never sent.
+ */
+async function entryElsewhere(page: Page, refused = false) {
+  const context = page.context();
+  let lost = true;
+  await context.route('**/api/transactions', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (lost || !refused) return route.abort('failed');
+    const message = 'December 2026 is locked. Unlock it to change its transactions.';
+    return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message } } });
+  });
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 430, height: 932 });
+  await other.goto('/add');
+  await fillTxn(other, {
+    type: 'Expense',
+    amount: '420',
+    category: 'Food',
+    account: 'Everyday Savings',
+  });
+  await other.getByRole('button', { name: 'Add expense' }).click();
+  await expect(other.getByLabel('Amount', { exact: true })).toBeHidden();
+  await other.close();
+  const line = page.getByTestId('sync-first').last();
+  await expect(line).toContainText('1 entry is waiting');
+  lost = false;
+  if (refused) {
+    await line.getByRole('button', { name: 'Sync now' }).click();
+    await expect(line).toContainText('needs attention');
+  }
+  await page.waitForTimeout(1_200); // The banner under the page title.
+}
+
 /** For a page whose URL opens a panel: wait for it (the runner waits for its entrance). */
 const panelOpen = async () => {};
 
@@ -234,6 +269,26 @@ const statementScreens: ScreenPage[] = [
     onPage: true,
     before: statementAnswers(),
     act: reviewStatement,
+  },
+  // Sync first (13e): an entry waits on this device; and the first step without a connection.
+  {
+    name: 'statements-sync-first',
+    path: '/statements',
+    onPage: true,
+    before: statementAnswers(),
+    act: async (page) => {
+      await reviewStatement(page);
+      await entryElsewhere(page);
+    },
+  },
+  {
+    name: 'statements-offline',
+    path: '/statements',
+    onPage: true,
+    act: async (page) => {
+      await page.context().setOffline(true);
+      await expect(page.getByTestId('sync-first')).toBeVisible();
+    },
   },
   {
     name: 'statements-check',
@@ -446,6 +501,47 @@ export function screenPages(ids: {
         await expect(page.getByTestId('sync-attention')).toBeVisible();
       },
     },
+    // The Inbox offline (13e): one message ignored here, one confirmed that another device handled.
+    ...(['inbox-offline', 'sync-sheet-inbox'] as const).map((name): ScreenPage => ({
+      name,
+      path: '/inbox',
+      onPage: true,
+      before: async (page) => {
+        await page.route('**/api/inbox/confirm', (route) =>
+          route.fulfill({
+            status: 409,
+            json: {
+              error: { code: 'CONFLICT', message: 'Already handled', field: 'messageIds' },
+            },
+          }),
+        );
+        await page.route('**/api/inbox/ignore', (route) => route.abort('failed'));
+      },
+      act: async (page) => {
+        await page.waitForTimeout(4_000);
+        await page.waitForLoadState('networkidle');
+        await page.context().setOffline(true);
+        const cards = page.getByTestId('inbox-item');
+        const count = await cards.count();
+        await cards
+          .filter({ has: page.getByTestId('inbox-ready') })
+          .first()
+          .getByRole('button', { name: 'Confirm', exact: true })
+          .click();
+        await expect(cards).toHaveCount(count - 1);
+        await cards.last().getByRole('button', { name: 'Ignore', exact: true }).click();
+        await expect(cards).toHaveCount(count - 2);
+        if (name === 'sync-sheet-inbox') {
+          await page.context().setOffline(false);
+          const banner = page.getByTestId('sync-status');
+          await expect(banner).toContainText('1 entry needs attention');
+          await banner.getByRole('button').first().click();
+          await expect(page.getByTestId('sync-attention')).toBeVisible();
+        }
+        await page.mouse.move(5, 5);
+        await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10_000 });
+      },
+    })),
     {
       name: 'edit-refused',
       path: '/transactions',
@@ -742,6 +838,15 @@ export function screenPages(ids: {
       path: `/accounts/${ids.savings}?value=1`,
       act: resetTo('1000'),
     },
+    // Sync first (13e): a refused entry is settled before the balance is reset.
+    {
+      name: 'account-reset-sync-first',
+      path: `/accounts/${ids.card}?value=1`,
+      act: async (page) => {
+        await resetTo('9500')(page);
+        await entryElsewhere(page, true);
+      },
+    },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
     // Investments (U12): All, the funds, sorted by P&L %, and the phone's sort sheet.
     { name: 'investments', path: '/investments' },
@@ -897,6 +1002,24 @@ export function screenPages(ids: {
         await page.getByRole('button', { name: 'Record as unaccounted' }).click();
         await expect(page.getByRole('dialog', { name: /^Record .* as unaccounted/ })).toBeVisible();
       },
+    },
+    // Ready to lock, but an entry waits (13e); without its gap only in this page's answers.
+    {
+      name: 'month-close-sync-first',
+      path: `/months/${monthsAgo(4)}/close`,
+      onPage: true,
+      before: async (page) => {
+        await page.route(`**/api/months/${monthsAgo(4)}`, async (route) => {
+          if (route.request().method() !== 'GET') return route.fallback();
+          const month = (await (await route.fetch()).json()) as LiveMonthDetail;
+          for (const a of month.tally.accounts) {
+            a.actual = a.expected;
+            a.unaccounted = 0;
+          }
+          await route.fulfill({ json: { ...month, canLock: true } });
+        });
+      },
+      act: async (page) => entryElsewhere(page),
     },
     // A gap that a later balance reset already covers (11g), only in this page's answers.
     ...(['balances', 'gaps'] as const).map((section) => ({

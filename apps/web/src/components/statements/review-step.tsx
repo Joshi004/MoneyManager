@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { CategorySheet } from '@/components/inbox/category-sheet';
 import { PaneLeaveGuard } from '@/components/pane-leave-guard';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
+import { SyncFirst } from '@/components/sync-first';
 import { Button } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
 import { Card } from '@/components/ui/misc';
@@ -46,6 +47,7 @@ import {
   type Review,
   type ReviewView,
 } from '@/lib/statements';
+import { useSyncFirst, type SyncBlock } from '@/lib/sync-first';
 import { BalanceCard } from './balance-card';
 import { OtherAccountSheet, RowSheet } from './row-sheet';
 import { AddRow, AppOnlyRow, CheckRow, ClosedRow, MatchedRow } from './rows';
@@ -129,6 +131,7 @@ function ReviewPage({
 }) {
   const requests = useStatementRequests();
   const online = useOnline();
+  const block = useSyncFirst();
   const keyboardOpen = useKeyboardOpen();
   const { layout } = useLayout();
   const desktop = layout === 'desktop';
@@ -146,7 +149,7 @@ function ReviewPage({
 
   const view = useMemo(() => viewReview(review, choices, session), [review, choices, session]);
   const busy = adding !== null || undoing;
-  const canAdd = !busy && !done && online && view.ticked.length > 0;
+  const canAdd = !busy && !done && !block && view.ticked.length > 0;
 
   const edit = (keys: readonly string[], patch: Partial<StatementDraft>) =>
     setChoices((c) => ({
@@ -264,7 +267,7 @@ function ReviewPage({
       review={review}
       view={view}
       adding={adding ? { done: session.saved.length - adding.before, total: adding.total } : null}
-      online={online}
+      block={block}
       disabled={!canAdd}
       notice={notice}
       onAdd={() => void add()}
@@ -315,6 +318,8 @@ function ReviewPage({
           }
         />
       )}
+      {/* With nothing to add there is no Add to say it beside; the balance is still compared. */}
+      {showAdd ? null : <SyncFirst block={block} needs="Comparing the balance" />}
       {desktop ? null : balanceCard}
       {done ? null : (
         <>
@@ -584,7 +589,7 @@ function AddPanel({
   review,
   view,
   adding,
-  online,
+  block,
   disabled,
   notice,
   onAdd,
@@ -592,7 +597,7 @@ function AddPanel({
   review: Review;
   view: ReviewView;
   adding: { done: number; total: number } | null;
-  online: boolean;
+  block: SyncBlock | null;
   disabled: boolean;
   notice: Notice | null;
   onAdd: () => void;
@@ -609,6 +614,7 @@ function AddPanel({
   return (
     <>
       {notice ? <NoticeBox notice={notice} /> : null}
+      <SyncFirst block={block} needs="Adding" />
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-subhead">
         <span className="tabular-nums" data-testid="statement-totals">
           {out > 0 || received === 0 ? <span>Out {money(out, currency)}</span> : null}
@@ -629,11 +635,6 @@ function AddPanel({
             ? 'Tick what to add'
             : addLabel(view.ticked)}
       </Button>
-      {online ? null : (
-        <p className="text-center text-footnote text-muted-foreground">
-          You’re offline. Adding needs a connection.
-        </p>
-      )}
     </>
   );
 }

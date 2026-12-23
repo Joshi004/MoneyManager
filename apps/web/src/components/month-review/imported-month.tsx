@@ -2,12 +2,14 @@ import type { ImportedMonthView, MonthDetail } from '@mm/core';
 import { LockIcon, LockOpenIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
+import { SyncFirst } from '@/components/sync-first';
 import { CategoryList, ImportedFiguresCard } from '@/components/tally';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/misc';
 import { useLockMonth } from '@/data';
 import { monthLabel } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
+import { useSyncFirst } from '@/lib/sync-first';
 import { DetailHeading, MonthNotes, UnlockLog } from './month-details';
 
 /**
@@ -25,6 +27,7 @@ export function ImportedMonth({
 }) {
   const money = useMoney();
   const lock = useLockMonth(detail.month);
+  const block = useSyncFirst();
   const locked = detail.status === 'locked';
   const base = imported.baseCurrency;
 
@@ -49,11 +52,16 @@ export function ImportedMonth({
           Imported from the cash sheet · {locked ? 'locked' : 'unlocked for edits'}
         </span>
         {locked ? null : (
-          <Button size="sm" onClick={lockAgain} disabled={!detail.canLock || lock.isPending}>
+          <Button
+            size="sm"
+            onClick={lockAgain}
+            disabled={!detail.canLock || lock.isPending || block !== null}
+          >
             Lock month
           </Button>
         )}
       </div>
+      {!locked && detail.canLock ? <SyncFirst block={block} needs="Locking a month" /> : null}
 
       {imported.combinedInto ? (
         <Card className="p-4 text-body" data-testid="combined-into">

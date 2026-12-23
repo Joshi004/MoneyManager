@@ -4,7 +4,10 @@
  * harmless, the cache is rebuilt from the server.
  */
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import type { PersistQueryClientOptions } from '@tanstack/react-query-persist-client';
+import type {
+  PersistedClient,
+  PersistQueryClientOptions,
+} from '@tanstack/react-query-persist-client';
 import { createStore, del, get, set } from 'idb-keyval';
 
 /** How long cached data may be shown before it's discarded. Matches the queries' gcTime. */
@@ -15,6 +18,23 @@ const CACHE_VERSION = 'u13-v1';
 
 const store = createStore('money-manager', 'query-cache');
 
+/**
+ * What is written: data whose refresh failed is stored as the last good answer it is. By default it
+ * would be left out, so opening the app once where the server can't be reached would empty the
+ * device, and the next start without a connection would have nothing to show (Phase 13e).
+ */
+export function asLastGood(client: PersistedClient): PersistedClient {
+  const queries = client.clientState.queries.map((q) =>
+    q.state.status === 'error'
+      ? {
+          ...q,
+          state: { ...q.state, status: 'success' as const, error: null, errorUpdatedAt: 0 },
+        }
+      : q,
+  );
+  return { ...client, clientState: { ...client.clientState, queries } };
+}
+
 export const persister = createAsyncStoragePersister({
   storage: {
     getItem: (key) => get<string>(key, store).then((v) => v ?? null),
@@ -22,10 +42,12 @@ export const persister = createAsyncStoragePersister({
     removeItem: (key) => del(key, store),
   },
   key: 'money-manager-queries',
+  serialize: (client) => JSON.stringify(asLastGood(client)),
 });
 
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister,
   maxAge: CACHE_MAX_AGE,
   buster: CACHE_VERSION,
+  dehydrateOptions: { shouldDehydrateQuery: (query) => query.state.data !== undefined },
 };

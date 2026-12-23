@@ -31,7 +31,6 @@ import {
   addAsNew,
   ApiError,
   getLastAccountId,
-  isSessionExpired,
   setLastAccountId,
   useConfirmInbox,
   useCreateTransaction,
@@ -45,9 +44,10 @@ import {
   useUpdateTransaction,
   type AccountWithBalance,
 } from '@/data';
-import { useUndoConfirm } from '@/components/inbox/use-inbox-actions';
+import { useConfirmedToast } from '@/components/inbox/use-inbox-actions';
 import { parseRate } from '@/lib/rate-input';
 import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
+import { hereText } from '@/lib/sync';
 import {
   draftState,
   editState,
@@ -89,14 +89,8 @@ export interface TransactionFormData {
 
 /** Saved: as before when the server has it, else where it is and what happens next. */
 function savedToast(done: string, queued: boolean) {
-  if (!queued) toast.success(done);
-  else {
-    toast(
-      isSessionExpired()
-        ? 'Saved on this device · sends after you log in again'
-        : 'Saved on this device · sends when connected',
-    );
-  }
+  if (queued) toast(hereText('Saved'));
+  else toast.success(done);
 }
 
 const lastFor = (type: TxnType) => getLastAccountId(lastAccountKind(type));
@@ -114,7 +108,7 @@ export function useTransactionForm(
   const [params] = useSearchParams();
   const create = useCreateTransaction();
   const confirmInbox = useConfirmInbox();
-  const undoConfirm = useUndoConfirm();
+  const confirmedToast = useConfirmedToast();
   const update = useUpdateTransaction();
   const remove = useDeleteTransaction();
   const setLabels = useSetTransactionLabels();
@@ -483,7 +477,7 @@ export function useTransactionForm(
           ...(inbox.event ? { event: { ...inbox.event, editorOpened: true } } : {}),
         });
         // Undo on every confirm (v0.38).
-        undoConfirm([confirmed.id], 'Confirmed');
+        confirmedToast(confirmed);
       } else savedToast('Added', (await create.mutateAsync(body)).queued);
       // Remember the account for the type (but not Lent or a card as a transfer source).
       if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
@@ -526,7 +520,7 @@ export function useTransactionForm(
     if (!existing) return false;
     try {
       const { queued } = await remove.mutateAsync(existing.id);
-      if (queued) toast('Deleted on this device · sends when connected');
+      if (queued) toast(hereText('Deleted'));
       else toast.success('Deleted');
       onDone();
       return true;

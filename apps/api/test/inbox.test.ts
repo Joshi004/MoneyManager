@@ -708,6 +708,34 @@ describe('labels and repeats on Confirm (v0.53)', () => {
     expect(await messageOf(item!.messageIds[0]!)).toMatchObject({ status: 'pending' });
   });
 
+  it('a confirm of messages handled on another device names them; its own sent twice does not', async () => {
+    const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
+    const [confirmed, ignored] = await readyItems(card.id, [571, 572]);
+    const withId = (item: typeof confirmed) => ({
+      ...item,
+      transaction: { ...item!.transaction, id: newId() },
+    });
+    const mac = withId(confirmed);
+    expect((await api('POST', '/inbox/confirm', mac)).status).toBe(201);
+    await api('POST', '/inbox/ignore', { messageIds: ignored!.messageIds });
+
+    // The phone's own entries for the same messages, made offline: each has another id.
+    for (const item of [confirmed, ignored]) {
+      const late = await api<Err>('POST', '/inbox/confirm', withId(item));
+      expect(late.status).toBe(409);
+      expect(late.body.error).toMatchObject({ code: 'CONFLICT', field: 'messageIds' });
+    }
+    expect(await liveOf('SHOP 571', 'SHOP 572')).toHaveLength(1);
+    expect((await api('POST', '/inbox/confirm', mac)).status).toBe(200);
+
+    // A refusal for another reason doesn't name the messages.
+    const [old] = await readyItems(card.id, [573], '2026-10-10');
+    await lockMonth('2026-10');
+    const locked = await api<Err>('POST', '/inbox/confirm', withId(old));
+    expect(locked.status).toBe(409);
+    expect(locked.body.error.field).not.toBe('messageIds');
+  });
+
   it('writes labels with each transaction, and nothing when one is unknown', async () => {
     const card = await createAccount({ name: 'Infinia', type: 'credit_card', last4: '1111' });
     const label = (await api<{ id: string }>('POST', '/labels', { name: 'Inbox trip' })).body;

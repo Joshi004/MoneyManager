@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { FieldError } from '@/components/states';
+import { SyncFirst } from '@/components/sync-first';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -41,6 +42,7 @@ import {
   sheetText,
   startText,
 } from '@/lib/reset-balance';
+import { useSyncFirst } from '@/lib/sync-first';
 import { useDirty } from '@/lib/use-dirty';
 
 /** What a caller already knows, e.g. from a statement. The balance is signed: a debt is negative. */
@@ -71,6 +73,8 @@ export function ResetBalanceSheet({
   prefill?: ResetPrefill;
 }) {
   const money = useMoney();
+  // The app's balance on the date comes from the server: entries waiting here aren't in it.
+  const block = useSyncFirst();
   const save = useResetBalance();
   const undoReset = useUndoResetBalance();
   const asValue = !isTotalCashType(account.type);
@@ -118,6 +122,7 @@ export function ResetBalanceSheet({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (block) return;
     const next: typeof errors = {};
     if (!typed) next.balance = isCard ? 'Enter the outstanding amount' : 'Enter the balance';
     else if (!typed.ok) next.balance = typed.error;
@@ -232,7 +237,8 @@ export function ResetBalanceSheet({
             />
           ) : null}
 
-          {dateError ? null : (
+          {/* Offline there is no figure: the line below says why. */}
+          {dateError || (block && !at) ? null : (
             <div className="space-y-2 rounded-xl bg-muted px-4 py-3 text-subhead">
               {at ? (
                 <Preview account={account} at={at} reset={reset} changes={changes} />
@@ -270,11 +276,12 @@ export function ResetBalanceSheet({
             />
             <FieldError>{errors.note}</FieldError>
           </div>
+          <SyncFirst block={block} needs={asValue ? 'Updating a value' : 'Resetting a balance'} />
           <Button
             type="submit"
             size="lg"
             className="w-full"
-            disabled={saving || !at || Boolean(reset?.problem)}
+            disabled={saving || !at || Boolean(reset?.problem) || block !== null}
           >
             {saving ? 'Saving…' : title}
           </Button>

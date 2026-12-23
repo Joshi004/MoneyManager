@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -32,7 +32,9 @@ function chunkModules(): Plugin {
   return {
     name: 'mm-chunk-modules',
     apply: 'build',
-    writeBundle(_options, bundle) {
+    writeBundle(options, bundle) {
+      // Not for the offline cold start's own build (e2e/40), which goes elsewhere.
+      if (options.dir !== join(root, 'dist')) return;
       const chunks = Object.values(bundle)
         .filter((c) => c.type === 'chunk')
         .map((c) => ({

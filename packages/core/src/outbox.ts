@@ -16,6 +16,7 @@ import type {
   Account,
   Category,
   LabelRef,
+  RawMessage,
   SpendingResponse,
   Transaction,
   TransactionCreate,
@@ -343,6 +344,16 @@ export const neverAttempted = (op: OutboxOp) => op.state === 'waiting' && op.att
 export const isGone = (op: OutboxOp) =>
   op.kind === 'update' && op.state === 'rejected' && op.error?.code === 'NOT_FOUND';
 
+/**
+ * A confirm whose messages were confirmed, merged or ignored on another device: the money is
+ * recorded there, or isn't money, so this entry counts nowhere. It can only be discarded.
+ */
+export const isHandledElsewhere = (op: OutboxOp) =>
+  op.kind === 'confirm' &&
+  op.state === 'rejected' &&
+  op.error?.code === 'CONFLICT' &&
+  op.error.field === 'messageIds';
+
 const canFold = (op: OutboxOp) =>
   neverAttempted(op) || (op.state === 'rejected' && !isUnreadable(op));
 
@@ -647,9 +658,27 @@ function applies(op: OutboxOp, fetchedAt: number): boolean {
   return !(op.kind === 'delete' && op.state === 'rejected');
 }
 
-/** Drop the sent operations that data fetched at `fetchedAt` already contains. */
-export const dropSent = (ops: readonly OutboxOp[], fetchedAt: number): OutboxOp[] =>
-  ops.filter((op) => op.state !== 'sent' || applies(op, fetchedAt));
+/** Those that show, without the transactions whose messages were handled on another device. */
+function applying(ops: readonly OutboxOp[], fetchedAt: number): OutboxOp[] {
+  const handled = new Set(ops.filter(isHandledElsewhere).map((op) => op.entityId));
+  return ops.filter((op) => applies(op, fetchedAt) && !handled.has(op.entityId));
+}
+
+/**
+ * Drop the sent operations that the data on the device already contains: the ledger fetched at
+ * `fetchedAt`, and for those about messages the Inbox fetched at `inboxAt`.
+ */
+export const dropSent = (
+  ops: readonly OutboxOp[],
+  fetchedAt: number,
+  inboxAt: number,
+): OutboxOp[] =>
+  ops.filter(
+    (op) =>
+      op.state !== 'sent' ||
+      (op.kind !== 'ignore' && applies(op, fetchedAt)) ||
+      (op.messageIds.length > 0 && applies(op, inboxAt)),
+  );
 
 /** Only the fields an edit changes, so another device's change of other fields stays visible. */
 function changedFields(before: Transaction, row: Transaction): Partial<Transaction> {
@@ -667,8 +696,7 @@ function applyOps(
   fetchedAt: number,
 ): Set<string> {
   const touched = new Set<string>();
-  for (const op of ops) {
-    if (!applies(op, fetchedAt)) continue;
+  for (const op of applying(ops, fetchedAt)) {
     const { entityId: id, row, before } = op;
     if (op.kind === 'delete') byId.delete(id);
     else if (!row) continue;
@@ -729,8 +757,8 @@ export function overlayTransaction<T extends Transaction>(
  */
 function moves(ops: readonly OutboxOp[], fetchedAt: number): { t: Transaction; sign: 1 | -1 }[] {
   const gone = new Set(ops.filter(isGone).map((op) => op.entityId));
-  return ops
-    .filter((op) => applies(op, fetchedAt) && !gone.has(op.entityId))
+  return applying(ops, fetchedAt)
+    .filter((op) => !gone.has(op.entityId))
     .flatMap((op) => [
       ...(op.before ? [{ t: op.before, sign: -1 as const }] : []),
       ...(op.row ? [{ t: op.row, sign: 1 as const }] : []),
@@ -821,7 +849,32 @@ export function overlaySpending(
   };
 }
 
-/** Messages the Inbox leaves out: those of a confirm or ignore that isn't in its data yet. */
-export function heldMessageIds(ops: readonly OutboxOp[], fetchedAt: number): Set<string> {
-  return new Set(ops.filter((op) => applies(op, fetchedAt)).flatMap((op) => op.messageIds));
+/**
+ * The Inbox's messages with the operations in them: those of a confirm or ignore show as the
+ * server will have them once it is sent, so they leave the Inbox and a late twin still finds the
+ * transaction. Those handled on another device do so until the Inbox is fetched again. Returns
+ * `messages` itself when nothing applies.
+ */
+export function overlayMessages(
+  messages: RawMessage[],
+  ops: readonly OutboxOp[],
+  fetchedAt: number,
+): RawMessage[] {
+  const decided = new Map<string, Pick<RawMessage, 'status' | 'transactionId' | 'decidedAt'>>();
+  for (const op of ops) {
+    const shows = isHandledElsewhere(op)
+      ? fetchedAt <= (op.lastAttemptAt ?? 0)
+      : applies(op, fetchedAt);
+    if (!shows) continue;
+    const confirmed = op.kind === 'confirm';
+    for (const id of op.messageIds) {
+      decided.set(id, {
+        status: confirmed ? 'confirmed' : 'ignored',
+        transactionId: confirmed ? op.entityId : null,
+        decidedAt: op.createdAt,
+      });
+    }
+  }
+  if (!messages.some((m) => decided.has(m.id))) return messages;
+  return messages.map((m) => ({ ...m, ...decided.get(m.id) }));
 }

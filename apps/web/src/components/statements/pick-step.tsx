@@ -2,12 +2,14 @@ import { PARSERS } from '@mm/parsers/statements';
 import { FileSpreadsheetIcon, TriangleAlertIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { InstitutionLogo } from '@/components/institution-logo';
+import { SyncFirst } from '@/components/sync-first';
 import { Button } from '@/components/ui/button';
 import { GroupedList, Row } from '@/components/ui/grouped-list';
-import { useAccounts, useOnline, useStatementImports } from '@/data';
+import { useAccounts, useStatementImports } from '@/data';
 import { dayLabel } from '@/lib/dates';
 import { useLayout } from '@/lib/layout';
 import { periodText } from '@/lib/statements';
+import { useSyncFirst } from '@/lib/sync-first';
 import { cn } from '@/lib/utils';
 import { todayLocal } from '@mm/core';
 
@@ -31,11 +33,11 @@ export function PickStep({
   hint: string | null;
   onFile: (file: File) => void;
 }) {
-  const online = useOnline();
+  const block = useSyncFirst();
   const desktop = useLayout().layout === 'desktop';
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const blocked = reading || !online;
+  const blocked = reading || block !== null;
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-6 pb-6">
@@ -111,10 +113,9 @@ export function PickStep({
         >
           {refusal ? 'Choose another file' : 'Choose a statement'}
         </Button>
+        <SyncFirst block={block} needs="Comparing a statement with the app" />
         <p className="text-footnote text-muted-foreground">
-          {online
-            ? `${desktop ? 'Or drop it here. ' : ''}Excel files from ${SUPPORTED}.`
-            : 'You’re offline. Comparing a statement with the app needs a connection.'}
+          {desktop && !block ? 'Or drop it here. ' : ''}Excel files from {SUPPORTED}.
         </p>
       </div>
       <RecentImports />
