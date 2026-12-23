@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PARSERS, detectParser, parseTables, readStatement } from '../../src/statements/index';
 import {
+  axisBankGrid,
   hdfcBankGrid,
   hdfcCardGrid,
   mashreqGrid,
@@ -20,6 +21,7 @@ const statement: BuildStatement = {
   rows: [{ date: '2026-12-05', amount: -5_000, text: 'TEST' }],
 };
 const grids: Record<string, Grid> = {
+  'axis-bank': axisBankGrid(statement),
   'hdfc-bank': hdfcBankGrid(statement),
   'hdfc-card': hdfcCardGrid(statement),
   mashreq: mashreqGrid(statement),
@@ -51,7 +53,7 @@ describe('detection', () => {
     const e = await failure(workbook([['Date', 'Amount']], 'xlsx').then(readStatement));
     expect([e.code, e.message]).toEqual([
       'unknown',
-      "This isn't a statement the app knows yet. It reads the Excel statements of HDFC bank, HDFC credit card, Mashreq and SBI.",
+      "This isn't a statement the app knows yet. It reads the Excel statements of Axis bank, HDFC bank, HDFC credit card, Mashreq and SBI.",
     ]);
     expect(detectParser([])).toBeNull();
     expect(() => parseTables([])).toThrow(/knows yet/);
@@ -80,6 +82,7 @@ describe('long statements with random amounts', () => {
   const long = { ...statement, opening: 5_000_000_019, rows };
 
   it.each([
+    ['axis-bank', axisBankGrid(long)],
     ['hdfc-bank', hdfcBankGrid(long)],
     ['hdfc-card', hdfcCardGrid(long)],
     ['mashreq', mashreqGrid(long)],

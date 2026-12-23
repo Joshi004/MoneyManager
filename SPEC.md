@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.60 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
-| **Last updated** | 2026-12-23 |
+| **Status** | Draft v0.61 (Phase 7 built; Phase 8 in progress; Milestone F, the UX overhaul, built and awaiting the owner's review) |
+| **Last updated** | 2026-12-24 |
 | **Owner** | Project owner (sole user) |
 | **Related documents** | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build phases, checklists and verification · [UX_PLAN.md](UX_PLAN.md): the UX overhaul (Milestone F, phases U0–U16) · `DESIGN.md`: technical design, created in Phase 1 and kept current by every phase |
 
@@ -524,14 +524,15 @@ Rewritten in v0.54 (Phases 11 and 12). Statements are the last layer of capture:
 **Reading the file**
 - **Excel only** (`.xls` and `.xlsx`), as the owner's banks export it. PDF, password-protected Excel, Apple Numbers and unknown files are refused with a sentence that says what to do instead. At most 5 MB and 2,000 rows.
 - **On the device:** the file is read in the browser. It isn't uploaded, and neither it nor its name is kept (Q7). Only the rows the owner adds, and the ones linked to a transaction already in the app, are sent.
-- **One parser per bank and per card format**, written for the owner's accounts and recognised from the file's content: HDFC bank, HDFC credit card, Mashreq (personal and business) and SBI. PNB, Axis bank and the Axis Flipkart card follow when the owner provides statements. There is no generic column picker.
+- **One parser per bank and per card format**, written for the owner's accounts and recognised from the file's content: HDFC bank, HDFC credit card, Mashreq (personal and business), SBI and Axis bank (v0.61). PNB and the Axis Flipkart card follow when the owner provides statements. There is no generic column picker.
 - **Shared parser interface:**
   ```
   detect(table) → true/false (bank name or layout markers, and the exact header row)
   parse(table)  → { account digits, kind, currency, period, opening, closing, rows[] }
   ```
   Amounts are the signed effect on the statement's account, and balances are signed as in the app (card debt is negative). Rows are found by content, never by position.
-- **Self-check**, which can't be overridden: each running balance must equal the previous one plus the row's amount, and the printed opening, closing, totals and counts must agree. Mashreq prints no totals, so only the running balances are checked, and the screen says so. A card's credits and debits must equal its printed totals, and the total due must be within ₹1 (it is printed rounded). If anything disagrees, nothing is imported and the message names the row or total. Reset balance (§6.1) is the fallback.
+- **Self-check**, which can't be overridden: each running balance must equal the previous one plus the row's amount, and the printed opening, closing, totals and counts must agree. Mashreq and Axis bank print no totals, so only the running balances are checked, and the screen says so; Axis bank numbers its rows, and those numbers must run from 1 without a gap (v0.61). Without transactions neither prints any balance, so such a file is refused. A card's credits and debits must equal its printed totals, and the total due must be within ₹1 (it is printed rounded). If anything disagrees, nothing is imported and the message names the row or total. Reset balance (§6.1) is the fallback.
+- **What a parser hasn't seen** (v0.61): a row is always read for its date, amount, balance and text, also when its text is of an unknown kind. Merchant, name, reference or other account are taken from the text only where the format is known; otherwise the row asks for its category like any other.
 - **The account** is found by its digits, bank, kind and currency. If none matches, the owner picks one of the same kind and currency.
 
 **Matching.** Every row and every transaction is compared as its **signed effect on the statement's account**, so a transfer recorded from the other account matches by itself. Adjustments never match. Each row pairs with at most one transaction and the reverse, in this order:
@@ -913,7 +914,7 @@ Placed in `data/` (never committed):
 | 4 | **Portfolio sheet exported as .xlsx**, all tabs (including per-stock tabs) | Phase 7 (received 2026-12-18, in `data/import/`) |
 | 5 | **3–5 sample SMS per bank and card**: card spend, UPI debit, ATM withdrawal, salary credit, card bill payment, a foreign-currency transaction. Account numbers may be masked, but the format must be exact. | Phase 9 (received 2026-12-20: the whole message history, exported from the Mac into `data/sms/`, plus pasted Mashreq samples in `data/samples/sms/`) |
 | 6 | The list of **credit cards** in use | Phase 9 |
-| 7 | **Recent statements per bank and per credit card**, as the Excel file the bank gives, in `data/Statements/` | Phases 11–12 (received 2026-12-23: HDFC bank, HDFC card, Mashreq personal and business, SBI; PNB, Axis bank and the Axis Flipkart card still to come) |
+| 7 | **Recent statements per bank and per credit card**, as the Excel file the bank gives, in `data/Statements/` | Phases 11–12 (received 2026-12-23: HDFC bank, HDFC card, Mashreq personal and business, SBI; 2026-12-24: Axis bank; PNB and the Axis Flipkart card still to come) |
 
 ## 12. Risks and mitigations
 
@@ -1097,6 +1098,9 @@ Placed in `data/` (never committed):
 | 2026-12-23 | **What moved after a statement's period is named and never reset** (v0.59, §6.8; decided by the agent for the owner, 2026-12-23, to review) | SBI prints the balance of the download day under a statement that ended earlier. Its difference is made of real payments that come with the next statement |
 | 2026-12-23 | **An Inbox entry that another device already handled counts nowhere and can only be discarded** (v0.60, §7.4; decided by the agent for the owner, to review) | The other device's confirm is already in the server's figures, so counting this one too would double it, and its ignore means it isn't a transaction. Sending it again can never succeed |
 | 2026-12-23 | **Statement import, Reset balance, Update value and Lock month wait for refused entries too, not only waiting ones** (v0.60, §7.4; decided by the agent for the owner, to review) | A refused entry is still missing from the server's figures. Going ahead would record its amount as unaccounted money, or lock its month without it |
+| 2026-12-24 | **Axis bank's parser is built from a statement with two rows, both credits; texts of other kinds are read only where the bank's SMS, the file's own legend or public sources show the format, and are marked unverified** (v0.61, §6.8; the parser: owner's request; how it treats unseen texts: decided by the agent for the owner, to review) | Waiting for a statement with payments would leave the account without import. Amounts, dates and balances don't depend on the text and are checked, so a text that isn't understood costs only a suggestion. A guessed name or reference could match the wrong payment |
+| 2026-12-24 | **A credit card's credit balance refunded to the bank account is a transfer from that card** (v0.61, §6.8; decided by the agent for the owner, to review) | It is the owner's own money moving between two of his accounts, not income. Without a card with those digits in the app, the row asks for its account |
+| 2026-12-24 | **Axis bank statements are read as INR** (v0.61, §6.8; decided by the agent for the owner, to review) | The file prints no currency. The owner's account is a rupee account, and the statement's account must have the same currency in the app, so it can't be imported into one in another currency |
 | 2026-12-23 | **Undo of a statement import also puts back the transactions it corrected** (v0.57, §6.8; decided by the agent for the owner, to review) | One button means the whole import: leaving the corrected amounts behind would need a list of what stayed changed. One changed since keeps its new values, and the app says so |
 
 ## 16. Glossary
@@ -1126,6 +1130,7 @@ Placed in `data/` (never committed):
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-24 | v0.61 | §6.8 Axis bank statements (Phase 12e): the row numbers as an extra check, how texts a parser hasn't seen are treated, a card's refunded credit balance as a transfer, INR when no currency is printed. §11 (decision log). |
 | 2026-12-23 | v0.60 | §7.4 Offline entry in detail: the Inbox offline with Undo, a message already handled on another device, *Sync first* for statement import, Reset balance, Update value and Lock month, the server out of reach although the device is online, and exchange rates kept on the device (decision log). |
 | 2026-12-23 | v0.59 | §6.1 The first check of an imported account corrects its starting balance: the sheet's month-end figure is not a check, and the corrected one is stored beside it. §6.8 the balance card names that difference, and what moved after the statement's period. §6.9 the bridge's *Starting balances corrected*. §6.5 re-runs keep the correction. §8 (decision log). |
 | 2026-12-23 | v0.58 | §6.8 Balance in detail (when Reset balance is offered, what it sets, when there is no card). §6.4 a gap already covered by a later reset is moved to its month. §6.1 an unrecorded gap of an open month keeps the starting balance from changing (decision log). |

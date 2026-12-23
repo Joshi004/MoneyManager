@@ -2,6 +2,7 @@
  * The statements the app knows (SPEC §6.8). A new bank or card is one file, its id in
  * `StatementParserId` and one entry here.
  */
+import { axisBank } from './axis-bank';
 import { hdfcBank } from './hdfc-bank';
 import { hdfcCard } from './hdfc-card';
 import { mashreq } from './mashreq';
@@ -16,7 +17,7 @@ import {
   type Table,
 } from './types';
 
-export const PARSERS: readonly StatementParser[] = [hdfcBank, hdfcCard, mashreq, sbi];
+export const PARSERS: readonly StatementParser[] = [axisBank, hdfcBank, hdfcCard, mashreq, sbi];
 
 export const detectParser: DetectParser = (tables) => {
   for (const table of tables) {
@@ -26,7 +27,7 @@ export const detectParser: DetectParser = (tables) => {
   return null;
 };
 
-/** "HDFC bank, HDFC credit card, Mashreq and SBI" */
+/** "Axis bank, HDFC bank, HDFC credit card, Mashreq and SBI" */
 const known = () => new Intl.ListFormat('en-GB').format(PARSERS.map((p) => p.label));
 
 /** Finds the parser and runs it. Throws a StatementError. */

@@ -1285,12 +1285,18 @@ SPEC §6.8 has the rules; this is where they live. Everything up to Add runs in 
 
 | Parser | File | Notes |
 |---|---|---|
+| `axis-bank` | `axis-bank.ts` | `.xls`; prints no totals, so the running balances are checked and the row numbers must run from 1; missing rows at the end can't be noticed. Prints no currency: INR. A file without transactions is refused, as it prints no balance. Built from a sample of two rows (below) |
 | `hdfc-bank` | `hdfc-bank.ts` | `.xls`; opening, closing, totals and counts printed |
 | `hdfc-card` | `hdfc-card.ts` | `.xls`, the billed statement; prints money owed, so signs are turned round; totals checked, the total due within ₹1 |
 | `mashreq` | `mashreq.ts` | `.xlsx`, personal and business; prints no totals, so only the running balances are checked, and the screen says so; a file without transactions is refused, as it prints no balance |
 | `sbi` | `sbi.ts` | Excel; the header's balance is the day of download's (`asOf`), not the period's closing one. Seen only as a Numbers copy of the bank's file |
 
-A new bank or card is one file, its id in `StatementParserId`, one entry in `PARSERS` and synthetic tests (12d–12f wait for the owner's statements).
+A new bank or card is one file, its id in `StatementParserId`, one entry in `PARSERS` and synthetic tests (12d and 12f wait for the owner's statements).
+
+**Axis bank's texts** (`axisDetails`): every row gives its date, amount, balance and text; only the suggestion depends on the kind of text.
+- Seen on the owner's statement: interest (`SB:…:Int.Pd:…`), and a card's credit balance paid back (`CREDIT BALANCE REFUND …-4321`: a transfer from the card with those digits; the owner's SMS confirm that they are the card's).
+- **Unverified**, never seen on a statement of his: `CreditCard Payment` (his SMS, a public parser), `BRN-Card Payment` (his SMS) and `BRN-PYMT-CARD` (public parser) as card bills; `NEFT/<reference>/<name>/` (his SMS, public parser); `UPI/P2A|P2M/<12 digits>/<name>/`, Consolidated Charges and GST on Charge (public sample and parser); `IMPS/P2A/<12 digits>/<name>/` (public parser); `ECOM PUR/<shop>/` and `ATM-CASH` (Axis's help page, public parser); `CWDR` (the file's legend). The public parser is `app/scrapers/axis.py` of github.com/punchagan/expense-tracker.
+- Known to exist but not read, so the row asks for its category: `NEFT/MB/…`, `POS/…`, `PUR`, `CLG`, `RATE.DIFF`, `Int.Coll`, and the sweeps to and from a linked deposit (`REV SWEEP` may include the deposit itself, so it isn't taken for interest).
 
 **Self-check and fingerprints** (`check.ts`): every running balance, total and count must agree, and rows must be in order and inside the period; the message names the row or the total. `withKeys` gives each row its fingerprint: date, amount, balance (or time), first reference or the start of the text, and a counter for equal rows.
 

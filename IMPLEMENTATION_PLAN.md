@@ -40,8 +40,8 @@ It has two readers:
 | 8 | Automatic prices, Kite holdings check and net worth | C | M | 🟨 | |
 | 9 | Inbox and SMS parsing (9a accounts ready for SMS, 9b the Inbox, 9c Make template) | D | M | 🟨 9a 🔍, 9b ✅, 9c ⬜ | |
 | 10 | Automatic capture channels (10a–10c) | D | L | 🟨 10a ✅, 10b ✅, 10c ⬜ | 10a, 10b: 2026-12-21 |
-| 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🔍 built 2026-12-23; the deploy and the owner's check are open | |
-| 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c 🔍; 12d–12f ⬜, waiting for the owner's statements | |
+| 11 | Statement import: framework, review and Reset balance (11a–11g) | D | L | 🔍 deployed 2026-12-24; the owner's check is open | |
+| 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c and 12e 🔍; 12d and 12f ⬜, waiting for the owner's statements | |
 | 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🔍 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
@@ -157,7 +157,7 @@ Everything you'll need to do or provide, by phase, so you can prepare ahead.
 | 8 | Put your Kite Connect app's API key and secret into `.dev.vars` for a local test, and later into `wrangler secret put` (the agent gives steps). Log in to Kite once for the test. ✅ `other` accounts count in net worth at a value you provide (2026-12-19). Approve the deploys. |
 | 9 | ✅ Message history exported into `data/sms/` (2026-12-20). Approve the 9a deploy. Then add your credit cards as accounts (SPEC Q1), your debit cards on their bank accounts, and each account's last 4 digits and the names on it. |
 | 10 | Create a service token. Build the iPhone Shortcut (the agent gives steps). Turn on SMS forwarding to the Mac, grant Full Disk Access to the terminal app you run the sweep from, and enter the token in the sweep's menu. |
-| 11–12 | ✅ Statements for HDFC bank, HDFC card, Mashreq (personal, business) and SBI put into `data/Statements/` (2026-12-23). Later: PNB, Axis bank and the Axis Flipkart card, as the Excel file the bank gives. Approve the migration and deploy, then import the real files yourself. |
+| 11–12 | ✅ Statements for HDFC bank, HDFC card, Mashreq (personal, business) and SBI put into `data/Statements/` (2026-12-23), and Axis bank (2026-12-24). Later: PNB and the Axis Flipkart card, as the Excel file the bank gives. Approve the migration and deploy, then import the real files yourself. |
 | 13–14 | Pick which extras you want. |
 
 ---
@@ -1271,7 +1271,7 @@ Bank messages reach the Inbox by themselves, by several routes that back each ot
 
 ## Phase 11: Statement import (framework, review and Reset balance)
 
-**Status:** 🔍 built 2026-12-23; deploy (11g.4) and the owner's check open · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
+**Status:** 🔍 built 2026-12-23, deployed 2026-12-24; the owner's check open · **Milestone:** D · **Size:** L · **Depends on:** Phase 9
 
 ### In plain words
 You pick a bank or card statement, as the Excel file your bank gives you. The app reads it **in your browser**: the file isn't uploaded or kept. It checks that the statement adds up, then shows what it would add before anything is saved:
@@ -1332,7 +1332,7 @@ You pick a bank or card statement, as the Excel file your bank gives you. The ap
 - [x] 11g.2 **Import statement** in `BalanceRow` (`components/month-close/balance-section.tsx`); "Use ₹X as ‹Month›'s closing balance" saved through `useSaveSnapshots` with source `statement`.
 - [x] 11g.2a A month's gap that a later reset or gap entry already covers says so in the month close and moves to its month, with Undo (SPEC v0.58): core `coveredGap`, `POST /api/months/:month/adjustments/move` and its undo.
 - [x] 11g.3 DESIGN.md (§25), README.md, Definition of Done, completion records of 11 and 12.
-- [ ] 11g.4 🙋 Deploy with approval (migrations `0013` and `0014`; backup first, R7).
+- [x] 11g.4 🙋 Deploy with approval (migrations `0013` and `0014`; backup first, R7). Done 2026-12-24 with 13.9.
 
 ### 🧪 How you verify
 After the deploy, with the files in `data/Statements/`. Everything up to November is imported and locked, so only December rows can be added:
@@ -1357,7 +1357,7 @@ After the deploy, with the files in `data/Statements/`. Everything up to Novembe
 9. *(Local test)* Change one amount in a copy of a statement and import it → it is refused and the row is named.
 
 ### Completion record
-- Completed on: 2026-12-23 (built and tested locally; not deployed)
+- Completed on: 2026-12-23 (built and tested locally); deployed 2026-12-24
 - What was built (key files): `packages/parsers/src/statements/` (reader, self-check, parsers, matching, drafts, `align`); `packages/core/src/{statements,balance-reset,covered-gap}.ts`; migrations `0013` and `0014`; `apps/api/src/routes/{statements,accounts,months}.ts`; web `routes/statements.tsx`, `components/statements/`, `lib/{statements,statement-balance}.ts`, `components/month-close/{balance-section,gaps-section,covered-gap}.tsx`; E2E 31, 35 and 36. DESIGN.md §15, §21, §25.
 - New dependencies: SheetJS CE 0.20.3 (`xlsx`, Apache-2.0), vendored as `packages/parsers/vendor/xlsx-0.20.3.tgz` from https://cdn.sheetjs.com, SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`. Never the npm registry's `xlsx` 0.18.5 (CVE-2023-30533, CVE-2024-22363).
 - Deviations from this plan (and SPEC updates): the first plan's PDF reading, password prompt, CSV and `pnpm import:statement` were dropped, and new rows go to the ledger instead of `pending` (SPEC v0.54).
@@ -1375,14 +1375,15 @@ After the deploy, with the files in `data/Statements/`. Everything up to Novembe
 
 ## Phase 12: Statement parsers beyond the first
 
-**Status:** 🟨 12a–12c 🔍; 12d–12f ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11 (11a for 12a–12c, which are built with 11b)
+**Status:** 🟨 12a–12c and 12e 🔍; 12d and 12f ⬜ · **Milestone:** D · **Size:** S per bank or card · **Depends on:** Phase 11 (11a for 12a–12c, which are built with 11b)
 
 ### In plain words
-One small sub-phase per remaining bank or card. Each adds a parser that uses the machinery from Phase 11: one file, one entry in the registry and one synthetic fixture. The other three follow when you have their statements; nothing else waits for them.
+One small sub-phase per remaining bank or card. Each adds a parser that uses the machinery from Phase 11: one file, one entry in the registry and one synthetic fixture. PNB and the Axis Flipkart card follow when you have their statements; nothing else waits for them.
 
 ### 🙋 Your actions
 - ✅ **12a–12c:** statements received (2026-12-23).
-- **12d–12f, whenever you like:** put one or two recent statements, as the Excel file the bank gives, into `data/Statements/` and ask for the parser.
+- ✅ **12e:** Axis bank statement received (2026-12-24). It has two rows; one with UPI, card, cash or NEFT payments would let the agent check those texts.
+- **12d and 12f, whenever you like:** put one or two recent statements, as the Excel file the bank gives, into `data/Statements/` and ask for the parser.
 
 ### Sub-phases
 
@@ -1392,11 +1393,11 @@ One small sub-phase per remaining bank or card. Each adds a parser that uses the
 | 12b | Mashreq personal and business (one parser) | `.xlsx` | 🔍 | |
 | 12c | SBI | Excel, no password (seen only as a Numbers copy) | 🔍 | |
 | 12d | PNB | | ⬜ waiting for the owner's statements | |
-| 12e | Axis bank | | ⬜ waiting for the owner's statements | |
+| 12e | Axis bank | `.xls` | 🔍 (the sample has two rows, both credits) | |
 | 12f | Axis Flipkart card | | ⬜ waiting for the owner's statements | |
 
 ### 🤖 Checklist for each sub-phase
-Ticked for 12a–12c; 12d–12f start from it again.
+Ticked for 12a–12c and 12e; 12d and 12f start from it again.
 - [x] Detect and parse; the self-check passes on every sample, and the parser recognises only its own files.
 - [x] Tests: the owner's files from `data/Statements/` (skipped if absent) plus synthetic statements, one test per known trap.
 - [x] Credit cards: the balance is the amount owed; payments received match the bank-side card-payment transfers; foreign-currency lines keep their original amount and currency.
@@ -1408,13 +1409,23 @@ Ticked for 12a–12c; 12d–12f start from it again.
 3. 🎉 **Milestone D** (after 12a–12c): month-end close is mostly "confirm, import a statement where it helps, lock".
 
 ### Completion record (12a–12c)
-- Completed on: 2026-12-23 (built and tested locally with 11b; not deployed)
+- Completed on: 2026-12-23 (built and tested locally with 11b); deployed 2026-12-24
 - What was built (key files): `packages/parsers/src/statements/{hdfc-card,mashreq,sbi}.ts` and their entries in `registry.ts`; synthetic tests per bank in `packages/parsers/test/statements/`; `samples.test.ts` runs every file of the owner's locally and asserts counts and booleans only.
 - New dependencies: none beyond Phase 11's.
 - Deviations from this plan: none.
 - Decided by the agent for the owner (2026-12-23, to review): one parser for both Mashreq accounts; a Mashreq file without transactions is refused, since it prints no balance; a card's total due may differ from the rows by up to ₹1, as the bank rounds it.
 - Known issues / follow-ups: 12c has read only a Numbers copy of SBI's file. The two HDFC card samples are from 2025, so a current bill hasn't been tried. 12d–12f wait for statements.
 - Notes for the next phase: a new bank is one file, one id and one registry entry (DESIGN.md §25).
+- Owner verified on:
+
+### Completion record (12e)
+- Completed on: 2026-12-24 (built and tested locally; not deployed; no migration needed)
+- What was built (key files): `packages/parsers/src/statements/axis-bank.ts`, its ids in `types.ts` and its entry in `registry.ts`; `packages/parsers/test/statements/axis-bank.test.ts` and `axisBankGrid` in `build.ts`; the owner's file runs in `samples.test.ts`.
+- New dependencies: none.
+- Deviations from this plan: none.
+- Decided by the agent for the owner (2026-12-24, to review; SPEC v0.61): INR, as the file prints no currency; the row numbers must run from 1 without a gap; a file without transactions is refused; a card's refunded credit balance is a transfer from that card; which unseen texts are read (DESIGN.md §25).
+- Known issues / follow-ups: the sample has two rows, both credits, so no debit, UPI, NEFT, IMPS, cash or card text is verified. Rows missing at the end of a file can't be noticed, as the bank prints no totals.
+- Notes for the next phase: with an Axis statement that has payments, check DESIGN.md §25's unverified list first.
 - Owner verified on:
 
 ---
@@ -1445,7 +1456,7 @@ The app opens instantly and works without signal. You can add, edit and delete t
 - [x] 13.6 (13e) Inbox Confirm and Ignore offline; "Sync first" on statement import, balance reset and Lock.
 - [x] 13.7 Tests: lost answer, duplicate replay, rejection, second device, expired login; size budget; offline cold start on a build; screens looked at.
 - [x] 13.8 DESIGN.md, README, Definition of Done, completion record.
-- [ ] 13.9 Deploy (by the orchestrator).
+- [x] 13.9 Deploy (by the orchestrator). Done 2026-12-24 (commit `b55d5a8`, backup `backups/2026-12-24.sql`).
 
 ### 🧪 How you verify
 1. Turn on Airplane Mode on the iPhone → add two expenses → they show in the app, with "2 waiting".
@@ -1453,7 +1464,7 @@ The app opens instantly and works without signal. You can add, edit and delete t
 3. Delete a transaction on the Mac → it disappears on the iPhone after the next sync.
 
 ### Completion record
-- Completed on: 2026-12-24 (not deployed yet)
+- Completed on: 2026-12-24, deployed the same day
 - What was built (key files):
   - 13a–13b: a known id answers 200 on create and confirm (`apps/api/src/routes/transactions.ts`, `inbox.ts`); the outbox as pure functions (`packages/core/src/outbox.ts`), with filter cases shared with the API's tests (`outbox-cases.ts`, `apps/api/test/transaction-filters.test.ts`).
   - 13c: the outbox on the device and its runner (`apps/web/src/data/outbox.ts`), the offline copy (`data/offline.ts`), the overlay in the hooks (`data/transactions.ts`, `accounts.ts`, `spending.ts`).
@@ -1587,6 +1598,8 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Phase 12e built, status 🔍 (SPEC v0.61): the Axis bank parser. 12d and 12f still wait for the owner's statements |
+| 2026-12-24 | Phases 11, 12a–12c and 13 deployed: backup, migrations `0013` and `0014`, all 302 E2E tests passed on the deployed commit. The first run of that suite failed because the Mac hibernated half-way (empty battery) |
 | 2026-12-24 | Phase 13e built (SPEC v0.60): the Inbox offline, Sync first, the offline cold start tested; the deploy is now item 13.9 |
 | 2026-12-23 | Phase 11 and 12a–12c built, status 🔍 (SPEC v0.54–v0.58): 11g added the balance on the review, a month's closing balance from a statement, and moving a gap that a later reset already covers (11g.2a, new). Open: deploy with migration `0013`, the owner's check, 12d–12f |
 | 2026-12-23 | Phase 11: 11e.4 added (SPEC v0.59): the first check of an imported account corrects its starting balance and records nothing in December. The deploy now needs migrations `0013` and `0014` |

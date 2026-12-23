@@ -270,7 +270,7 @@ After the import, the **Investments** page (Wealth → Investments; was Portfoli
 
 Adds what SMS and typing missed, from the Excel file your bank gives you. It's optional: import one whenever you like, for any period, or never.
 
-**Which files:** HDFC bank and HDFC credit card (`.xls`), Mashreq personal and business (`.xlsx`), SBI (the original Excel file). PNB, Axis Bank and the Axis Flipkart card follow once there are sample statements. PDF, files with a password and Apple Numbers files are refused, with a sentence saying what to do instead. For SBI pick the file as downloaded, not a copy saved from Numbers.
+**Which files:** HDFC bank and HDFC credit card (`.xls`), Mashreq personal and business (`.xlsx`), SBI (the original Excel file), Axis bank (`.xls`). PNB and the Axis Flipkart card follow once there are sample statements. Axis bank was built from a statement with only two rows, so on the first one with payments check what each row is suggested as. PDF, files with a password and Apple Numbers files are refused, with a sentence saying what to do instead. For SBI pick the file as downloaded, not a copy saved from Numbers.
 
 1. Open **Import statement**: **Statement** on an account's page, or from the Inbox, More → Data, the sidebar, ⌘K, or a row of the month close. Pick the file, or drop it on the Mac. It's read on your device and is not uploaded or kept.
 2. **Review.** Nothing is saved yet.

@@ -51,6 +51,7 @@ async function parsed(file: string): Promise<Sample> {
 
 /** Counted without the parser: rows whose first filled cell looks like a transaction's. */
 const FIRST_CELL: Record<StatementParserId, RegExp> = {
+  'axis-bank': /^\d+$/,
   'hdfc-bank': /^\d\d\/\d\d\/\d\d$/,
   'hdfc-card': /^(?:Domestic|International)$/,
   mashreq: /^\d\d [A-Z][a-z]{2} \d{4}$/,
@@ -73,7 +74,8 @@ describe.skipIf(files.length === 0)('the real statements', () => {
     expect(rows.every((r) => Number.isSafeInteger(r.amount) && r.amount !== 0)).toBe(true);
     expect(rows.reduce((sum, r) => sum + r.amount, s!.opening) === s!.closing).toBe(true);
     expect(rows.every((r) => r.date <= s!.to && !/\n/.test(r.description))).toBe(true);
-    expect(s!.check === (s!.parserId === 'mashreq' ? 'chain' : 'full')).toBe(true);
+    const noTotals: StatementParserId[] = ['axis-bank', 'mashreq'];
+    expect(s!.check === (noTotals.includes(s!.parserId) ? 'chain' : 'full')).toBe(true);
   });
 
   it('consecutive card statements join to the paisa', async () => {

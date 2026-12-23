@@ -86,6 +86,57 @@ function at(cells: Record<number, GridCell>): GridCell[] {
   return Array.from({ length: last + 1 }, (_, i) => cells[i] ?? null);
 }
 
+// ---------- Axis bank ----------
+
+export const AXIS_TITLES = [
+  'SRL NO ',
+  'Tran Date ',
+  'CHQNO',
+  'PARTICULARS ',
+  'DR ',
+  'CR ',
+  'BAL ',
+  'SOL ',
+];
+
+export function axisBankGrid(s: BuildStatement): Grid {
+  const { number = '900000000006789', holder = HOLDER } = s;
+  const padded = (minor: number) => `${minor < 0 ? '-' : ''}${printed(minor)}`.padStart(21);
+  return [
+    [`Name :- ${holder}`],
+    ['Joint Holder :- Not Available'],
+    ['1 TEST STREET'],
+    ['TESTTOWN-000001'],
+    ['Customer ID :- 900000001'],
+    ['IFSC Code :- UTIB0000001'],
+    ['MICR Code :- 000000001'],
+    [
+      `Statement of Axis Account No - ${number} for the period (From : ${printedDate(s.from, 'dd-mm-yyyy')}  To : ${printedDate(s.to, 'dd-mm-yyyy')}) `,
+    ],
+    [],
+    AXIS_TITLES,
+    ...running(s).map((r, i): GridCell[] => [
+      i + 1,
+      printedDate(r.date, 'dd-mm-yyyy'),
+      r.ref ?? null,
+      r.text,
+      r.amount < 0 ? padded(-r.amount) : ' ',
+      r.amount > 0 ? padded(r.amount) : ' ',
+      padded(r.balance),
+      '001',
+    ]),
+    [],
+    ['Unless the constituent brings to the notice of the bank any discrepancy, it is correct.'],
+    ['REGISTERED OFFICE - TEST BANK LTD, 1 TEST STREET . 000001.'],
+    [],
+    ['Legend :'],
+    ['CWDR-Cash Withdrawal through ATM'],
+    ['Int.pd-Interest paid to customer'],
+    [],
+    ['This is a system generated output and requires no signature.'],
+  ];
+}
+
 // ---------- HDFC bank ----------
 
 const STARS = [

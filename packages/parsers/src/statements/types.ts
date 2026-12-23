@@ -69,10 +69,10 @@ export type ReadTables = (bytes: Uint8Array) => Promise<Table[]>;
 // ---------- Parsing (registry.ts, hdfc-bank.ts, …) ----------
 
 /** Adding a bank or card adds its id here, its file and its entry in PARSERS. */
-export type StatementParserId = 'hdfc-bank' | 'hdfc-card' | 'mashreq' | 'sbi';
+export type StatementParserId = 'axis-bank' | 'hdfc-bank' | 'hdfc-card' | 'mashreq' | 'sbi';
 
 /** A key of BANK_ALIASES (match.ts), which holds what the owner may call that bank. */
-export type StatementInstitution = 'hdfc' | 'mashreq' | 'sbi';
+export type StatementInstitution = 'axis' | 'hdfc' | 'mashreq' | 'sbi';
 
 export type RowHint =
   'card_payment' | 'atm' | 'interest' | 'fees' | 'cashback' | 'refund' | 'fuel_waiver';
@@ -133,7 +133,7 @@ export interface ParsedStatement {
   asOf: { date: string; balance: number } | null;
   /** Banks: oldest first. Cards: the file's order. */
   rows: StatementRow[];
-  /** `chain`: only the running balances could be checked, the bank prints no totals (Mashreq). */
+  /** `chain`: only the running balances could be checked, the bank prints no totals (Mashreq, Axis). */
   check: 'full' | 'chain';
 }
 
