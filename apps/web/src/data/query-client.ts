@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { ApiError } from './api';
 import { CACHE_MAX_AGE } from './persist';
 
@@ -12,6 +12,11 @@ function shouldRetry(count: number, error: unknown): boolean {
 }
 
 export function createQueryClient() {
+  // TanStack Query takes itself to be online until an `offline` event arrives, so a cold start
+  // without a connection (Airplane mode) fetched every query, failed, and showed "You're offline"
+  // instead of the cached data, which the persister then dropped. Start from the browser's state:
+  // offline, queries wait with their cached data and refetch when the connection returns.
+  if (typeof navigator !== 'undefined') onlineManager.setOnline(navigator.onLine);
   return new QueryClient({
     defaultOptions: {
       queries: {

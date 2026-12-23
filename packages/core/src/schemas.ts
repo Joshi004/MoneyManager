@@ -401,10 +401,8 @@ export const TransactionQuerySchema = z.object({
 });
 export type TransactionQuery = z.infer<typeof TransactionQuerySchema>;
 
-export const SummaryQuerySchema = z.object({ month: MonthSchema });
-
-/** GET /api/spending?month= (UX_PLAN U6): the same query as the summary. */
-export const SpendingQuerySchema = SummaryQuerySchema;
+/** GET /api/spending?month= (UX_PLAN U6). */
+export const SpendingQuerySchema = z.object({ month: MonthSchema });
 
 export const FxRateQuerySchema = z.object({
   from: CurrencySchema,
@@ -484,7 +482,7 @@ export const UpdateValueSchema = z.object({
 });
 export type UpdateValueInput = z.input<typeof UpdateValueSchema>;
 
-// ---------- Summary response ----------
+// ---------- Month totals (core summary.ts, reports) ----------
 
 export interface CategoryTotal {
   /** Top-level category id (sub-categories are rolled up); null when uncategorised. */
@@ -502,28 +500,6 @@ export interface CurrencyTotals {
   refunds: number;
   spendingByCategory: CategoryTotal[];
   incomeByCategory: CategoryTotal[];
-}
-
-export interface AccountBalance {
-  accountId: string;
-  currency: string;
-  balance: number;
-  /** The balance in the base currency at the latest stored rate; null when there's no rate. */
-  baseBalance: number | null;
-  /** The date of the rate used for `baseBalance` (null for base-currency accounts). */
-  rateDate: string | null;
-}
-
-export interface MonthSummaryResponse {
-  month: string;
-  baseCurrency: string;
-  /** The month in the base currency. */
-  base: CurrencyTotals;
-  /** Counted transactions left out of `base` because they have no base amount (foreign ones saved before Phase 3). */
-  unconvertedCount: number;
-  /** The same month per original account currency (the breakdown). */
-  totals: CurrencyTotals[];
-  balances: AccountBalance[];
 }
 
 // ---------- Spending response (UX_PLAN U6) ----------

@@ -33,7 +33,6 @@ export function useInvalidateLedger() {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ['transactions'] }),
-      qc.invalidateQueries({ queryKey: ['summary'] }),
       qc.invalidateQueries({ queryKey: ['spending'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.accounts }),

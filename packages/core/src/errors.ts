@@ -43,7 +43,6 @@ export class DomainError extends Error {
 
 export const validationError = (message: string, field?: string) =>
   new DomainError('VALIDATION_ERROR', message, field);
-export const unauthorized = (message: string) => new DomainError('UNAUTHORIZED', message);
 export const notFound = (message: string) => new DomainError('NOT_FOUND', message);
 export const conflict = (message: string, field?: string) =>
   new DomainError('CONFLICT', message, field);

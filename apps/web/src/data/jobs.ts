@@ -20,9 +20,8 @@ export function useRunJob() {
       Promise.all([
         qc.invalidateQueries({ queryKey: keys.jobs }),
         qc.invalidateQueries({ queryKey: ['fx'] }),
-        // Balances in the base currency use the current rates.
-        qc.invalidateQueries({ queryKey: ['summary'] }),
         qc.invalidateQueries({ queryKey: ['reports'] }),
+        // Balances in the base currency use the current rates.
         qc.invalidateQueries({ queryKey: keys.accounts }),
         // The price jobs change the portfolio's and each instrument's current value.
         qc.invalidateQueries({ queryKey: keys.portfolio }),

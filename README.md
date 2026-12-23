@@ -48,7 +48,8 @@ Your local data lives in `apps/api/.wrangler/state/` and survives restarts of `p
 | `pnpm typecheck` | TypeScript checks in every package |
 | `pnpm lint` | ESLint |
 | `pnpm format` | Prettier (writes changes); `pnpm format:check` only checks |
-| `pnpm build` | Build the web app and dry-run bundle the Worker |
+| `pnpm build` | Build the web app (then check its size budget) and dry-run bundle the Worker |
+| `pnpm size` | Check the last web build against the size budget (DESIGN.md §24 *Performance*): prints each chunk's raw and gzip size and fails above a budget or when the offline cache misses a file |
 | `pnpm db:migrate:local` | Apply new database migrations to the local database |
 | `pnpm db:seed:local` | Add starter categories and default settings (safe to repeat) |
 | `pnpm db:reset:local` | **Delete the local database** and recreate it (migrate + seed) |

@@ -1,7 +1,7 @@
 import type {
   InstrumentWithFolios,
   LiveMonthDetail,
-  MonthSummaryResponse,
+  SpendingResponse,
   Transaction,
 } from '@mm/core';
 import { addMonths, currentMonth } from '@mm/core';
@@ -160,7 +160,7 @@ describe('an investment', () => {
     });
   });
 
-  it("is neither spending nor income in the month's summary", async () => {
+  it("is neither spending nor income in the month's totals", async () => {
     await buy();
     await createTxn({
       type: 'income',
@@ -169,8 +169,14 @@ describe('an investment', () => {
       categoryId: categoryId('Dividend'),
       instrumentId: '01900000-0000-7000-8000-0000000000a1',
     });
-    const s = (await api<MonthSummaryResponse>('GET', `/summary?month=${MONTH}`)).body;
-    expect(s.base).toMatchObject({ income: 30_00, spending: 0 });
+    const report = (
+      await api<{ months: { income: number | null; spending: number }[] }>(
+        'GET',
+        `/reports?from=${MONTH}&to=${MONTH}`,
+      )
+    ).body;
+    expect(report.months[0]).toMatchObject({ income: 30_00, spending: 0 });
+    expect((await api<SpendingResponse>('GET', `/spending?month=${MONTH}`)).body.total).toBe(0);
   });
 
   it('a fund buy can leave its units pending, entered later by editing it', async () => {

@@ -20,10 +20,6 @@ export function signedPercent(bp: number | null): string {
   return `${bp > 0 ? '+' : ''}${percent(bp)}`;
 }
 
-/** Gains in the income colour, losses in the destructive colour, zero plain. */
-export const pnlClass = (minor: number | null) =>
-  minor === null || minor === 0 ? '' : minor > 0 ? 'text-income-strong' : 'text-destructive';
-
 export type HoldingView = PortfolioView['holdings'][number];
 
 // ── Segment and sort (URL state, UX_PLAN §5.1) ──────────────────────────────────────────────

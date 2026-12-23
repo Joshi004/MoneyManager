@@ -13,10 +13,10 @@ export const spendingRoute = new Hono<AppEnv>();
 /**
  * The month's spending in the base currency (UX_PLAN U6, SPEC §6.12): expenses − refunds by
  * category (each at its own level) and by day, from one SQL aggregate. No account balances, so it
- * stays well inside the Workers CPU limit (R19). The same rules as the summary's base figures
- * (`baseMonthSummary`): confirmed, not deleted, "Value change" left out; a row's stored base
- * amount, or its own amount when it is in the base currency; other rows without a base amount
- * are counted in `unconvertedCount` instead.
+ * stays well inside the Workers CPU limit (R19). The same rules as core's base-currency month
+ * totals (`baseMonthSummary`, used by the tally): confirmed, not deleted, "Value change" left
+ * out; a row's stored base amount, or its own amount when it is in the base currency; other rows
+ * without a base amount are counted in `unconvertedCount` instead.
  */
 spendingRoute.get('/', validate('query', SpendingQuerySchema), async (c) => {
   const { month } = c.req.valid('query');

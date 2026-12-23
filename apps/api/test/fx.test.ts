@@ -1,9 +1,9 @@
 import type {
-  AccountBalance,
   FxRateResponse,
   JobRun,
   JobsResponse,
-  MonthSummaryResponse,
+  ReportResponse,
+  SpendingResponse,
   Transaction,
 } from '@mm/core';
 import { decimalToScaled, scaledToDecimal } from '@mm/core';
@@ -27,6 +27,21 @@ const rateRows = async () =>
   ).results;
 
 const food = () => categoryId('Food');
+
+type Balance = { id: string; balance: number; baseBalance: number | null; rateDate: string | null };
+/** Every account's balance with its base-currency equivalent (GET /api/accounts). */
+const balances = async () => (await api<Balance[]>('GET', '/accounts')).body;
+/** The month in the base currency, as Home (GET /api/spending) and Stats (GET /api/reports) read it. */
+const monthFigures = async (month: string) => {
+  const spending = (await api<SpendingResponse>('GET', `/spending?month=${month}`)).body;
+  const report = (await api<ReportResponse>('GET', `/reports?from=${month}&to=${month}`)).body;
+  const m = report.months[0]!;
+  return {
+    spending: spending.total,
+    unconvertedCount: spending.unconvertedCount,
+    report: { income: m.income, spending: m.spending },
+  };
+};
 
 type Err = { error?: { code: string; message: string; field?: string } };
 
@@ -237,9 +252,7 @@ describe('cross-currency transfers', () => {
       openingBalance: 5_000_00,
     });
     const hdfc = await createAccount({ name: 'HDFC T', openingBalance: 0 });
-    const summary = async () =>
-      (await api<MonthSummaryResponse>('GET', `/summary?month=${MONTH}`)).body;
-    const before = (await summary()).base;
+    const before = await monthFigures(MONTH);
     const t = await createTxn({
       type: 'transfer',
       accountId: mashreq.id,
@@ -254,8 +267,8 @@ describe('cross-currency transfers', () => {
       baseAmount: 23_281_14,
       counterBaseAmount: 23_000_00,
     });
-    const s = await summary();
-    const bal = (id: string) => s.balances.find((b) => b.accountId === id) as AccountBalance;
+    const all = await balances();
+    const bal = (id: string) => all.find((b) => b.id === id)!;
     // Today's AED 4,000 at the current rate.
     expect(bal(mashreq.id)).toMatchObject({
       balance: 4_000_00,
@@ -268,7 +281,7 @@ describe('cross-currency transfers', () => {
       rateDate: null,
     });
     // Transfers are neither spending nor income.
-    expect(s.base).toEqual(before);
+    expect(await monthFigures(MONTH)).toEqual(before);
   });
 
   it('INR → AED: the received side is converted at the rate', async () => {
@@ -309,7 +322,7 @@ describe('cross-currency transfers', () => {
   });
 });
 
-describe('summary in the base currency', () => {
+describe('month totals in the base currency', () => {
   it('totals base amounts and counts foreign rows saved without one', async () => {
     stubRates(latest());
     const acc = await createAccount({
@@ -329,14 +342,14 @@ describe('summary in the base currency', () => {
     )
       .bind(legacy.body.id)
       .run();
-    const s = (await api<MonthSummaryResponse>('GET', '/summary?month=2026-10')).body;
+    const s = (await api<SpendingResponse>('GET', '/spending?month=2026-10')).body;
     expect(s.baseCurrency).toBe('INR');
-    expect(s.base.spending).toBe(2828_11);
+    expect(s.total).toBe(2828_11);
     expect(s.unconvertedCount).toBe(1);
-    expect(s.totals.map((x) => [x.currency, x.spending])).toEqual([
-      ['AED', 101_00],
-      ['INR', 500_00],
-    ]);
+    expect(await monthFigures('2026-10')).toMatchObject({
+      report: { spending: 2828_11 },
+      unconvertedCount: 1,
+    });
   });
 });
 

@@ -16,7 +16,6 @@ function useInvalidateCategories() {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.categories }),
-      qc.invalidateQueries({ queryKey: ['summary'] }),
       qc.invalidateQueries({ queryKey: ['spending'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
     ]);
@@ -52,7 +51,6 @@ export function useReorderCategories() {
     onSuccess: (data) => {
       qc.setQueryData(keys.categories, data);
       return Promise.all([
-        qc.invalidateQueries({ queryKey: ['summary'] }),
         qc.invalidateQueries({ queryKey: ['spending'] }),
         qc.invalidateQueries({ queryKey: ['reports'] }),
       ]);

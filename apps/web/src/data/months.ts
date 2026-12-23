@@ -72,7 +72,6 @@ function useInvalidateMonths(month: string) {
         predicate: (q) => opts.detail || q.queryKey[2] !== own[2],
       }),
       qc.invalidateQueries({ queryKey: ['transactions'] }),
-      qc.invalidateQueries({ queryKey: ['summary'] }),
       qc.invalidateQueries({ queryKey: ['spending'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: keys.accounts }),

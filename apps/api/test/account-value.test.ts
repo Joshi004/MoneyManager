@@ -1,4 +1,4 @@
-import type { Account, LiveMonthDetail, MonthSummaryResponse, Transaction } from '@mm/core';
+import type { Account, LiveMonthDetail, SpendingResponse, Transaction } from '@mm/core';
 import { UNACCOUNTED_ID, VALUE_CHANGE_ID, addMonths, currentMonth, lastDayOfMonth } from '@mm/core';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -59,8 +59,8 @@ describe('Update value', () => {
     expect(await balanceOf(hdfc.id)).toBe(97_500_00);
 
     // It is spending nobody recorded: Home and the reports count it.
-    const summary = (await api<MonthSummaryResponse>('GET', `/summary?month=${LAST}`)).body;
-    expect(summary.base.spending).toBe(2_500_00);
+    const spending = (await api<SpendingResponse>('GET', `/spending?month=${LAST}`)).body;
+    expect(spending.total).toBe(2_500_00);
     const report = (await api<Report>('GET', `/reports?from=${LAST}&to=${LAST}`)).body;
     expect(report.months[0]!.spending).toBe(2_500_00);
   });
@@ -82,8 +82,8 @@ describe('Update value', () => {
     });
     expect(await balanceOf(pf.id)).toBe(5_12_000_00);
 
-    const summary = (await api<MonthSummaryResponse>('GET', `/summary?month=${LAST}`)).body;
-    expect(summary.base.income).toBe(0);
+    const spending = (await api<SpendingResponse>('GET', `/spending?month=${LAST}`)).body;
+    expect(spending.total).toBe(0);
     const report = (await api<Report>('GET', `/reports?from=${LAST}&to=${LAST}`)).body;
     expect(report.months[0]).toMatchObject({ income: 0, spending: 0 });
     const drill = await api<Transaction[]>(

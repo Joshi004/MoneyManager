@@ -36,7 +36,6 @@ function useInvalidateAccounts() {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.accounts }),
-      qc.invalidateQueries({ queryKey: ['summary'] }),
       qc.invalidateQueries({ queryKey: ['spending'] }),
       qc.invalidateQueries({ queryKey: ['reports'] }),
       qc.invalidateQueries({ queryKey: ['months'] }),

@@ -12,7 +12,7 @@ import { Link, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { AccountCard } from '@/components/account-card';
 import { AccountActions, AccountMenu } from '@/components/accounts/account-actions';
-import { AccountForm } from '@/components/accounts/account-form';
+import { AccountForm } from '@/components/lazy-panels';
 import { LinkedCards } from '@/components/accounts/linked-cards';
 import { UpdateValueSheet } from '@/components/accounts/update-value-sheet';
 import { LargeTitleHeader } from '@/components/page-header';

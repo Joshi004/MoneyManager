@@ -302,5 +302,3 @@ export function PanelDescription({ className, ...props }: React.ComponentProps<'
     <BaseDialog.Description className={cn('text-sm text-muted-foreground', className)} {...props} />
   );
 }
-
-export const PanelClose = BaseDialog.Close;

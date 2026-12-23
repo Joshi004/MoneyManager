@@ -3,7 +3,7 @@ import { ChevronDownIcon, PlusIcon, WalletIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router';
 import { AccountCard } from '@/components/account-card';
-import { AccountForm } from '@/components/accounts/account-form';
+import { AccountForm } from '@/components/lazy-panels';
 import { GroupSubtotal } from '@/components/accounts/group-subtotal';
 import { Money } from '@/components/money';
 import { LargeTitleHeader } from '@/components/page-header';

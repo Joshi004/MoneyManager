@@ -566,5 +566,3 @@ export function useTransactionForm(
     saveLockedLabels,
   };
 }
-
-export type TransactionFormModel = ReturnType<typeof useTransactionForm>;

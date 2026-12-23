@@ -3,7 +3,7 @@ import {
   VALUE_CHANGE_ID,
   rollUpSpending,
   STARTER_CATEGORIES,
-  type MonthSummaryResponse,
+  type ReportResponse,
   type SpendingResponse,
 } from '@mm/core';
 import { env } from 'cloudflare:workers';
@@ -16,8 +16,9 @@ const latest = () => ({
 });
 
 const spending = (month: string) => api<SpendingResponse>('GET', `/spending?month=${month}`);
-const summary = async (month: string) =>
-  (await api<MonthSummaryResponse>('GET', `/summary?month=${month}`)).body;
+/** Stats' figures for the same month (GET /api/reports), the reference Home must agree with. */
+const report = async (month: string) =>
+  (await api<ReportResponse>('GET', `/reports?from=${month}&to=${month}`)).body;
 
 async function sql(query: string, ...binds: unknown[]) {
   await env.DB.prepare(query)
@@ -26,7 +27,7 @@ async function sql(query: string, ...binds: unknown[]) {
 }
 
 describe('GET /spending', () => {
-  it("equals the summary's base spending, by category and in total", async () => {
+  it("equals Stats' spending for the month, by category and in total", async () => {
     stubRates(latest());
     const hdfc = await createAccount({ name: 'HDFC Sp', openingDate: '2026-08-01' });
     const mashreq = await createAccount({
@@ -105,15 +106,15 @@ describe('GET /spending', () => {
 
     const res = await spending(M);
     expect(res.status).toBe(200);
-    const s = await summary(M);
+    const r = await report(M);
     const body = res.body;
 
     expect(body.month).toBe(M);
     expect(body.baseCurrency).toBe('INR');
-    expect(body.total).toBe(s.base.spending);
-    expect(rollUpSpending(body.byCategory, STARTER_CATEGORIES)).toEqual(s.base.spendingByCategory);
+    expect(body.total).toBe(r.months[0]!.spending);
+    expect(rollUpSpending(body.byCategory, STARTER_CATEGORIES)).toEqual(r.categories);
     expect(body.unconvertedCount).toBe(1);
-    expect(body.unconvertedCount).toBe(s.unconvertedCount);
+    expect(body.unconvertedCount).toBe(r.unconvertedCount);
 
     // Each category at its own level, not rolled up.
     const own = Object.fromEntries(body.byCategory.map((c) => [c.categoryId, c.amount]));

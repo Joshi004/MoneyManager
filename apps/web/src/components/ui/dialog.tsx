@@ -4,7 +4,6 @@
  */
 export {
   ResponsivePanel as Dialog,
-  PanelClose as DialogClose,
   PanelContent as DialogContent,
   PanelDescription as DialogDescription,
   PanelHeader as DialogHeader,

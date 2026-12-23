@@ -8,7 +8,7 @@ import {
   type ExportedTable,
   type ImportedMonthView,
   type MonthListItem,
-  type MonthSummaryResponse,
+  type SpendingResponse,
   type ReportResponse,
 } from '@mm/core';
 import { env } from 'cloudflare:workers';
@@ -219,11 +219,15 @@ describe('GET /api/reports: live months', () => {
     expect((await api('POST', `/months/${LAST}/lock`, {})).status).toBe(200);
 
     const r = await report(`from=${LAST}&to=${CURRENT}`);
+    // Each month's spending equals Home's (GET /api/spending); income as recorded.
     for (const m of r.months) {
-      const s = (await api<MonthSummaryResponse>('GET', `/summary?month=${m.month}`)).body;
-      expect(m.income).toBe(s.base.income);
-      expect(m.spending).toBe(s.base.spending);
+      const s = (await api<SpendingResponse>('GET', `/spending?month=${m.month}`)).body;
+      expect(m.spending).toBe(s.total);
     }
+    expect(r.months.map((m) => [m.month, m.income, m.spending])).toEqual([
+      [LAST, 50_000_00, 2_800_00],
+      [CURRENT, 0, 300_00],
+    ]);
     const list = (await api<MonthListItem[]>('GET', '/months')).body;
     const headline = list.find((m) => m.month === LAST)!.headline!;
     const last = r.months[0]!;
