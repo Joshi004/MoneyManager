@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { apiDir, migrateLocal, seedLocal } from './wrangler';
 
 const PORT = process.env.E2E_API_PORT ?? '8799';
-const persistTo = join(apiDir, '.wrangler', 'e2e-state');
+const persistTo = join(apiDir, '.wrangler', process.env.E2E_STATE ?? 'e2e-state');
 
 rmSync(persistTo, { recursive: true, force: true });
 migrateLocal(persistTo);
@@ -22,6 +22,9 @@ const child = spawn(
     'dev',
     '--port',
     PORT,
+    // Fixed, so groups running at the same time don't pick the same one.
+    '--inspector-port',
+    String(Number(PORT) + 1000),
     '--persist-to',
     persistTo,
     '--show-interactive-dev-session=false',

@@ -98,6 +98,11 @@ test('the number format is Indian by default and can be switched to Internationa
 
   // Back to Indian, so the specs after this one read lakhs and crores.
   await page.goto('/more/settings');
+  // The page may open with the last saved copy (still Indian): wait for the server's answer.
+  await expect(format.getByRole('radio', { name: /International/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   await format.getByRole('radio', { name: /Indian/ }).click();
   await expectToast(page, 'Saved');
   await page.goto('/accounts');

@@ -20,7 +20,7 @@ test.beforeAll(() => {
     [
       'import:portfolio',
       '--persist-to',
-      join('apps', 'api', '.wrangler', 'e2e-state'),
+      join('apps', 'api', '.wrangler', process.env.E2E_STATE ?? 'e2e-state'),
       '--config',
       join('scripts', 'import', 'fixtures', 'portfolio-config.json'),
       '--out',

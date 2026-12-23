@@ -29,6 +29,7 @@
     "wrangler": "pnpm --filter @mm/api exec wrangler",
     "size": "pnpm --filter @mm/web size",
     "test:e2e": "playwright test",
+    "test:e2e:parallel": "node scripts/e2e-parallel.mjs",
     "test:e2e:report": "playwright show-report",
     "screens": "playwright test -c playwright.screens.config.ts"
   },

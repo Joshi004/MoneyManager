@@ -234,6 +234,8 @@ test('Transactions: / searches, j selects, Enter opens the pane, a note saved, E
   await expect(page).toHaveURL(/txn=/);
   const pane = page.getByRole('region', { name: /^Edit / });
   await expect(pane).toBeVisible();
+  // The pane opens before its form has loaded: Tab only means something once the fields are there.
+  await expect(pane.getByTestId('details')).toBeVisible();
 
   // Tab moves from the row into the pane.
   const note = pane.getByLabel('Note');

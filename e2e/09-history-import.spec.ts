@@ -19,7 +19,7 @@ test.beforeAll(() => {
     [
       'import:history',
       '--persist-to',
-      join('apps', 'api', '.wrangler', 'e2e-state'),
+      join('apps', 'api', '.wrangler', process.env.E2E_STATE ?? 'e2e-state'),
       '--config',
       join('scripts', 'import', 'fixtures', 'import-config.json'),
       '--out',

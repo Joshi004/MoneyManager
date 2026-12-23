@@ -51,6 +51,8 @@ function chunkModules(): Plugin {
 }
 
 export default defineConfig({
+  // Parallel end-to-end groups each keep their own dependency cache.
+  ...(process.env.VITE_CACHE_DIR ? { cacheDir: process.env.VITE_CACHE_DIR } : {}),
   define: {
     __APP_VERSION__: JSON.stringify(gitShortSha()),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
