@@ -11,6 +11,32 @@ A personal money manager: accounts, expenses, income, transfers and (in later ph
 
 **Current state:** Phases 1–7 are in production. Phase 8 is in production and waiting for the owner's verification: **Update prices**, **Set to**, the **Kite check**, price warnings, **Update value**, net worth on Home and month-end prices. Besides what's described below, the app holds the cash-sheet history since 2020 (Phase 5), reports and CSV export (Phase 6), and the portfolio with its trades, imported from the portfolio sheet (Phase 7). The app is online at `https://money-manager.<subdomain>.workers.dev` behind a Google login (Cloudflare Access) and installs on the iPhone. Totals are in INR. A transaction in AED or another currency is valued at the current exchange rate when saved and keeps that rate. A daily job updates the current rates (More → System status). **More → Month close** closes a month: enter each account's real balance, see the gap per account and the overall tally (income, counted expense, invested, FX effect, unaccounted, plus the old sheet's figures), explain or record gaps as "Unaccounted", and lock the month. It holds test data only: daily use starts once all phases are built (SPEC v0.4).
 
+**Milestone F, the UX overhaul** ([UX_PLAN.md](UX_PLAN.md)), is built and waits for the owner's review: a spending-first Home with budgets, a faster Add, an Inbox that shows what will be recorded, Wealth (Net worth, Accounts, Investments), Stats with drill-down and Month close as a checklist and a review, each designed for the iPhone and for the Mac.
+
+## Screens
+
+Made with `pnpm screens` from the end-to-end test database (made-up data, never the owner's).
+
+<p>
+  <img src="docs/screens/phone-home.jpg" width="250" alt="Home on the iPhone: this month's spending against the limits, with a bar per category">
+  <img src="docs/screens/phone-add.jpg" width="250" alt="Add on the iPhone: type, account and date chips, the amount, suggested categories and the keypad">
+  <img src="docs/screens/phone-inbox-dark.jpg" width="250" alt="The Inbox on the iPhone in dark mode: bank messages shown as the rows they would record">
+</p>
+
+*iPhone: Home, Add, the Inbox (dark).*
+
+![Transactions on the Mac: the ledger as a table with the Edit form beside it](docs/screens/desktop-transactions.jpg)
+
+*Mac: Transactions with a transaction open beside the list.*
+
+![Net worth on the Mac in dark mode: today's figure, what it's made of, why it changed and its history](docs/screens/desktop-net-worth-dark.jpg)
+
+*Mac: Net worth (dark).*
+
+![Stats on the Mac: key figures for the last 12 months, income and spending by month, where it went](docs/screens/desktop-stats.jpg)
+
+*Mac: Stats.*
+
 ## Prerequisites
 
 - **Node.js 22.19 or newer** (24 recommended; see `.nvmrc`). Check with `node -v`.

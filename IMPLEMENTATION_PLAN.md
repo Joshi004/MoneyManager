@@ -4,8 +4,8 @@
 |---|---|
 | **What this is** | The build plan: phases in order, each with what you get, your action items, an agent checklist and a test to verify it |
 | **Read with** | [SPEC.md](SPEC.md) (what and why: the source of truth) · `DESIGN.md` (how it's built; created in Phase 1) · [UX_PLAN.md](UX_PLAN.md) (Milestone F, the UX overhaul: phases U0–U16) |
-| **Last updated** | 2026-12-21 |
-| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production. Milestone F: U0 🔍 (SPEC v0.30); U1 next |
+| **Last updated** | 2026-12-23 |
+| **Current phase** | Phase 8 🟨 (started 2026-12-19; planned in SPEC v0.14). Phase 7 ✅ 2026-12-18, in production. **Milestone F built** (U0–U16 🔍; U3 🟨 waiting on the owner's logo files and the iPhone Drawer trial), awaiting the owner's review: the on-device checklist is in [UX_PLAN.md](UX_PLAN.md) U16's completion record |
 
 ## How to read this document
 
@@ -44,7 +44,7 @@ It has two readers:
 | 12 | Remaining statement parsers (one per bank/card) | D | S each | ⬜ | |
 | 13 | Offline-first: local database and offline entries | E | M | ⬜ | |
 | 14 | Extras backlog | E | varies | ⬜ | |
-| U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🟨 U0 🔍 | |
+| U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the owner's logo files, the Drawer trial); deploys and on-device checks open | |
 
 **Size:** **S** about one agent session · **M** one or two sessions · **L** several sessions.
 
@@ -1412,7 +1412,31 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 | On-demand refresh | Fetch prices and exchange rates when a page opens, showing that the data is updating, to replace or back up the scheduled jobs | Owner's idea (SPEC v0.14). Stock prices still go through the Worker: Yahoo sends no CORS header and refuses a browser's User-Agent; mfapi.in allows any origin |
 | Foreign stocks | e.g. US stocks: an exchange and currency per instrument, Yahoo's symbol, portfolio totals converted to the base currency | Yahoo already covers them (checked 2026-12-18 with `AAPL`); today's portfolio totals assume one currency |
 | Tax lots (FIFO) | Capital-gains view | SPEC Q9: out of scope for now |
-| Worker CPU | Bring every request under the free plan's 10 ms of CPU: compute account balances with one SQL sum per account instead of adding every transaction in the Worker (`GET /accounts`, Home's `GET /summary`), and lighten the imported month page (`GET /months/:month`) | Owner, 2026-12-19: do it last, once everything else is built. Production, 2026-12-19, 1,564 confirmed transactions: `/accounts` 5–27 ms (over 10 on 4 of 8 calls), `/summary` 7–19 ms, an imported month 18–58 ms, `stock-prices` 11 ms; every request succeeded. Cloudflare allows a Worker to run over "infrequently" and terminates it with error 1102 when it does so "consistently" (limits page, 2026-12-17). The SQL must match `transactionEffect`; test it against `balancesFor`. If 1102 errors appear before then, do it at once. _UX_PLAN U6 (2026-12-22): Home no longer calls `/summary` (it reads `/api/spending`, one `GROUP BY`, no balances); `/accounts` remains, and Home still loads it for transaction row labels_ |
+| Worker CPU | Bring every request under the free plan's 10 ms of CPU: compute account balances with one SQL sum per account instead of adding every transaction in the Worker (`GET /accounts`, Home's `GET /summary`), and lighten the imported month page (`GET /months/:month`) | Owner, 2026-12-19: do it last, once everything else is built. Production, 2026-12-19, 1,564 confirmed transactions: `/accounts` 5–27 ms (over 10 on 4 of 8 calls), `/summary` 7–19 ms, an imported month 18–58 ms, `stock-prices` 11 ms; every request succeeded. Cloudflare allows a Worker to run over "infrequently" and terminates it with error 1102 when it does so "consistently" (limits page, 2026-12-17). The SQL must match `transactionEffect`; test it against `balancesFor`. If 1102 errors appear before then, do it at once. _UX_PLAN U6 (2026-12-22): Home no longer calls `/summary` (it reads `/api/spending`, one `GROUP BY`, no balances); `/accounts` remains, and Home still loads it for transaction row labels. UX_PLAN U16 (2026-12-23): `/summary` is removed; to measure with `wrangler tail` after the Milestone F deploys and fold into this item: `GET /accounts` (every Wealth page and Home's row labels, U6, U10), an account page's report (`GET /api/reports?accountId=`, U10), the current month's live tally and `fresh` tallies (`GET /months/:month`, U14), each saved snapshot (`PUT /months/:month/snapshots`, U14), a review's first visit (five requests: the month, the 13-month report, limits, spending, transactions; U14), `GET /api/reports` two to four times per Stats view (U13), `GET /api/portfolio` and `GET /api/instruments/:id` (U12), and Net worth's opening rate, fetched on each request until the previous month's rates are stored (U11)_ |
+
+**Milestone F follow-ups (owner's feedback round).** Moved here from UX_PLAN.md's completion records by U16 (decided by the agent for the owner, 2026-12-23, to review): none blocks daily use; each waits for the owner's call after trying the app. The Worker-CPU ones are in the row above.
+
+| Item | Source | Notes |
+|---|---|---|
+| Net worth's History and month table leave out months older than 12 without a close | U11 C | The months list carries closes plus the last 12 months; needs an API change. The owner's older months are imported closes, so no gap shows in practice |
+| A month locked before v0.41 with an `other` account opened that month counts the opening as market gain | U11 | Owner action if one exists: unlock and lock it again (none in the seed) |
+| "Opened this month" shows a foreign account's opening unconverted | U11 B | Needs a rule for which rate converts it |
+| The Inbox item form opens with the keypad on touch; a sheet's height follows the keypad | U7, U8 C | Decide on the iPhone |
+| Ledger rows end in "…" before "··4321" on phones | U8 B | Decide on the iPhone |
+| No `beforeunload` guard for unsaved forms and panes | U7, U9 | iOS standalone apps don't fire it reliably; the in-app guard asks |
+| No virtualisation for very long lists | U9 | Fine at today's volumes (R20) |
+| Investments' Mac table scrolls inside the page | U12 B | Decide on the Mac |
+| Stats: another currency's bridge against the converted line; `cat=none` has no Transactions filter; a merchant outside the top list; thin bars over All on phones; a combined month plain in the Table | U13 | Documented behaviour or small features |
+| The server's `currentMonth()` is UTC, the page's is the device's | U13 | A minutes-wide edge at midnight IST |
+| A month-end price entered by hand has no date | U12 | Data-model change |
+| The months list's solid **Ready to close** chips look loud when several follow each other | U14 D | Only the seed has several; a real close leaves at most one |
+| Categories' reorder saves group by group: a 409 on a later group leaves the earlier ones saved | U15 B | Single user; each request is all or nothing |
+| Drag to reorder categories tried with a mouse only | U15 B | iPhone check |
+| Settings' guide links open GitHub, which asks for a login if the repository is private | U15 C | One constant, `GUIDES_URL` |
+| Zod (84 kB raw) stays in the main chunk because core's `schemas.ts` builds its schemas at import | U16 A | Splitting its constants from the schemas would move most of it out of the first load |
+| Archive a category is confirmed although Restore exists; deleting a transaction is confirmed without Undo | U16 B | Earlier phases' choices (U7, U15); the owner may prefer Undo |
+| A tap area can overlap a neighbour by a few pixels (a filter chip and its ✕: the ✕ wins) | U16 C | iPhone check |
+| The tablet rail's Search button shows the browser's outline rather than the app's ring | U16 C | Visible, only not the same style |
 
 ---
 
@@ -1456,6 +1480,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Milestone F built: U0–U16 🔍 in UX_PLAN.md (U3 🟨 for the owner's logo files and the Drawer trial), awaiting the owner's review and the deploys. Phase 14's "Worker CPU" gains the requests to measure after U6–U14; a new list, "Milestone F follow-ups (owner's feedback round)", under Phase 14 |
 | 2026-12-21 | Milestone F, the UX overhaul (SPEC v0.30): phases U0–U16 planned in UX_PLAN.md, with one row in the status dashboard; the owner accepted D1–D15 as recommended (U0). Phase 14's Budgets item moved to U5 |
 | 2026-12-21 | Phase 10b ✅ on the owner's word |
 | 2026-12-21 | Phase 10b reworked (SPEC v0.29): the Mac sweep is a terminal console run by hand (`pnpm sms:sweep`) that asks how many days back to scan; no launchd job and no saved position; the token in the Keychain. Checklist 10b.1–10b.5, 🙋 and 🧪 rewritten |
