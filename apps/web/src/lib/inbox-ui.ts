@@ -5,7 +5,6 @@
  */
 import type {
   IgnoreReason,
-  InboxChannel,
   InboxDraft,
   MessageEventIn,
   Transaction,
@@ -108,13 +107,6 @@ export function ignoreEvent(
 export function undoEvent(event: MessageEventIn): MessageEventIn {
   return { ...event, proposal: null, editorOpened: false, ignoreReason: null };
 }
-
-/** How a message reached the Inbox ("Last message 13:05 · iPhone Shortcut"). */
-export const CHANNEL_LABEL: Record<InboxChannel, string> = {
-  paste: 'Pasted',
-  shortcut: 'iPhone Shortcut',
-  mac: 'Mac sweep',
-};
 
 /** The one field a card can fix in place (U8.2), else null: the form is needed. */
 export type QuickFix = 'category' | 'account' | 'counterAccount';

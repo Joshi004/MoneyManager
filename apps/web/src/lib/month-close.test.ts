@@ -1,12 +1,15 @@
-import { formatMoney, type CloseProgress } from '@mm/core';
+import { formatMoney, type CloseProgress, type TallyAccountRow, type Transaction } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
   actualFromInput,
+  balanceRows,
+  balanceText,
   closeHref,
   coveredText,
   differenceText,
   findItHref,
   inputFromActual,
+  lastEntryText,
   progressItems,
   remainingText,
   sectionFromParams,
@@ -49,6 +52,64 @@ describe('balance inputs', () => {
     }
     expect(shownBalance(card, -38_500_00)).toBe(38_500_00);
     expect(shownBalance(bank, 1)).toBe(1);
+  });
+});
+
+describe('Owed balances (SPEC §6.4, v0.63)', () => {
+  const lent = { type: 'lent', currency: 'AED' } as const;
+
+  it('says who owes; other balances are figures', () => {
+    expect(balanceText(lent, 4_000_00, money)).toBe(`Owes you ${money(4_000_00, 'AED')}`);
+    expect(balanceText(lent, -50_00, money)).toBe(`You owe ${money(50_00, 'AED')}`);
+    expect(balanceText(lent, 0, money)).toBe('Settled');
+    expect(balanceText(bank, -50_00, money)).toBe(money(-50_00, 'INR'));
+    expect(balanceText(card, -50_00, money)).toBe(money(50_00, 'INR'));
+  });
+
+  it('come after the accounts the owner has to check', () => {
+    const r = (accountId: string, type: TallyAccountRow['type'], over = {}) =>
+      ({ accountId, type, openAtMonthEnd: true, actual: null, ...over }) as TallyAccountRow;
+    expect(
+      balanceRows([
+        r('acme', 'lent', { actual: 1, filled: true }),
+        r('hdfc', 'bank'),
+        r('closed', 'bank', { openAtMonthEnd: false }),
+        r('closed-entered', 'bank', { openAtMonthEnd: false, actual: 5 }),
+      ]).map((x) => x.accountId),
+    ).toEqual(['hdfc', 'closed-entered', 'acme']);
+  });
+
+  it('name their last entry, with the year when it isn’t the month’s', () => {
+    const accounts = [
+      {
+        id: 'acme',
+        name: 'Acme Homes',
+        type: 'lent' as const,
+        currency: 'AED',
+        last4: null,
+        institution: null,
+      },
+    ];
+    const rent = {
+      id: 't1',
+      type: 'expense',
+      date: '2026-12-05',
+      accountId: 'acme',
+      counterAccountId: null,
+      amount: 2_000_00,
+      currency: 'AED',
+      categoryId: null,
+      merchant: 'Rent',
+      note: null,
+      originalAmount: null,
+      originalCurrency: null,
+      folioId: null,
+    } as Transaction;
+    const text = (entry: Transaction | undefined, month = '2026-12') =>
+      lastEntryText(entry, { balanceId: 'acme', month }, { accounts, categories: [] }, money);
+    expect(text(rent)).toBe(`Last: 5 Dec · Rent · −${money(2_000_00, 'AED')}`);
+    expect(text(rent, '2027-01')).toBe(`Last: 5 Dec 2026 · Rent · −${money(2_000_00, 'AED')}`);
+    expect(text(undefined)).toBe('No entries yet');
   });
 });
 

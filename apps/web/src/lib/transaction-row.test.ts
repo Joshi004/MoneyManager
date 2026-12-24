@@ -1,6 +1,8 @@
 import { STARTER_CATEGORIES, type Category } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
+  opensId,
+  owedText,
   rowInstrument,
   rowParts,
   secondaryText,
@@ -29,6 +31,15 @@ const accounts: RowAccount[] = [
   },
   { id: 'bank', name: 'Test Bank', last4: null, type: 'bank', institution: null, currency: 'INR' },
   { id: 'aed', name: 'Test AED', last4: null, type: 'bank', institution: null, currency: 'AED' },
+  { id: 'co', name: 'Test Co', last4: null, type: 'lent', institution: null, currency: 'AED' },
+  {
+    id: 'homes',
+    name: 'Acme Homes',
+    last4: null,
+    type: 'lent',
+    institution: null,
+    currency: 'AED',
+  },
 ];
 const fund = {
   id: 'fund',
@@ -213,6 +224,194 @@ describe('rowParts', () => {
     expect(p.amount).toEqual({ minor: 20_00, currency: 'USD' });
     expect(secondaryText(p.secondary, money)).toBe('est.');
     expect(parts({ amount: null }).amount).toBeNull();
+  });
+});
+
+const part = (amount: number, accountId = 'co') => ({
+  id: 'part',
+  accountId,
+  amount,
+  currency: 'AED',
+  baseAmount: null,
+  note: null,
+});
+
+describe('a payment with somebody else’s part (SPEC §6.2 Owed)', () => {
+  const dinner = {
+    accountId: 'aed',
+    currency: 'AED',
+    amount: 300_00,
+    merchant: 'Skyline Hotel',
+    categoryId: cat('Restaurants'),
+  };
+
+  it('keeps its full amount, with who owes how much of it', () => {
+    const p = parts({ ...dinner, part: part(200_00) });
+    expect(p).toMatchObject({
+      title: 'Skyline Hotel',
+      amount: { minor: 300_00, currency: 'AED' },
+      sign: '−',
+      tone: 'default',
+    });
+    expect(owedText(p.owed!, money)).toBe('AED:200.00 owed by Test Co');
+  });
+
+  it('is muted when all of it is owed: none of it is the owner’s spending', () => {
+    const p = parts({ ...dinner, part: part(300_00) });
+    expect(p).toMatchObject({ tone: 'muted', sign: '−' });
+    expect(owedText(p.owed!, money)).toBe('AED:300.00 owed by Test Co');
+  });
+
+  it('compares a foreign spend in the currency it was made in', () => {
+    const card = { originalAmount: 100_00, originalCurrency: 'AED', amount: 2_350_00 };
+    expect(parts({ ...card, part: part(100_00) }).tone).toBe('muted');
+    expect(parts({ ...card, part: part(60_00) }).tone).toBe('default');
+  });
+
+  it('an income names who paid back how much; it stays an income', () => {
+    const p = parts({
+      type: 'income',
+      accountId: 'aed',
+      currency: 'AED',
+      amount: 10_000_00,
+      merchant: 'Payroll',
+      categoryId: cat('Salary'),
+      part: part(420_00),
+    });
+    expect(p).toMatchObject({ title: 'Payroll', tone: 'income', sign: '+', kind: 'category' });
+    expect(owedText(p.owed!, money)).toBe('AED:420.00 paid back by Test Co');
+    expect(owedText({ ...p.owed!, who: undefined }, money)).toBe('AED:420.00 paid back');
+  });
+
+  it('reads the same on the page of the account that paid', () => {
+    const t = { ...base, ...dinner, part: part(200_00) };
+    const p = rowParts(t, { accounts, categories, instrument: undefined, pageAccountId: 'aed' });
+    expect(p).toMatchObject({ amount: { minor: 300_00 }, sign: '−', owed: { amount: 200_00 } });
+  });
+});
+
+describe('a row on an Owed balance (SPEC §6.2 Owed)', () => {
+  const on = (
+    balance: 'co' | 'homes',
+    t: Partial<RowTxn>,
+    payment?: { accountId: string; amount: number; originalAmount: number | null },
+  ) =>
+    rowParts(
+      { ...base, currency: 'AED', merchant: null, categoryId: null, ...t },
+      { accounts, categories, instrument: undefined, pageAccountId: balance, payment },
+    );
+  const line = (p: ReturnType<typeof on>) =>
+    `${p.sign}${money(p.amount!.minor, p.amount!.currency)} ${p.title}`;
+
+  it('an owed part: what it was for, and how much the whole payment was', () => {
+    const deposit = {
+      type: 'refund' as const,
+      accountId: 'homes',
+      partOfId: 'pay',
+      amount: 6_500_00,
+      categoryId: cat('Rent'),
+      merchant: 'Acme Homes',
+      note: 'Deposit',
+    };
+    const p = on('homes', deposit, { accountId: 'aed', amount: 9_000_00, originalAmount: null });
+    expect(line(p)).toBe('+AED:6500.00 Deposit');
+    expect(subtitleText(p)).toEqual([expect.stringMatching(/Rent$/), 'Test AED']);
+    expect(secondaryText(p.secondary, money)).toBe('of AED:9000.00');
+    expect(p).toMatchObject({ tone: 'default', note: null, owed: null, merchant: null });
+    // The Mac's columns: its category and the account that paid, not a refund on the balance.
+    expect(p.categoryText).toMatch(/^(?!Refund).*Rent$/);
+    expect(p.account?.name).toBe('Test AED');
+    expect(on('homes', { ...deposit, merchant: 'Harbour Realty' }).merchant).toBe('Harbour Realty');
+    // Without a note: the merchant, unless it is the balance's own name; then the category.
+    expect(on('co', { ...deposit, accountId: 'co', note: null }).title).toBe('Acme Homes');
+    expect(on('homes', { ...deposit, note: null }).title).toMatch(/Rent$/);
+    // On a rupee card, the payment in the currency it was made in.
+    const onCard = { accountId: 'card', amount: 2_00_000_00, originalAmount: 9_000_00 };
+    expect(secondaryText(on('homes', deposit, onCard).secondary, money)).toBe('of AED:9000.00');
+    // Until the payment is known, the line does without.
+    expect(on('homes', deposit).secondary).toBeNull();
+  });
+
+  it('an expense taken from it', () => {
+    const p = on('homes', {
+      accountId: 'homes',
+      amount: 2_000_00,
+      categoryId: cat('Rent'),
+      merchant: 'ACME homes ',
+      note: 'January',
+    });
+    expect(line(p)).toMatch(/^−AED:2000\.00 .*Rent$/);
+    expect(p).toMatchObject({ tone: 'default', note: 'January', subtitle: [] });
+  });
+
+  it('a transfer either way: what it did to the balance, and the other account', () => {
+    const back = on('co', {
+      type: 'transfer',
+      accountId: 'co',
+      counterAccountId: 'aed',
+      amount: 420_00,
+    });
+    expect(line(back)).toBe('−AED:420.00 Paid back');
+    expect(subtitleText(back)).toEqual(['Test AED']);
+    const lent = on('co', {
+      type: 'transfer',
+      accountId: 'aed',
+      counterAccountId: 'co',
+      amount: 500_00,
+    });
+    expect(line(lent)).toBe('+AED:500.00 You paid');
+    expect(subtitleText(lent)).toEqual(['Test AED']);
+    expect(lent.secondary).toBeNull();
+  });
+
+  it('a transfer in another currency: the balance’s own amount first', () => {
+    const lent = on('co', {
+      type: 'transfer',
+      accountId: 'bank',
+      currency: 'INR',
+      amount: 11_650_00,
+      counterAccountId: 'co',
+      counterAmount: 500_00,
+    });
+    expect(line(lent)).toBe('+AED:500.00 You paid');
+    expect(secondaryText(lent.secondary, money)).toBe('from INR:11650.00');
+    const back = on('co', {
+      type: 'transfer',
+      accountId: 'co',
+      amount: 420_00,
+      counterAccountId: 'bank',
+      counterAmount: 9_700_00,
+    });
+    expect(line(back)).toBe('−AED:420.00 Paid back');
+    expect(secondaryText(back.secondary, money)).toBe('→ INR:9700.00');
+  });
+
+  it('a payment received: one line with what it paid back', () => {
+    const p = on('co', {
+      type: 'income',
+      accountId: 'aed',
+      amount: 10_000_00,
+      categoryId: cat('Salary'),
+      merchant: 'Payroll',
+      part: part(420_00),
+    });
+    expect(line(p)).toBe('−AED:420.00 Paid back');
+    expect(subtitleText(p)).toEqual(['Payroll', 'Test AED']);
+    expect(secondaryText(p.secondary, money)).toBe('of AED:10000.00');
+    expect(p).toMatchObject({ kind: 'transfer', tone: 'default', owed: null, merchant: 'Payroll' });
+  });
+
+  it('an expense from it with someone else’s part names them', () => {
+    const p = on('homes', { accountId: 'homes', amount: 900_00, part: part(300_00) });
+    expect(owedText(p.owed!, money)).toBe('AED:300.00 owed by Test Co');
+  });
+});
+
+describe('opensId', () => {
+  it('is the payment of a linked entry', () => {
+    expect(opensId({ id: 'a', partOfId: 'pay' })).toBe('pay');
+    expect(opensId({ id: 'a', partOfId: null })).toBe('a');
+    expect(opensId({ id: 'a' })).toBe('a');
   });
 });
 

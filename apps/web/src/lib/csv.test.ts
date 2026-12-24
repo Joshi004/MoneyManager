@@ -82,7 +82,7 @@ describe('transactionsCsv', () => {
     const [header, row] = csv.slice(1).split('\r\n');
     expect(header!.split(',')[0]).toBe('Date');
     expect(row).toBe(
-      '2019-04-05,expense,Mashreq,,10.00,AED,,,,,225.00,22.5,Food,Restaurants,"Cafe, X",,Trip; Work,,,,,manual,confirmed,no,t1',
+      '2019-04-05,expense,Mashreq,,10.00,AED,,,,,225.00,22.5,Food,Restaurants,"Cafe, X",,Trip; Work,,,,,manual,confirmed,no,t1,',
     );
   });
 
@@ -112,6 +112,94 @@ describe('transactionsCsv', () => {
     const [header, row] = csv.slice(1).split('\r\n');
     expect(header).toContain(',Labels,Instrument,Platform,Quantity,Charges,Source,');
     expect(row).toContain(',,Alpha Mills,Broker,12.5,20.00,manual,');
+  });
+});
+
+describe('transactionsCsv with somebody else’s part (SPEC §6.2 Owed)', () => {
+  const accounts = [
+    { id: 'a1', name: 'Test Bank', currency: 'AED' },
+    { id: 'co', name: 'Test Co', currency: 'AED' },
+  ];
+  const categories = [
+    { id: 'food', name: 'Food', parentId: null },
+    { id: 'salary', name: 'Salary', parentId: null },
+  ];
+  /** The file's rows by column name. */
+  const read = (csv: string) => {
+    const [header, ...rows] = csv.slice(1).trimEnd().split('\r\n');
+    const names = header!.split(',');
+    expect(names.at(-1)).toBe('Part of');
+    return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [names[i]!, v])));
+  };
+  const part = (amount: number, baseAmount: number) => ({
+    id: 'p1',
+    accountId: 'co',
+    amount,
+    currency: 'AED',
+    baseAmount,
+    note: null,
+  });
+
+  it('an expense is the payment and the refund linked to it; their sum is the owner’s share', () => {
+    const rows = read(
+      transactionsCsv(
+        [
+          txn({
+            categoryId: 'food',
+            merchant: 'Skyline Hotel',
+            amount: 300_00,
+            baseAmount: 6_900_00,
+            part: part(200_00, 4_600_00),
+          }),
+          txn({ id: 't2', categoryId: 'food', merchant: 'Cafe', amount: 5_00, baseAmount: 115_00 }),
+        ],
+        accounts,
+        categories,
+        'INR',
+      ),
+    );
+    expect(
+      rows.map((r) => [r.Type, r.Account, r['Amount in base'], r.Category, r.Id, r['Part of']]),
+    ).toEqual([
+      ['expense', 'Test Bank', '6900.00', 'Food', 't1', ''],
+      ['refund', 'Test Co', '4600.00', 'Food', 'p1', 't1'],
+      ['expense', 'Test Bank', '115.00', 'Food', 't2', ''],
+    ]);
+  });
+
+  it('a payment received is a transfer and the income linked to it', () => {
+    const rows = read(
+      transactionsCsv(
+        [
+          txn({
+            type: 'income',
+            categoryId: 'salary',
+            merchant: 'Test Co',
+            amount: 10_000_00,
+            baseAmount: 230_000_00,
+            part: part(420_00, 9_660_00),
+          }),
+        ],
+        accounts,
+        categories,
+        'INR',
+      ),
+    );
+    expect(
+      rows.map((r) => [
+        r.Type,
+        r.Account,
+        r['To account'],
+        r.Amount,
+        r['Received amount'],
+        r['Amount in base'],
+        r.Category,
+        r['Part of'],
+      ]),
+    ).toEqual([
+      ['transfer', 'Test Co', 'Test Bank', '10000.00', '10000.00', '230000.00', '', ''],
+      ['income', 'Test Co', '', '9580.00', '', '220340.00', 'Salary', 't1'],
+    ]);
   });
 });
 

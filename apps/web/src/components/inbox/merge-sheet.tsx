@@ -11,7 +11,7 @@ import {
 import type { AccountWithBalance } from '@/data';
 import { useLockedMonths } from '@/data';
 import { mergeAdds, rowFromDraft } from '@/lib/inbox-ui';
-import { typeAndAccounts } from '@/lib/transaction-form';
+import { typeAndAccounts } from '@/lib/duplicate-text';
 
 /**
  * Merge, with both sides shown first (UX_PLAN U8.3): the message as it would be recorded, and

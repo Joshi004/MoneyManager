@@ -457,6 +457,11 @@ export function screenPages(ids: {
   card: string;
   dubai: string;
   closed: string;
+  /** Owed balances (Phase 15): rent paid ahead, an employer, one the owner owes, one settled. */
+  homes: string;
+  co: string;
+  meera: string;
+  flatmate: string;
   /** Northwind Industries, held through the closed months (month-end prices). */
   instrument: string;
 }): ScreenPage[] {
@@ -649,6 +654,37 @@ export function screenPages(ids: {
       act: async (page) => {
         await page.getByRole('button', { name: 'More types' }).click();
         await expect(page.getByRole('menu')).toBeVisible();
+      },
+    },
+    // Phase 15: who owes part of an expense, a dirham part of it, and a loan.
+    {
+      name: 'add-owed-person',
+      path: '/add',
+      act: async (page) => {
+        await page.getByLabel('Amount', { exact: true }).fill('900');
+        await page.getByRole('button', { name: 'Someone owes me part of this' }).click();
+        await expect(page.getByRole('dialog', { name: 'Who owes you?' })).toBeVisible();
+      },
+    },
+    {
+      name: 'add-owed-part',
+      path: `/add?accountId=${ids.dubai}`,
+      act: async (page) => {
+        await page.getByLabel('Amount', { exact: true }).fill('900');
+        await page.getByRole('button', { name: 'Someone owes me part of this' }).click();
+        const who = page.getByRole('dialog', { name: 'Who owes you?' });
+        await who.getByRole('option', { name: 'Acme Homes' }).click();
+        await expect(who).toBeHidden();
+        await page.getByLabel('How much is owed').fill('300');
+        await expect(page.getByText('Your expense:')).toBeVisible();
+      },
+    },
+    {
+      name: 'add-lend',
+      path: '/add?type=transfer',
+      act: async (page) => {
+        await page.getByRole('button', { name: 'Lend', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'Lend to' })).toBeVisible();
       },
     },
     // U7b: Add points out Fresh Mart's ₹4,820.50 on the card (the 2nd), typed again for the 3rd.
@@ -870,6 +906,27 @@ export function screenPages(ids: {
       },
     },
     { name: 'accounts-add', path: '/accounts?new=1', act: panelOpen },
+    // Owed (Phase 15c): the group with its settled ones open, a balance with an owed part and a
+    // month's rent, an employer who paid part of it back, one the owner owes, a settled one; the
+    // list filtered by a balance; the form's Owed type.
+    {
+      name: 'accounts-owed',
+      path: '/accounts?group=lent',
+      onPage: true,
+      act: (page) => page.getByRole('button', { name: /^\d+ settled$/ }).click(),
+    },
+    { name: 'account-owed', path: `/accounts/${ids.homes}` },
+    { name: 'account-owed-paid-back', path: `/accounts/${ids.co}` },
+    { name: 'account-owed-negative', path: `/accounts/${ids.meera}` },
+    { name: 'account-owed-settled', path: `/accounts/${ids.flatmate}` },
+    { name: 'transactions-owed', path: `/transactions?accountId=${ids.co}` },
+    {
+      name: 'accounts-add-owed',
+      path: '/accounts?new=1',
+      act: async (page) => {
+        await page.getByRole('dialog').getByLabel('Type').selectOption({ label: 'Owed' });
+      },
+    },
     // Investments (U12): All, the funds, sorted by P&L %, and the phone's sort sheet.
     { name: 'investments', path: '/investments' },
     { name: 'investments-funds', path: '/investments?type=mf' },

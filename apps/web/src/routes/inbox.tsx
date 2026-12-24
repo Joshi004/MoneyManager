@@ -53,14 +53,8 @@ import type { InboxFormState } from '@/routes/transaction-form';
 import { dayLabel, formatDateTime } from '@/lib/dates';
 import { inboxKeyFor, isTypingTarget } from '@/lib/hotkeys';
 import { itemEvent, unparsedEvent } from '@/lib/inbox';
-import {
-  CHANNEL_LABEL,
-  groupByDay,
-  ignoreEvent,
-  keyAfter,
-  selectedIndex,
-  stepKey,
-} from '@/lib/inbox-ui';
+import { CHANNEL_LABEL } from '@/lib/channel-label';
+import { groupByDay, ignoreEvent, keyAfter, selectedIndex, stepKey } from '@/lib/inbox-ui';
 import { useLayout } from '@/lib/layout';
 import { useAnyPanelOpen } from '@/lib/overlay-open';
 import { afterPanelEntry } from '@/lib/use-back-to-close';

@@ -49,11 +49,14 @@ export function AmountPad({
   value,
   onValueChange,
   currency,
+  start = '',
   className,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   currency: string;
+  /** What an empty field shows as its value: + − × ÷ go on from it, a digit replaces it. */
+  start?: string;
   className?: string;
 }) {
   const grouping = useGrouping();
@@ -93,7 +96,7 @@ export function AmountPad({
               cleared.current = false;
               return;
             }
-            onValueChange(applyKey(value, k.key, currency));
+            onValueChange(applyKey(value || (k.kind === 'operator' ? start : ''), k.key, currency));
           }}
           className={cn(
             'flex h-14 cursor-pointer items-center justify-center rounded-xl text-title font-medium tabular-nums outline-none transition-colors duration-fast select-none [-webkit-touch-callout:none] focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-6',
@@ -106,7 +109,7 @@ export function AmountPad({
         </button>
       ))}
       <div aria-live="polite" className="sr-only">
-        {spokenAmount(value, currency, grouping)}
+        {spokenAmount(value || start, currency, grouping)}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { Outlet, useMatch, useNavigate, useSearchParams } from 'react-router';
 import { AccountCard } from '@/components/account-card';
 import { AccountForm } from '@/components/lazy-panels';
 import { GroupSubtotal } from '@/components/accounts/group-subtotal';
+import { OwedRows } from '@/components/accounts/owed-rows';
 import { Money } from '@/components/money';
 import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
@@ -22,7 +23,8 @@ import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 /**
  * Accounts (SPEC §6.1 v0.40, UX_PLAN U10.2–U10.3): the summary line "Cash · Card debt", then the
  * accounts grouped by type, each group with its subtotal in the base currency (the card group as
- * "Outstanding"), each account a card row opening its page; closed ones in a collapsed section.
+ * "Outstanding"), each account a card row opening its page; settled Owed balances (v0.63) and
+ * closed accounts are collapsed.
  * `?new=1` opens Add account.
  *
  * The route `accounts` renders `AccountsLayout` over its two children, the list (index) and an
@@ -173,8 +175,8 @@ function AccountsBody({ selectedId, onAdd }: { selectedId: string | null; onAdd:
           </Button>
         }
       >
-        Add each bank account, credit card and wallet, plus a "Lent" account for money friends owe
-        you.
+        Add each bank account, credit card and wallet. Someone who owes you gets a balance under
+        Owed with their first entry.
       </EmptyState>
     );
   return (
@@ -189,7 +191,11 @@ function AccountsBody({ selectedId, onAdd }: { selectedId: string | null; onAdd:
             title={`${ACCOUNT_GROUP_LABEL[g.type]} (${g.accounts.length})`}
             action={<GroupSubtotal group={g} base={base} />}
           >
-            {g.accounts.map(row)}
+            {g.type === 'lent' ? (
+              <OwedRows accounts={g.accounts} selectedId={selectedId} row={row} />
+            ) : (
+              g.accounts.map(row)
+            )}
           </GroupedList>
         ))
       ) : (

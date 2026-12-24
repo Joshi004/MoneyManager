@@ -157,6 +157,8 @@ test('Get repaid moves money back from Lent', async ({ page }) => {
   await page.goto('/add');
   await page.getByRole('radio', { name: 'Transfer' }).click();
   await page.getByRole('button', { name: 'Get repaid' }).click();
+  // The only one who owes: no question, and all of it to start with (Phase 15).
+  await expect(page.getByLabel('Amount')).toHaveValue(/^1,?000(\.00)?$/);
   await page.getByLabel('Amount').fill('400');
   await page.getByRole('button', { name: 'Add transfer' }).click();
   await expectToast(page, 'Added');

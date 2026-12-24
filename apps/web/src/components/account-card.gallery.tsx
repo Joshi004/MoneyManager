@@ -81,7 +81,16 @@ const WALLET = acc({
   balance: 1_820_50,
 });
 const CASH = acc({ id: 'cash', name: 'Wallet cash', type: 'cash', balance: 3_200_00 });
-const LENT = acc({ id: 'lent', name: 'Lent to Ravi', type: 'lent', balance: 25_000_00 });
+const LENT = acc({ id: 'lent', name: 'Ravi', type: 'lent', balance: 25_000_00 });
+const LENT_AED = acc({
+  id: 'lent-aed',
+  name: 'Ravi',
+  type: 'lent',
+  currency: 'AED',
+  balance: -50_00,
+  baseBalance: -1_165_00,
+});
+const SETTLED = acc({ id: 'settled', name: 'Test Co', type: 'lent', currency: 'AED' });
 const OTHER = acc({ id: 'other', name: 'Gold coins', type: 'other', balance: 1_20_000_00 });
 const OVERDRAWN = acc({
   id: 'overdrawn',
@@ -117,6 +126,8 @@ const ROWS = [
   WALLET,
   CASH,
   LENT,
+  LENT_AED,
+  SETTLED,
   OTHER,
   OVERDRAWN,
   CLOSED,
@@ -199,12 +210,12 @@ export default function AccountCardGallery() {
       </Case>
       <Case name="Tile">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(14rem,100%),1fr))] gap-3">
-          {[SAVINGS, DUBAI, CARD, IN_CREDIT, CASH, LENT, OTHER, CLOSED].map((a) => (
+          {[SAVINGS, DUBAI, CARD, IN_CREDIT, CASH, LENT, SETTLED, OTHER, CLOSED].map((a) => (
             <AccountCard key={a.id} account={a} base="INR" density="tile" to="/accounts" />
           ))}
         </div>
       </Case>
-      <Case name="Hero: brand colours, a card-shaped credit card, plain cash, lent and other, a hidden balance, closed">
+      <Case name="Hero: brand colours, a card-shaped credit card, plain cash, owed and other, a hidden balance, closed">
         <div className="grid max-w-xl grid-cols-1 gap-4">
           {[
             SAVINGS,
@@ -216,6 +227,8 @@ export default function AccountCardGallery() {
             OVERDRAWN,
             CASH,
             LENT,
+            LENT_AED,
+            SETTLED,
             OTHER,
             HIDDEN,
             CLOSED,

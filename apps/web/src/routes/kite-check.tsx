@@ -20,7 +20,8 @@ import { Confirm } from '@/components/ui/confirm';
 import { Disclosure } from '@/components/ui/disclosure';
 import { GroupHeading } from '@/components/ui/grouped-list';
 import { Card } from '@/components/ui/misc';
-import { readKiteFragment, startKiteCheck, useCreateTrade, useKiteCompare } from '@/data';
+import { startKiteCheck, useCreateTrade, useKiteCompare } from '@/data';
+import { readKiteFragment } from '@/lib/kite-fragment';
 import { shortDate } from '@/lib/dates';
 
 export function KiteCheckPage() {

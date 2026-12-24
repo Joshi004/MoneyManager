@@ -13,6 +13,11 @@ async function categoryId(request: APIRequestContext, name: string): Promise<str
   return c.id;
 }
 
+async function accountId(request: APIRequestContext, name: string): Promise<string> {
+  const all = (await (await request.get('/api/accounts')).json()) as { id: string; name: string }[];
+  return all.find((a) => a.name === name)!.id;
+}
+
 async function account(request: APIRequestContext, data: Record<string, unknown>) {
   const res = await request.post('/api/accounts', {
     data: { currency: 'INR', openingDate: `${thisMonth()}-01`, ...data },
@@ -320,12 +325,23 @@ test('seed made-up data', async ({ request }) => {
     openingBalance: 2_40_000_00,
     openingDate: `${addMonth(month, -5)}-01`,
   });
-  await account(request, {
-    name: 'Lent to Ravi',
+  const ravi = await account(request, {
+    name: 'Ravi',
     type: 'lent',
     openingBalance: 50_000_00,
     openingDate: `${addMonth(month, -4)}-10`,
   });
+  // His last entry, which the open month's checklist shows (Phase 15d).
+  const lent = await request.post('/api/transactions', {
+    data: {
+      type: 'transfer',
+      accountId: savings,
+      counterAccountId: ravi,
+      amount: 5_000_00,
+      date: `${m4}-15`,
+    },
+  });
+  expect(lent.status(), await lent.text()).toBe(201);
   const priceDay = { date: day(new Date().getDate()) };
   // Held from four months back: the open month's checklist has prices (U14).
   const opened = `${addMonth(month, -4)}-05`;
@@ -387,6 +403,82 @@ test('seed made-up data', async ({ request }) => {
     { date: day(1), quantity: 25_000, price: 410_0000 },
     null,
   );
+
+  // Owed (Phase 15): rent paid ahead and a month of it used; an employer owing a hotel, with part
+  // of it paid back in one payment, and in AED too; a friend the owner owes; one settled.
+  const dubai = await accountId(request, 'Dubai Current');
+  const homes = await account(request, { name: 'Acme Homes', type: 'lent', currency: 'AED' });
+  const co = await account(request, { name: 'Test Co', type: 'lent' });
+  const coAed = await account(request, { name: 'Test Co', type: 'lent', currency: 'AED' });
+  const meera = await account(request, { name: 'Meera', type: 'lent' });
+  await account(request, { name: 'Old Flatmate', type: 'lent' });
+  const travel = await categoryId(request, 'Travel');
+  const owed: Array<Record<string, unknown>> = [
+    {
+      type: 'expense',
+      accountId: dubai,
+      amount: 3_000_00,
+      categoryId: rent,
+      date: day(4),
+      merchant: 'Harbour Realty',
+      part: { accountId: homes, amount: 2_000_00, note: 'Two months ahead' },
+    },
+    {
+      type: 'expense',
+      accountId: homes,
+      amount: 1_000_00,
+      categoryId: rent,
+      date: day(5),
+      merchant: 'Acme Homes',
+    },
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 5_400_00,
+      categoryId: travel,
+      date: day(3),
+      merchant: 'Skyline Hotel',
+      part: { accountId: co, amount: 5_400_00, note: null },
+    },
+    {
+      type: 'expense',
+      accountId: card,
+      amount: 1_200_00,
+      categoryId: await categoryId(request, 'Restaurants'),
+      date: day(5),
+      merchant: 'Night Kitchen',
+      part: { accountId: co, amount: 400_00, note: 'Team dinner' },
+    },
+    // Not into Everyday Savings: `statements-match` needs its balance to equal the statement's.
+    {
+      type: 'income',
+      accountId: await accountId(request, 'Wallet cash'),
+      amount: 10_000_00,
+      categoryId: salary,
+      date: day(5),
+      merchant: 'Test Co',
+      part: { accountId: co, amount: 4_200_00, note: null },
+    },
+    {
+      type: 'transfer',
+      accountId: dubai,
+      counterAccountId: coAed,
+      amount: 200_00,
+      date: day(4),
+    },
+    {
+      type: 'expense',
+      accountId: meera,
+      amount: 250_00,
+      categoryId: await categoryId(request, 'Coffee & snacks'),
+      date: day(4),
+      merchant: 'Bean There',
+    },
+  ];
+  for (const data of owed) {
+    const res = await request.post('/api/transactions', { data });
+    expect(res.status(), `${await res.text()} ${JSON.stringify(data)}`).toBe(201);
+  }
 
   // Budgets (U5): limits from this month, one Due at once and one in AED at a given rate.
   const limits: Array<Record<string, unknown>> = [

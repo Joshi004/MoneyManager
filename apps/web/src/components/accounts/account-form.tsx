@@ -201,6 +201,10 @@ export function AccountForm({
   const saving = create.isPending || update.isPending;
   // Cards on a bank or credit card account; shown on another type only to remove them.
   const showCards = CARD_ACCOUNT_TYPES.includes(form.type) || form.cards.length > 0;
+  // An Owed balance is a person or company: no bank details, unless some are there to remove.
+  const owed = form.type === 'lent';
+  const showBank = !owed || form.institution !== '' || form.last4 !== '';
+  const showNames = !owed || form.holderNames.length > 0;
   const setCard = (i: number, patch: Partial<CardRow>) =>
     set(
       'cards',
@@ -241,7 +245,7 @@ export function AccountForm({
               <Input
                 id="acc-name"
                 value={form.name}
-                placeholder="e.g. HDFC Savings"
+                placeholder={owed ? 'e.g. Ravi' : 'e.g. HDFC Savings'}
                 maxLength={60}
                 aria-invalid={Boolean(errors.name)}
                 onChange={(e) => set('name', e.target.value)}
@@ -255,6 +259,7 @@ export function AccountForm({
                 <NativeSelect
                   id="acc-type"
                   value={form.type}
+                  aria-describedby={owed ? 'acc-type-hint' : undefined}
                   onChange={(e) => set('type', e.target.value as AccountType)}
                 >
                   {ACCOUNT_TYPES.map((t) => (
@@ -284,36 +289,44 @@ export function AccountForm({
                 <FieldError>{errors.currency}</FieldError>
               </div>
             </div>
+            {owed ? (
+              <p id="acc-type-hint" className="text-footnote text-muted-foreground">
+                A person or company that owes you, or that you paid ahead. One for each currency.
+              </p>
+            ) : null}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="acc-inst">
-                  Institution <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <InstitutionInput
-                  id="acc-inst"
-                  value={form.institution}
-                  placeholder="e.g. HDFC"
-                  maxLength={60}
-                  onChange={(v) => set('institution', v)}
-                />
+            {showBank ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="acc-inst">
+                    Institution{' '}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <InstitutionInput
+                    id="acc-inst"
+                    value={form.institution}
+                    placeholder="e.g. HDFC"
+                    maxLength={60}
+                    onChange={(v) => set('institution', v)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="acc-last4">
+                    Last 4 digits{' '}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Input
+                    id="acc-last4"
+                    inputMode="numeric"
+                    value={form.last4}
+                    maxLength={4}
+                    aria-invalid={Boolean(errors.last4)}
+                    onChange={(e) => set('last4', e.target.value.replace(/\D/g, ''))}
+                  />
+                  <FieldError>{errors.last4}</FieldError>
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="acc-last4">
-                  Last 4 digits{' '}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Input
-                  id="acc-last4"
-                  inputMode="numeric"
-                  value={form.last4}
-                  maxLength={4}
-                  aria-invalid={Boolean(errors.last4)}
-                  onChange={(e) => set('last4', e.target.value.replace(/\D/g, ''))}
-                />
-                <FieldError>{errors.last4}</FieldError>
-              </div>
-            </div>
+            ) : null}
           </Section>
 
           {showCards ? (
@@ -393,51 +406,53 @@ export function AccountForm({
             </fieldset>
           ) : null}
 
-          <fieldset className="space-y-2" data-testid="account-names">
-            <legend className={LEGEND}>
-              Names on the account <span className="font-normal normal-case">(optional)</span>
-            </legend>
-            <p className="text-footnote text-muted-foreground">
-              As the bank prints them, so payments between your own accounts are spotted.
-            </p>
-            {form.holderNames.map((n, i) => (
-              <div key={i} className="flex gap-2">
-                <Input
-                  aria-label={`Name ${i + 1}`}
-                  value={n}
-                  maxLength={60}
-                  aria-invalid={Boolean(errors.holderNames)}
-                  onChange={(e) => setName(i, e.target.value)}
-                />
+          {showNames ? (
+            <fieldset className="space-y-2" data-testid="account-names">
+              <legend className={LEGEND}>
+                Names on the account <span className="font-normal normal-case">(optional)</span>
+              </legend>
+              <p className="text-footnote text-muted-foreground">
+                As the bank prints them, so payments between your own accounts are spotted.
+              </p>
+              {form.holderNames.map((n, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input
+                    aria-label={`Name ${i + 1}`}
+                    value={n}
+                    maxLength={60}
+                    aria-invalid={Boolean(errors.holderNames)}
+                    onChange={(e) => setName(i, e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label={`Remove name ${i + 1}`}
+                    onClick={() =>
+                      set(
+                        'holderNames',
+                        form.holderNames.filter((_, j) => j !== i),
+                      )
+                    }
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              ))}
+              <FieldError>{errors.holderNames}</FieldError>
+              {form.holderNames.length < 5 ? (
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  aria-label={`Remove name ${i + 1}`}
-                  onClick={() =>
-                    set(
-                      'holderNames',
-                      form.holderNames.filter((_, j) => j !== i),
-                    )
-                  }
+                  variant="outline"
+                  size="sm"
+                  onClick={() => set('holderNames', [...form.holderNames, ''])}
                 >
-                  <XIcon />
+                  <PlusIcon /> Add name
                 </Button>
-              </div>
-            ))}
-            <FieldError>{errors.holderNames}</FieldError>
-            {form.holderNames.length < 5 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => set('holderNames', [...form.holderNames, ''])}
-              >
-                <PlusIcon /> Add name
-              </Button>
-            ) : null}
-          </fieldset>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           <Section title="Starting point">
             <div className="grid grid-cols-2 gap-3">
@@ -468,7 +483,9 @@ export function AccountForm({
             <p className="text-footnote text-muted-foreground">
               {form.type === 'credit_card'
                 ? 'For a credit card, enter what you owe as a negative number, e.g. -5,000.'
-                : 'The balance at the start of the "as of" date. Transactions before that date are not allowed.'}
+                : owed
+                  ? 'What they owe you at the start of the "as of" date; with a minus, what you owe them.'
+                  : 'The balance at the start of the "as of" date. Transactions before that date are not allowed.'}
             </p>
           </Section>
 

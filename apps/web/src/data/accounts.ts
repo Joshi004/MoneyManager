@@ -4,6 +4,7 @@ import {
   currentMonth,
   overlayAccounts,
   monthsBetween,
+  withNewOwed,
   type Account,
   type AccountBalanceAt,
   type AccountCreate,
@@ -30,7 +31,10 @@ export type AccountWithBalance = Account & {
   rateDate?: string | null;
 };
 
-/** Balances include the entries that wait on this device (SPEC §7.4, v0.53). */
+/**
+ * Balances include the entries that wait on this device (SPEC §7.4, v0.53), and the Owed balances
+ * that those will create are there like any other.
+ */
 export function useAccounts() {
   const qc = useQueryClient();
   const ops = useOutboxOps();
@@ -43,7 +47,7 @@ export function useAccounts() {
   const at = waiting ? query.dataUpdatedAt : 0;
   const base = waiting ? cachedBase(qc) : '';
   const data = useMemo(
-    () => accounts && overlayAccounts(accounts, ops, at, base),
+    () => accounts && overlayAccounts(withNewOwed(accounts, ops, at), ops, at, base),
     [accounts, ops, at, base],
   );
   return withData(query, data);

@@ -26,14 +26,16 @@ test('step 2: add the four accounts', async ({ page }) => {
     opening: '-5,000',
   });
   await addAccount(page, { name: 'Mashreq', type: 'Bank', currency: 'AED', opening: '2,000' });
-  await addAccount(page, { name: 'Lent', type: 'Lent', currency: 'INR', opening: '0' });
+  await addAccount(page, { name: 'Lent', type: 'Owed', currency: 'INR', opening: '0' });
 
   await page.goto('/accounts');
   await expect(accountRow(page, 'HDFC')).toContainText('₹1,00,000');
   // A credit card reads what it owes as a positive amount (SPEC v0.40).
   await expect(accountRow(page, 'HDFC Card')).toContainText(/Outstanding\s*₹5,000/);
   await expect(accountRow(page, 'Mashreq')).toContainText(/AED\s?2,000/);
-  await expect(accountRow(page, 'Lent')).toContainText('₹0');
+  // An Owed balance at 0 is settled: collapsed at the end of its group (Phase 15).
+  await page.getByRole('button', { name: '1 settled' }).click();
+  await expect(accountRow(page, 'Lent')).toContainText('Settled');
 });
 
 test('step 3: a ₹450 Food expense on the card', async ({ page }) => {
@@ -79,6 +81,11 @@ test('step 6: Lend ₹1,000 moves money to Lent, spending unchanged', async ({ p
   await page.goto('/add');
   await page.getByRole('radio', { name: 'Transfer' }).click();
   await page.getByRole('button', { name: 'Lend' }).click();
+  // It asks who (Phase 15); the From account is the last one used.
+  const who = page.getByRole('dialog', { name: 'Lend to' });
+  await who.getByRole('option', { name: 'Lent' }).click();
+  await expect(who).toBeHidden();
+  await expect(accountChip(page, 'To')).toContainText('Lent');
   await page.getByLabel('Amount').fill('1,000');
   await page.getByRole('button', { name: 'Add transfer' }).click();
   await expectToast(page, 'Added');

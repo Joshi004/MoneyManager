@@ -9,7 +9,7 @@ export async function expectToast(page: Page, text: string | RegExp) {
 
 export interface NewAccount {
   name: string;
-  type: 'Bank' | 'Credit card' | 'Wallet' | 'Cash' | 'Lent' | 'Other';
+  type: 'Bank' | 'Credit card' | 'Wallet' | 'Cash' | 'Owed' | 'Other';
   currency: string;
   opening: string;
 }

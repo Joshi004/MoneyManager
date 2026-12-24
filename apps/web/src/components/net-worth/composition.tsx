@@ -78,7 +78,7 @@ export function Composition({
           Assets <Money minor={assets} currency={base} format="whole" className="text-foreground" />
           {owed > 0 ? (
             <>
-              {' · '}Owed{' '}
+              {' · '}Debt{' '}
               <Money minor={owed} currency={base} format="whole" className="text-foreground" />
             </>
           ) : null}

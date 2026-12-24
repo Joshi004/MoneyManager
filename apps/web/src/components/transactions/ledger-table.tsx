@@ -4,10 +4,10 @@ import { useId, type MouseEvent } from 'react';
 import { Link, type To } from 'react-router';
 import { CategoryIcon } from '@/components/category-icon';
 import { AccountName, RowMark } from '@/components/transaction-row';
-import { useEntryState, useInstruments, type AccountWithBalance } from '@/data';
+import { useEntryState, useInstruments, useTransaction, type AccountWithBalance } from '@/data';
 import { dayLabel, eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
-import { rowInstrument, rowParts, secondaryText } from '@/lib/transaction-row';
+import { opensId, owedText, rowInstrument, rowParts, secondaryText } from '@/lib/transaction-row';
 import { dayTotal, type LedgerDay, type ListMeasure, type ListSort } from '@/lib/transactions-list';
 import { cn } from '@/lib/utils';
 
@@ -57,6 +57,7 @@ export function LedgerTable({
   isLocked,
   selectedId,
   links,
+  pageAccountId,
 }: {
   days: LedgerDay<Transaction>[];
   /** The list sorted by amount (used when `sort` is `amount`). */
@@ -70,19 +71,26 @@ export function LedgerTable({
   isLocked: (date: string) => boolean;
   selectedId: string;
   links: LedgerRowLinks;
+  /** The Owed balance the list is filtered by: rows show what each entry did to it (v0.63). */
+  pageAccountId?: string | undefined;
 }) {
-  const row = (t: Transaction, showDate: boolean) => (
-    <LedgerRow
-      key={t.id}
-      txn={t}
-      accounts={accounts}
-      categories={categories}
-      locked={isLocked(t.date)}
-      showDate={showDate}
-      selected={t.id === selectedId}
-      links={links}
-    />
-  );
+  const row = (t: Transaction, showDate: boolean) => {
+    const props: LedgerRowProps = {
+      txn: t,
+      accounts,
+      categories,
+      locked: isLocked(t.date),
+      showDate,
+      selected: opensId(t) === selectedId,
+      links,
+      pageAccountId,
+    };
+    return t.partOfId ? (
+      <LinkedLedgerRow key={t.id} {...props} />
+    ) : (
+      <LedgerRow key={t.id} {...props} />
+    );
+  };
   return (
     <div className="@container" data-testid="ledger-table">
       <div className={cn(GRID, 'rounded-2xl border bg-card pb-1 text-sm')}>
@@ -194,9 +202,28 @@ function LedgerDayGroup({
   );
 }
 
+interface LedgerRowProps {
+  txn: Transaction;
+  accounts: readonly AccountWithBalance[];
+  categories: readonly Category[];
+  locked: boolean;
+  showDate: boolean;
+  selected: boolean;
+  links: LedgerRowLinks;
+  pageAccountId: string | undefined;
+  /** A linked entry's payment: how much it was in all. */
+  payment?: Transaction | undefined;
+}
+
+function LinkedLedgerRow(props: LedgerRowProps) {
+  const payment = useTransaction(opensId(props.txn)).data;
+  return <LedgerRow {...props} payment={payment} />;
+}
+
 /**
- * One row: a link to the list with `txn=<id>` (the pane opens beside the table). The cells read
- * `rowParts` (lib/transaction-row.ts), as the phone's row does, and keep its test ids.
+ * One row: a link to the list with `txn=<id>` (the pane opens beside the table; a linked entry
+ * opens its payment). The cells read `rowParts` (lib/transaction-row.ts), as the phone's row does,
+ * and keep its test ids.
  */
 function LedgerRow({
   txn,
@@ -206,40 +233,35 @@ function LedgerRow({
   showDate,
   selected,
   links,
-}: {
-  txn: Transaction;
-  accounts: readonly AccountWithBalance[];
-  categories: readonly Category[];
-  locked: boolean;
-  showDate: boolean;
-  selected: boolean;
-  links: LedgerRowLinks;
-}) {
+  pageAccountId,
+  payment,
+}: LedgerRowProps) {
   const money = useMoney();
-  const entry = useEntryState(txn.id);
+  const id = opensId(txn);
+  const entry = useEntryState(id);
   const instruments = useInstruments({
     enabled: txn.instrumentId !== null || txn.folioId !== null,
   });
   const instrument = rowInstrument(txn, instruments.data);
-  const row = rowParts(txn, { accounts, categories, instrument });
+  const row = rowParts(txn, { accounts, categories, instrument, pageAccountId, payment });
   const TypeIcon = row.typeIcon ? TYPE_ICON[row.typeIcon] : null;
   const amount = row.amount ? money(row.amount.minor, row.amount.currency) : '?';
   const secondary = secondaryText(row.secondary, money);
   const time = txn.occurredAt ? eventTime(txn.occurredAt, txn.utcOffset) : null;
-  // A dividend names the instrument that paid it; then the note.
-  const extra = [row.kind === 'category' ? instrument?.name : null, txn.note]
+  // A dividend names the instrument that paid it, an owed part who was paid; then the note.
+  const extra = [row.kind === 'category' ? instrument?.name : null, row.merchant, row.note]
     .filter(Boolean)
     .join(' · ');
 
   return (
     <Link
-      to={links.to(txn.id)}
+      to={links.to(id)}
       replace={links.replace}
       state={links.state}
       preventScrollReset
-      onClick={(e) => links.onClick(e, txn.id)}
+      onClick={(e) => links.onClick(e, id)}
       data-testid="txn-row"
-      data-txn-id={txn.id}
+      data-txn-id={id}
       aria-current={selected ? 'true' : undefined}
       className={cn(
         SPAN,
@@ -267,29 +289,36 @@ function LedgerRow({
         ) : (
           <CategoryIcon category={row.category} all={categories} size={32} />
         )}
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-medium" data-testid="row-title">
-            {row.title}
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium" data-testid="row-title">
+              {row.title}
+            </span>
+            <RowMark entry={entry} locked={locked} />
+            {extra ? <span className="truncate text-muted-foreground">{extra}</span> : null}
+            {txn.source === 'import' ? (
+              <span
+                className="shrink-0 rounded bg-secondary px-1.5 text-xs text-muted-foreground"
+                data-testid="txn-imported"
+              >
+                Imported
+              </span>
+            ) : null}
+            {txn.labels.map((l) => (
+              <span
+                key={l.id}
+                className="shrink-0 rounded-full border px-2 text-xs text-muted-foreground"
+                data-testid="txn-label"
+              >
+                {l.name}
+              </span>
+            ))}
           </span>
-          <RowMark entry={entry} locked={locked} />
-          {extra ? <span className="truncate text-muted-foreground">{extra}</span> : null}
-          {txn.source === 'import' ? (
-            <span
-              className="shrink-0 rounded bg-secondary px-1.5 text-xs text-muted-foreground"
-              data-testid="txn-imported"
-            >
-              Imported
+          {row.owed ? (
+            <span className="truncate text-xs text-muted-foreground" data-testid="row-owed">
+              {owedText(row.owed, money)}
             </span>
           ) : null}
-          {txn.labels.map((l) => (
-            <span
-              key={l.id}
-              className="shrink-0 rounded-full border px-2 text-xs text-muted-foreground"
-              data-testid="txn-label"
-            >
-              {l.name}
-            </span>
-          ))}
         </span>
       </span>
 

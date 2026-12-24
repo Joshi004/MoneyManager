@@ -6,15 +6,12 @@ import {
   detailsSummary,
   draftFromForm,
   draftState,
-  duplicateDetail,
-  duplicateText,
   editState,
   isForeign,
   lastAccountKind,
   newState,
   refundHref,
   settleCurrency,
-  typeAndAccounts,
   withCurrency,
 } from './transaction-form';
 
@@ -92,7 +89,7 @@ describe('newState', () => {
       'hdfc',
     );
   });
-  it('ignores a bad type or date and skips Lent as the usual account', () => {
+  it('ignores a bad type or date and skips an Owed balance as the usual account', () => {
     const f = newState(ACCOUNTS, new URLSearchParams('type=gift&date=2026-02-30'), noLast);
     expect(f.type).toBe('expense');
     expect(f.date).toBe(todayLocal());
@@ -120,6 +117,59 @@ describe('newState', () => {
     expect(
       newState(ACCOUNTS, new URLSearchParams('toAccountId=card'), noLast).counterAccountId,
     ).toBe('');
+  });
+});
+
+describe('?amount= (SPEC §6.2 *Owed*, v0.63)', () => {
+  const OWED = [
+    ...ACCOUNTS,
+    { id: 'acme', type: 'lent' as const, currency: 'AED' },
+    { id: 'ravi', type: 'lent' as const, currency: 'USD' },
+  ];
+  const open = (query: string) => newState(OWED, new URLSearchParams(query), () => 'hdfc');
+  it('Got paid back and Use for an expense: in the currency of the balance', () => {
+    expect(open('type=transfer&accountId=acme&toAccountId=mashreq&amount=42050')).toMatchObject({
+      accountId: 'acme',
+      counterAccountId: 'mashreq',
+      amount: '420.50',
+    });
+    expect(
+      open('type=expense&accountId=acme&categoryId=c1&merchant=Rent&amount=200000'),
+    ).toMatchObject({ accountId: 'acme', categoryId: 'c1', merchant: 'Rent', amount: '2000.00' });
+  });
+  it('Pay back: from an account in the balance’s currency', () => {
+    expect(open('type=transfer&toAccountId=acme&amount=5000')).toMatchObject({
+      accountId: 'mashreq',
+      counterAccountId: 'acme',
+      amount: '50.00',
+      counterAmount: '',
+    });
+  });
+  it('Pay back: never from a credit card, even the only one before the bank', () => {
+    const card = { id: 'adcb', type: 'credit_card' as const, currency: 'AED' };
+    const q = new URLSearchParams('type=transfer&toAccountId=acme&amount=5000');
+    expect(newState([card, ...OWED], q, () => 'hdfc').accountId).toBe('mashreq');
+  });
+  it('Pay back without one: it is what arrives', () => {
+    expect(open('type=transfer&toAccountId=ravi&amount=5000')).toMatchObject({
+      accountId: 'hdfc',
+      counterAccountId: 'ravi',
+      amount: '',
+      counterAmount: '50.00',
+    });
+  });
+  it('Lend more: the last account used, no amount', () => {
+    expect(open('type=transfer&toAccountId=acme')).toMatchObject({
+      accountId: 'hdfc',
+      amount: '',
+      counterAmount: '',
+    });
+  });
+  it('ignores a bad amount, and one of an account that can’t be used', () => {
+    for (const amount of ['0', '-5', '1.5', 'x', '']) {
+      expect(open(`accountId=hdfc&amount=${amount}`).amount).toBe('');
+    }
+    expect(open('accountId=gone&amount=5000')).toMatchObject({ amount: '', counterAmount: '' });
   });
 });
 
@@ -256,6 +306,54 @@ describe('editState', () => {
   });
 });
 
+describe('editState with an owed part (SPEC §6.2 *Owed*)', () => {
+  const accounts = [
+    ...ACCOUNTS,
+    { id: 'acme', name: 'Acme Homes', type: 'lent' as const, currency: 'AED', balance: 200_00 },
+  ];
+  const aed = {
+    accountId: 'mashreq',
+    currency: 'AED',
+    amount: 300_00,
+    originalAmount: null,
+    originalCurrency: null,
+    amountIsEstimate: false,
+  };
+  const part = {
+    id: 'link',
+    accountId: 'acme',
+    amount: 200_00,
+    currency: 'AED',
+    baseAmount: null,
+    note: 'Deposit',
+  };
+  it('reads the part back, with the linked entry’s id', () => {
+    expect(editState(saved({ ...aed, part }), accounts).part).toEqual({
+      id: 'link',
+      newId: expect.any(String),
+      person: 'Acme Homes',
+      amount: '200.00',
+      note: 'Deposit',
+    });
+    expect(editState(saved(aed), accounts).part).toBeNull();
+  });
+  it('all of an expense goes on following its amount; an income’s part stays as it is', () => {
+    const all = { ...part, amount: 300_00 };
+    expect(editState(saved({ ...aed, part: all }), accounts).part?.amount).toBe('');
+    expect(editState(saved({ ...aed, type: 'income', part }), accounts).part?.amount).toBe(
+      '200.00',
+    );
+  });
+  it('a repayment that brought more than they owed was answered already', () => {
+    const repaid = (amount: number) =>
+      saved({ ...aed, type: 'transfer', accountId: 'acme', counterAccountId: 'mashreq', amount });
+    // Without the 500 they owed 420: 80 was kept as theirs.
+    const now = accounts.map((a) => (a.id === 'acme' ? { ...a, balance: -80_00 } : a));
+    expect(editState(repaid(500_00), now).rest).toBe('theirs');
+    expect(editState(repaid(100_00), accounts).rest).toBe('');
+  });
+});
+
 describe('draftState', () => {
   const draft: InboxDraft = {
     type: 'expense',
@@ -355,88 +453,5 @@ describe('draftFromForm (SPEC §6.7, v0.62)', () => {
       counterAccountId: null,
       amount: null,
     });
-  });
-});
-
-describe('duplicateText (SPEC §6.2, v0.47)', () => {
-  const accounts = [
-    { id: 'bank', name: 'HDFC Bank' },
-    { id: 'card', name: 'Axis Card' },
-  ];
-  const categories = [
-    { id: 'food', name: 'Food', parentId: null },
-    { id: 'groceries', name: 'Groceries', parentId: 'food' },
-  ] as unknown as Parameters<typeof duplicateText>[1]['categories'];
-  const money = (minor: number, currency: string) => `${currency} ${minor / 100}`;
-  const t = {
-    type: 'expense' as const,
-    merchant: 'Swiggy',
-    categoryId: 'groceries',
-    accountId: 'card',
-    counterAccountId: null,
-    amount: 45000,
-    currency: 'INR',
-    date: '2026-12-21',
-  };
-  const text = (over: Partial<typeof t> | Record<string, unknown>) =>
-    duplicateText({ ...t, ...over } as typeof t, { accounts, categories }, money, '2026-12-22');
-
-  it('names the merchant, the amount and the day', () => {
-    expect(text({})).toBe('Swiggy · INR 450 · Yesterday');
-    expect(text({ date: '2026-12-18' })).toBe('Swiggy · INR 450 · Fri 18 Dec');
-  });
-  it('falls back to the category path, a transfer to its accounts, a trade to its type', () => {
-    expect(text({ merchant: ' ' })).toBe('Food › Groceries · INR 450 · Yesterday');
-    expect(text({ merchant: null, categoryId: null })).toBe('Uncategorized · INR 450 · Yesterday');
-    expect(
-      text({ type: 'transfer', merchant: null, accountId: 'bank', counterAccountId: 'card' }),
-    ).toBe('HDFC Bank → Axis Card · INR 450 · Yesterday');
-    expect(text({ type: 'investment', merchant: null, categoryId: null })).toBe(
-      'Invest · INR 450 · Yesterday',
-    );
-  });
-});
-
-describe('duplicateDetail (SPEC §6.7, v0.62)', () => {
-  const names = {
-    accounts: [
-      { id: 'bank', name: 'HDFC Bank' },
-      { id: 'card', name: 'Axis Card' },
-    ],
-    categories: [],
-  };
-  const money = (minor: number, currency: string) => `${currency} ${minor / 100}`;
-  const t = {
-    type: 'expense' as const,
-    merchant: 'Swiggy',
-    categoryId: null,
-    accountId: 'card',
-    counterAccountId: null,
-    amount: 45000,
-    currency: 'INR',
-    date: '2026-12-21',
-  };
-  const text = (over: Partial<Parameters<typeof duplicateDetail>[0]>) =>
-    duplicateDetail({ ...t, ...over }, names, money, '2026-12-22');
-
-  it('names the date, the type, the accounts and the amount', () => {
-    expect(text({})).toBe('Yesterday · Expense · Swiggy · Axis Card · INR 450');
-    expect(
-      text({ type: 'transfer', merchant: null, accountId: 'bank', counterAccountId: 'card' }),
-    ).toBe('Yesterday · Transfer · HDFC Bank → Axis Card · INR 450');
-  });
-  it('names the type and the accounts alone, for the question', () => {
-    expect(typeAndAccounts(t, names.accounts)).toBe('Expense · Axis Card');
-    expect(
-      typeAndAccounts(
-        { type: 'transfer', accountId: 'bank', counterAccountId: 'card' },
-        names.accounts,
-      ),
-    ).toBe('Transfer · HDFC Bank → Axis Card');
-  });
-  it("doesn't repeat a trade's type", () => {
-    expect(text({ type: 'investment', merchant: null })).toBe(
-      'Yesterday · Invest · Axis Card · INR 450',
-    );
   });
 });

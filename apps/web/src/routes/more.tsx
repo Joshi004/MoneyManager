@@ -139,7 +139,7 @@ export function MorePage() {
           onClick={() => {
             // Offline, or with an entry to decide on, the sheet says what waits.
             if (!online || refused > 0) setSyncSheet(true);
-            else if (!fetching) void refresh();
+            else void refresh();
           }}
           icon={<Tile icon={RefreshCwIcon} spin={fetching} />}
           title="Sync now"

@@ -25,7 +25,7 @@ export const CLASS_LABEL: Record<WealthClass, string> = {
   cash: 'Cash',
   stocks: 'Stocks',
   funds: 'Mutual funds',
-  lent: 'Lent',
+  lent: 'Owed',
   other: 'Other assets',
   debt: 'Card debt',
 };

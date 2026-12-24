@@ -10,18 +10,18 @@
  * - The hooks lay `useOutboxOps()` over the cached answers.
  */
 import {
+  addAgain,
   classifyAnswer,
   discardOp,
   dropSent,
   endsRun,
   foldOp,
-  inputFromRow,
+  followOwed,
   isGone,
   isHandledElsewhere,
   needsAttention,
   neverAttempted,
   newId,
-  newOp,
   nextDueAt,
   nextOp,
   nowIso,
@@ -30,6 +30,7 @@ import {
   retryOp,
   settleOp,
   startAttempt,
+  type Account,
   type OutboxAnswer,
   type OutboxOp,
 } from '@mm/core';
@@ -426,16 +427,10 @@ export async function withdrawEntry(id: string): Promise<boolean> {
 export const addAsNew = (opId: string) =>
   changeAndSend((current) =>
     current.map((op) => {
-      if (op.opId !== opId || !isGone(op) || !op.row) return op;
-      const id = newId();
-      return newOp({
-        opId: newId(),
-        kind: 'create',
-        entityId: id,
-        createdAt: nowIso(),
-        body: { ...inputFromRow(op.row), id },
-        row: { ...op.row, id },
-      });
+      const { row } = op;
+      if (op.opId !== opId || !isGone(op) || !row) return op;
+      const ids = { opId: newId(), id: newId(), partId: newId(), createdAt: nowIso() };
+      return addAgain({ ...op, row }, ids);
     }),
   );
 
@@ -450,14 +445,21 @@ async function warm(): Promise<void> {
   await dropContained();
 }
 
-/** Drop the sent operations that the data on this device contains. */
+/**
+ * Drop the sent operations that the data on this device contains. What still waits for a new Owed
+ * balance uses the one the server had under that name.
+ */
 async function dropContained(): Promise<void> {
   if (!client) return;
   const fetchedAt = ledgerFetchedAt(client);
   const inboxAt = client.getQueryState(keys.inbox)?.dataUpdatedAt ?? 0;
-  if (dropSent(ops, fetchedAt, inboxAt).length === ops.length) return;
+  const accounts = client.getQueryData<Account[]>(keys.accounts) ?? [];
+  const edit = (current: OutboxOp[]) =>
+    followOwed(dropSent(current, fetchedAt, inboxAt), accounts);
+  const next = edit(ops);
+  if (next.length === ops.length && next.every((op, i) => op === ops[i])) return;
   // If it can't be stored now, the next time does it.
-  await change((current) => dropSent(current, fetchedAt, inboxAt)).catch(() => {});
+  await change(edit).catch(() => {});
 }
 
 function warmSoon(): void {

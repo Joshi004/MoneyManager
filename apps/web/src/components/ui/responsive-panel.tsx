@@ -199,9 +199,12 @@ export function PanelContent({
   className,
   children,
   initialFocus,
+  finalFocus,
 }: React.ComponentProps<'div'> & {
   /** The element focused on opening (default: the first one that takes focus). */
   initialFocus?: React.RefObject<HTMLElement | null>;
+  /** False: whoever opened it moves the focus itself (default: back to what had it before). */
+  finalFocus?: boolean;
 }) {
   const { mode, detents, expand, asking, setAsking, discard } = usePanel();
 
@@ -237,6 +240,7 @@ export function PanelContent({
           <Drawer.Popup
             data-panel="sheet"
             {...(initialFocus ? { initialFocus } : {})}
+            {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(
               SHEET_POPUP,
               snapping
@@ -273,6 +277,7 @@ export function PanelContent({
       <BaseDialog.Popup
         data-panel={mode}
         {...(initialFocus ? { initialFocus } : {})}
+        {...(finalFocus === undefined ? {} : { finalFocus })}
         className={cn(
           'fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain bg-popover text-popover-foreground outline-none',
           mode === 'side'

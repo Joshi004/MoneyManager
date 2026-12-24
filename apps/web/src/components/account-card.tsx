@@ -33,7 +33,9 @@ export type AccountCardDensity = 'row' | 'tile' | 'hero';
 /**
  * One account, drawn the same way wherever accounts appear (UX_PLAN U10.1, SPEC §6.1 v0.40): its
  * logo, name, institution and last 4 digits, and its balance in its own currency with the
- * base-currency value under a foreign one; a credit card shows "Outstanding ₹X" (or "In credit").
+ * base-currency value under a foreign one; a credit card shows "Outstanding ₹X" (or "In credit"),
+ * an Owed balance "Owes you AED 200.00", "You owe AED 50.00" or "Settled" (v0.63), without the
+ * institution and digits it doesn't have.
  * - `row`: a `GroupedList` row (lists and pickers); `selected` draws a picker's check, `current`
  *   marks the account shown beside the list.
  * - `tile`: a bordered card for grids.
@@ -86,7 +88,7 @@ export function AccountCard({
     <Row
       icon={<InstitutionLogo account={account} size={32} />}
       title={<span className={cn(closed && 'text-muted-foreground')}>{account.name}</span>}
-      detail={accountDetail(account, { type: showType }) || undefined}
+      detail={accountDetail(account, { type: showType, base: baseCurrency }) || undefined}
       chevron={selected === undefined ? undefined : false}
       {...(to ? { to } : {})}
       {...(onClick ? { onClick } : {})}
@@ -110,7 +112,7 @@ export function AccountCard({
 /**
  * The amount block: "Outstanding" over a card's figure, the native balance (a negative bank
  * balance in red), and "≈ ₹…" in the base currency under a foreign one ("No rate yet" without a
- * rate). Nothing for an account whose balance is hidden.
+ * rate). Nothing for an account whose balance is hidden, nor for a settled Owed balance in a list.
  */
 export function AccountAmount({
   account,
@@ -129,6 +131,11 @@ export function AccountAmount({
   if (account.hideBalance) return null;
   const amount = accountAmount(account);
   const isCard = account.type === 'credit_card';
+  const owed = account.type === 'lent';
+  const settled = owed && account.balance === 0;
+  // A row and a tile have the word under the name (`accountDetail`): "Test Co, Owes you AED 200".
+  if (settled && size !== 'hero') return null;
+  const word = owed && size !== 'hero' ? null : amount.label;
   const foreign = account.currency !== base;
   const secondary = cn(
     size === 'hero' ? 'text-footnote' : 'text-caption',
@@ -142,30 +149,50 @@ export function AccountAmount({
         size === 'hero' ? 'items-start' : 'items-end text-right',
       )}
     >
-      {amount.label ? <span className={secondary}>{amount.label}</span> : null}
-      <span
-        className={cn(
-          size === 'row' && 'font-medium',
-          size === 'tile' && 'text-title font-semibold',
-          size === 'hero' && 'text-large-title font-bold tracking-tight',
-        )}
-      >
-        <Money
-          minor={amount.minor}
-          currency={account.currency}
+      {word ? (
+        <span
+          className={
+            owed
+              ? cn(settled ? 'text-large-title' : 'text-title', 'font-semibold tracking-tight')
+              : secondary
+          }
+        >
+          {word}
+        </span>
+      ) : null}
+      {settled ? null : (
+        <span
           className={cn(
-            muted && 'text-muted-foreground',
-            !onBrand && !muted && amount.label === null && amount.minor < 0 && 'text-destructive',
+            size === 'row' && 'font-medium',
+            size === 'tile' && 'text-title font-semibold',
+            size === 'hero' && 'text-large-title font-bold tracking-tight',
           )}
-        />
-      </span>
-      {foreign ? (
+        >
+          <Money
+            minor={amount.minor}
+            currency={account.currency}
+            className={cn(
+              muted && 'text-muted-foreground',
+              !onBrand && !muted && amount.label === null && amount.minor < 0 && 'text-destructive',
+            )}
+          />
+        </span>
+      )}
+      {foreign && !settled ? (
         <span className={secondary}>
           {account.baseBalance == null ? (
             'No rate yet'
           ) : (
             <>
-              ≈ <Money minor={cardAmount(isCard, account.baseBalance).minor} currency={base} />
+              ≈{' '}
+              <Money
+                minor={
+                  owed
+                    ? Math.abs(account.baseBalance)
+                    : cardAmount(isCard, account.baseBalance).minor
+                }
+                currency={base}
+              />
             </>
           )}
         </span>
@@ -190,7 +217,7 @@ function TileCard({
   className: string | undefined;
 }) {
   const closed = account.status === 'closed';
-  const detail = accountDetail(account);
+  const detail = accountDetail(account, { base });
   const body = (
     <>
       <span className="flex items-start justify-between gap-2">
@@ -275,7 +302,7 @@ function HeroCard({ account, base }: { account: CardAccount; base: string }) {
             !brand && 'text-muted-foreground',
           )}
         >
-          {account.institution?.trim()}
+          {account.type === 'lent' ? null : account.institution?.trim()}
         </span>
         <span className={badge}>{ACCOUNT_TYPE_LABEL[account.type]}</span>
         {closed ? <span className={badge}>Closed</span> : null}
@@ -286,7 +313,7 @@ function HeroCard({ account, base }: { account: CardAccount; base: string }) {
         >
           {account.name}
         </span>
-        {account.last4 ? (
+        {account.last4 && account.type !== 'lent' ? (
           <span className={cn('shrink-0 tabular-nums', !brand && 'text-muted-foreground')}>
             ··{account.last4}
           </span>

@@ -30,6 +30,8 @@ const world = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(),
   /** Messages the server has as decided. */
   decided: new Set<string>(),
+  /** The server's accounts besides the bank. */
+  owed: [] as object[],
 }));
 
 vi.mock('idb-keyval', () => {
@@ -65,7 +67,7 @@ vi.mock('./api', async (original) => {
         if (path === '/transactions') {
           return [...world.rows.values()].filter((t) => t.deletedAt === null);
         }
-        return path === '/accounts' ? [ACCOUNT] : [];
+        return path === '/accounts' ? [ACCOUNT, ...world.owed] : [];
       }
       const about = options.body as { messageIds?: string[]; transaction?: TransactionCreate };
       const messageIds = about?.messageIds ?? [];
@@ -189,6 +191,7 @@ beforeEach(() => {
   Object.assign(world, { disk: undefined, diskFails: false, answers: [], writes: [], reads: [] });
   world.rows.clear();
   world.decided.clear();
+  world.owed = [];
   held = false;
   channels = [];
   events = new EventTarget();
@@ -579,6 +582,67 @@ describe('Confirm and Ignore', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(stored()).toEqual([]);
     expect(world.reads).toContain('/inbox');
+  });
+});
+
+describe('an Owed balance made here (SPEC §6.2)', () => {
+  const RAVI = { id: 'ravi-here', name: 'Ravi', currency: 'INR' };
+  const owedBy = (accountId: string) => ({ part: { accountId, amount: 200_00 } });
+  /** Save as the forms do (data/transactions.ts `createEntry`). */
+  async function add(tab: Awaited<ReturnType<typeof openTab>>, input: TransactionCreate) {
+    const { newEntry } = await import('./transactions');
+    const food = { id: 'food', kind: 'expense', archivedAt: null, deletedAt: null };
+    tab.client.setQueryData(keys.categories, [food]);
+    const { input: body, row, check } = newEntry(tab.client, input);
+    return tab.saveOp(op({ kind: 'create', entityId: body.id!, body, row }), check);
+  }
+  const bodies = () => stored().map((o) => o.body as TransactionCreate);
+
+  it('goes with each entry that uses it, so they arrive after the first is discarded', async () => {
+    const tab = await openTab();
+    await online(false);
+    await add(tab, { ...entry('a'), ...owedBy(RAVI.id), newOwed: RAVI });
+    await add(tab, { ...entry('b'), ...owedBy(RAVI.id) });
+    expect(bodies().map((b) => b.newOwed)).toEqual([RAVI, RAVI]);
+    const parts = bodies().map((b) => b.part!.id);
+    expect(new Set(parts).size).toBe(2);
+    expect(stored().map((o) => o.row!.part!.id)).toEqual(parts);
+    await tab.discardEntry(stored()[0]!.opId);
+    expect(bodies()).toMatchObject([{ id: 'b', newOwed: RAVI }]);
+    await online(true);
+    expect(world.writes).toEqual(['POST b']);
+    expect(stored()).toEqual([]);
+  });
+
+  it('what still waits follows the balance the server had under that name', async () => {
+    const tab = await openTab();
+    await online(false);
+    await add(tab, { ...entry('a'), ...owedBy(RAVI.id), newOwed: RAVI });
+    await add(tab, { ...entry('b'), ...owedBy(RAVI.id) });
+    world.owed = [{ ...ACCOUNT, id: 'ravi-there', name: 'ravi', type: 'lent', openingBalance: 0 }];
+    world.answers = ['ok', { status: 409, code: 'CONFLICT', message: 'Locked' }];
+    await online(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(stored()).toMatchObject([
+      {
+        entityId: 'b',
+        state: 'rejected',
+        body: { part: { accountId: 'ravi-there' } },
+        row: { part: { accountId: 'ravi-there' } },
+      },
+    ]);
+  });
+
+  it('"Add as new" gives the linked entry a new id too', async () => {
+    const tab = await openTab();
+    await online(false);
+    const before = { ...row({ ...entry('gone'), part: { id: 'part', ...owedBy('x').part } }) };
+    await tab.saveOp(updateOp(before, { ...entry('gone'), note: 'mine' }));
+    await online(true);
+    await tab.addAsNew(stored()[0]!.opId);
+    const again = world.rows.get(String(saved()[0]))!;
+    expect(again).toMatchObject({ note: 'mine', part: { accountId: 'x', amount: 200_00 } });
+    expect((again.part as { id: string }).id).not.toBe('part');
   });
 });
 

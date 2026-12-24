@@ -4,7 +4,7 @@ import { SwipeRow } from '@/components/swipe-row';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
 import { formatDateTime } from '@/lib/dates';
-import { CHANNEL_LABEL } from '@/lib/inbox-ui';
+import { CHANNEL_LABEL } from '@/lib/channel-label';
 
 /**
  * Messages no template reads (SPEC §6.7; UX_PLAN U8.8): promotions, OTPs and new formats,

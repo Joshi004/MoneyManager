@@ -6,6 +6,7 @@
 import {
   formatQuantity,
   scaledToDecimal,
+  storedRows,
   toDecimalString,
   type Account,
   type Category,
@@ -77,8 +78,13 @@ export const TRANSACTION_COLUMNS = [
   'Status',
   'Adjustment',
   'Id',
+  'Part of',
 ] as const;
 
+/**
+ * The transactions file. A payment with somebody else's part (SPEC §6.2 *Owed*) is the two rows it
+ * is stored as, so sums over the file equal the app's; "Part of" names the payment of the linked one.
+ */
 export function transactionsCsv(
   txns: readonly Transaction[],
   accounts: readonly Pick<Account, 'id' | 'name' | 'currency'>[],
@@ -91,7 +97,7 @@ export function transactionsCsv(
   const category = new Map(categories.map((c) => [c.id, c]));
   const instrument = new Map(instruments.map((i) => [i.id, i.name]));
   const platform = new Map(instruments.flatMap((i) => i.folios.map((f) => [f.id, f.platform])));
-  const rows = txns.map((t) => {
+  const rows = txns.flatMap(storedRows).map((t) => {
     const to = t.counterAccountId ? account.get(t.counterAccountId) : undefined;
     const c = t.categoryId ? category.get(t.categoryId) : undefined;
     const parent = c?.parentId ? category.get(c.parentId) : undefined;
@@ -121,6 +127,7 @@ export function transactionsCsv(
       t.status,
       t.isAdjustment ? 'yes' : 'no',
       t.id,
+      t.partOfId ?? null,
     ] satisfies Cell[];
   });
   return toCsv(TRANSACTION_COLUMNS, rows);

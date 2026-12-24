@@ -13,17 +13,26 @@ import { InstitutionLogo } from '@/components/institution-logo';
 import { FieldError } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useAccounts, useSaveSnapshots, type AccountWithBalance } from '@/data';
+import {
+  useAccounts,
+  useCategories,
+  useSaveSnapshots,
+  useTransactions,
+  type AccountWithBalance,
+} from '@/data';
 import { accountDetail } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import {
   actualFromInput,
+  balanceRows,
+  balanceText,
   closeHref,
   differenceText,
   importHref,
   inputFromActual,
   isCardRow,
+  lastEntryText,
   shownBalance,
 } from '@/lib/month-close';
 import { scrollToSection } from '@/lib/month-close-view';
@@ -31,20 +40,18 @@ import { useRowSave } from '@/lib/use-row-save';
 import { CoveredGapNote } from './covered-gap';
 import { CloseSectionShell } from './section-shell';
 
-/** The rows that need (or have) an actual balance: open at the month's end, or already entered. */
-const balanceRows = (detail: LiveMonthDetail) =>
-  detail.tally.accounts.filter((r) => r.openAtMonthEnd || r.actual !== null);
-
 /**
  * Balances (UX_PLAN U14.2): one question per account, "does it match?". Matches saves the
  * expected balance at once; a typed one saves on Enter or when the field is left, with the
- * difference shown while typing; All remaining match saves every row still without a balance.
+ * difference shown while typing; All remaining match saves every row still without a balance. An
+ * Owed balance has no statement (SPEC §6.4, v0.63): it is filled from the app, with its last entry,
+ * and Change enters another figure.
  */
 export function BalanceSection({ detail }: { detail: LiveMonthDetail }) {
   const save = useSaveSnapshots(detail.month);
   const accounts = useAccounts();
   const byId = new Map((accounts.data ?? []).map((a) => [a.id, a]));
-  const rows = balanceRows(detail);
+  const rows = balanceRows(detail.tally.accounts);
   const remaining = rows.filter((r) => r.actual === null);
 
   async function allMatch() {
@@ -63,7 +70,9 @@ export function BalanceSection({ detail }: { detail: LiveMonthDetail }) {
     <CloseSectionShell
       section="balances"
       title="Balances"
-      description={`Each account's balance on ${shortDate(lastDayOfMonth(detail.month))}, from your bank app or statement.`}
+      description={`Each account's balance on ${shortDate(lastDayOfMonth(detail.month))}, from your bank app or statement.${
+        rows.some((r) => r.type === 'lent') ? ' What people owe you is filled in from the app.' : ''
+      }`}
       action={
         remaining.length > 0 ? (
           <Button
@@ -126,7 +135,8 @@ function BalanceRow({
   const editing = row.actual === null || draft !== null;
   const text = draft ?? '';
   const typed = text.trim() ? actualFromInput(row, text) : null;
-  const detailLine = account ? accountDetail(account) : '';
+  const owed = row.type === 'lent';
+  const detailLine = account && !owed ? accountDetail(account) : '';
   const shown = (balance: number) => money(shownBalance(row, balance), row.currency);
 
   async function commit(balance: number, focusNext = false) {
@@ -169,7 +179,9 @@ function BalanceRow({
           ) : (
             <p className="truncate font-medium">{row.name}</p>
           )}
-          {detailLine ? (
+          {owed ? (
+            <LastEntry balanceId={row.accountId} month={month} />
+          ) : detailLine ? (
             <p className="truncate text-subhead text-muted-foreground">{detailLine}</p>
           ) : null}
         </div>
@@ -244,8 +256,8 @@ function BalanceRow({
       ) : row.unaccounted === 0 ? (
         <p className="flex items-center gap-1.5 text-subhead">
           <CheckIcon aria-hidden className="size-4 text-income-strong" />
-          Matched
-          <span className="ml-auto tabular-nums">{shown(row.actual!)}</span>
+          {row.filled ? 'From the app' : 'Matched'}
+          <span className="ml-auto tabular-nums">{balanceText(row, row.actual!, money)}</span>
         </p>
       ) : (
         <>
@@ -281,6 +293,28 @@ function BalanceRow({
         </Link>
       ) : null}
     </li>
+  );
+}
+
+/** An Owed balance's last entry in or before the month: a month's rent not taken yet is noticed. */
+function LastEntry({ balanceId, month }: { balanceId: string; month: string }) {
+  const money = useMoney();
+  const accounts = useAccounts();
+  const categories = useCategories();
+  const latest = useTransactions({ accountId: balanceId, to: lastDayOfMonth(month), limit: 1 });
+  return (
+    <p data-testid="last-entry" className="truncate text-subhead text-muted-foreground">
+      {latest.data && accounts.data && categories.data
+        ? lastEntryText(
+            latest.data[0],
+            { balanceId, month },
+            { accounts: accounts.data, categories: categories.data },
+            money,
+          )
+        : latest.isLoadingError
+          ? null
+          : '…'}
+    </p>
   );
 }
 

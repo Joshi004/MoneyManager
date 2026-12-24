@@ -101,7 +101,8 @@ export async function fetchBackupTables(
 }
 
 /**
- * The Message dataset (SPEC §6.10, U2): the messages, the decision log and the transactions,
+ * The Message dataset (SPEC §6.10, U2): the messages, the decision log and the transactions (with
+ * the accounts, for their currencies),
  * joined in the browser into JSON Lines, one line per message group.
  */
 export async function fetchMessageDataset(
@@ -110,6 +111,7 @@ export async function fetchMessageDataset(
   const messages = await fetchTable('raw_messages', onProgress);
   const events = await fetchTable('message_events', onProgress);
   const transactions = await fetchTable('transactions', onProgress);
-  const lines = buildMessageDataset({ messages, events, transactions });
+  const accounts = await fetchTable('accounts', onProgress);
+  const lines = buildMessageDataset({ messages, events, transactions, accounts });
   return { jsonl: datasetJsonl(lines), lines: lines.length };
 }

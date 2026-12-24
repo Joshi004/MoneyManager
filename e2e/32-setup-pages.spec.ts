@@ -34,6 +34,11 @@ async function top(page: Page, name: string): Promise<number> {
 /** Edit → the moves → Done → "Order saved". */
 async function reorder(page: Page, moves: string[]) {
   await page.goto('/more/categories');
+  // Edit takes the list as it is: first the stored one, which may lack a category just added.
+  for (const move of moves) {
+    const name = move.replace(/^Move | (up|down)$/g, '');
+    await expect(page.getByRole('main').getByText(name, { exact: true }).first()).toBeVisible();
+  }
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   for (const move of moves) await page.getByRole('button', { name: move, exact: true }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();

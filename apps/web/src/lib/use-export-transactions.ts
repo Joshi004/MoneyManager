@@ -8,7 +8,6 @@ import {
   useInstruments,
   useSettings,
 } from '@/data';
-import { transactionsCsv } from './csv';
 import { CSV_TYPE, saveFile } from './download';
 
 /**
@@ -26,7 +25,11 @@ export function useExportTransactions(query: TransactionQuery, span: string) {
   async function exportCsv() {
     setExporting(true);
     try {
-      const list = await fetchTransactionsForExport(query);
+      // The file's builder loads with the first export (the main chunk has a budget).
+      const [list, { transactionsCsv }] = await Promise.all([
+        fetchTransactionsForExport(query),
+        import('./csv'),
+      ]);
       const csv = transactionsCsv(
         list,
         accounts.data ?? [],

@@ -20,7 +20,7 @@ import { gzipSync } from 'node:zlib';
 const KB = 1000; // as Vite reports sizes
 const SCALE = Number(process.env.BUNDLE_BUDGET_SCALE ?? '1');
 const BUDGET = {
-  main: 326 * KB, // measured 309.4 kB gzip (U16 A), next 10 kB + 5 %
+  main: 315 * KB, // measured 297.1 kB gzip (Phase 15), next 10 kB + 5 %
   chunk: 100 * KB,
   recharts: 130 * KB,
   sheetjs: 135 * KB, // measured 117 kB gzip (Phase 11); only /statements loads it, on a file

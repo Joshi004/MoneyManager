@@ -3,7 +3,7 @@
  * navigation to the API's login route (Kite's login page can't be fetched); Kite's figures come
  * back in the check page's URL fragment and are compared with the app's trades by the API.
  */
-import { KiteCheckSchema, type KiteCheck, type KiteCheckRow, type KiteHolding } from '@mm/core';
+import type { KiteCheckRow, KiteHolding } from '@mm/core';
 import { useQuery } from '@tanstack/react-query';
 import { request } from './api';
 import { keys } from './keys';
@@ -11,21 +11,6 @@ import { keys } from './keys';
 /** Leaves the app for Kite's login page; Kite sends the browser back to the check page. */
 export function startKiteCheck() {
   window.location.assign('/api/kite/login');
-}
-
-/** The check page's URL fragment: Kite's figures (`#k=…`), an error (`#error=…`), or nothing. */
-export function readKiteFragment(hash: string): { check: KiteCheck } | { error: string } | null {
-  const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const error = params.get('error');
-  if (error) return { error };
-  const k = params.get('k');
-  if (!k) return null;
-  try {
-    const parsed = KiteCheckSchema.safeParse(JSON.parse(k));
-    return parsed.success ? { check: parsed.data } : { error: "Kite's answer couldn't be read" };
-  } catch {
-    return { error: "Kite's answer couldn't be read" };
-  }
 }
 
 /**

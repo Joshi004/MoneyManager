@@ -11,10 +11,18 @@ import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CategoryIcon } from '@/components/category-icon';
 import { InstitutionLogo } from '@/components/institution-logo';
-import { useEntryState, useInstruments, useLockedMonths, type AccountWithBalance } from '@/data';
+import {
+  useEntryState,
+  useInstruments,
+  useLockedMonths,
+  useTransaction,
+  type AccountWithBalance,
+} from '@/data';
 import { dayLabel, eventTime } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import {
+  opensId,
+  owedText,
   rowInstrument,
   rowParts,
   secondaryText,
@@ -104,6 +112,7 @@ export function TransactionRowView({
   entry,
   showDate = false,
   pageAccountId,
+  payment,
   subtitle,
   href,
   onClick,
@@ -118,8 +127,13 @@ export function TransactionRowView({
   /** Waiting on this device, or refused by the server (`useEntryState`). */
   entry?: 'waiting' | 'rejected' | null;
   showDate?: boolean;
-  /** The account whose page lists the row: not repeated in the subtitle (U10.3). */
-  pageAccountId?: string;
+  /**
+   * The account whose page lists the row: not repeated in the subtitle (U10.3). On an Owed balance
+   * the row shows what the entry did to it (v0.63).
+   */
+  pageAccountId?: string | undefined;
+  /** A linked entry's payment: how much it was in all. */
+  payment?: Transaction | undefined;
   /** In place of the category, account and note (the statement review's rows). */
   subtitle?: ReactNode;
   href?: string;
@@ -136,7 +150,7 @@ export function TransactionRowView({
     enabled: txn.instrumentId !== null || txn.folioId !== null,
   });
   const instrument = rowInstrument(txn, instruments.data);
-  const row = rowParts(txn, { accounts, categories, instrument, pageAccountId });
+  const row = rowParts(txn, { accounts, categories, instrument, pageAccountId, payment });
   const TypeIcon = row.typeIcon ? TYPE_ICON[row.typeIcon] : null;
   const amount = row.amount ? money(row.amount.minor, row.amount.currency) : '?';
   const secondary = secondaryText(row.secondary, money);
@@ -170,10 +184,15 @@ export function TransactionRowView({
                   <SubtitlePiece part={p} />
                 </Fragment>
               ))}
-              {txn.note ? ` · ${txn.note}` : ''}
+              {row.note ? ` · ${row.note}` : ''}
             </>
           )}
         </span>
+        {row.owed ? (
+          <span className="block truncate text-sm text-muted-foreground" data-testid="row-owed">
+            {owedText(row.owed, money)}
+          </span>
+        ) : null}
         {txn.labels.length > 0 || txn.source === 'import' ? (
           <span className="mt-0.5 flex flex-wrap gap-1">
             {txn.source === 'import' ? (
@@ -244,34 +263,45 @@ export function TransactionRowView({
   );
 }
 
-/** A saved transaction's row: opens it for Edit. */
-export function TransactionRow({
-  txn,
-  accounts,
-  categories,
-  showDate = false,
-  pageAccountId,
-}: {
+interface SavedRowProps {
   txn: Transaction;
   accounts: readonly AccountWithBalance[];
   categories: readonly Category[];
   showDate?: boolean;
-  pageAccountId?: string;
-}) {
+  pageAccountId?: string | undefined;
+}
+
+/**
+ * A saved transaction's row: opens it for Edit. A linked entry (an owed part, on its Owed balance)
+ * opens its payment, and says how much that was.
+ */
+export function TransactionRow(props: SavedRowProps) {
+  return props.txn.partOfId ? <LinkedRow {...props} /> : <SavedRow {...props} />;
+}
+
+function LinkedRow(props: SavedRowProps) {
+  const payment = useTransaction(opensId(props.txn)).data;
+  return <SavedRow {...props} payment={payment} />;
+}
+
+function SavedRow({
+  txn,
+  payment,
+  ...props
+}: SavedRowProps & { payment?: Transaction | undefined }) {
+  const id = opensId(txn);
   const locked = useLockedMonths()(txn.date);
-  const entry = useEntryState(txn.id);
+  const entry = useEntryState(id);
   return (
     <TransactionRowView
+      {...props}
       txn={txn}
-      accounts={accounts}
-      categories={categories}
+      payment={payment}
       locked={locked}
       entry={entry}
-      showDate={showDate}
-      pageAccountId={pageAccountId}
-      href={`/transactions/${txn.id}`}
+      href={`/transactions/${id}`}
       testId="txn-row"
-      txnId={txn.id}
+      txnId={id}
     />
   );
 }

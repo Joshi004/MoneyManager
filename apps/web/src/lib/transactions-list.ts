@@ -5,8 +5,10 @@
 import {
   ledgerTotals,
   TXN_TYPES,
+  type Account,
   type LedgerTotals,
   type LedgerTotalsTransaction,
+  type Transaction,
   type TransactionQuery,
   type TxnType,
 } from '@mm/core';
@@ -139,10 +141,26 @@ export interface LedgerDay<T> {
   totals: LedgerTotals;
 }
 
-/** Day groups in the server's order (newest first), each with its totals in the base currency. */
+/**
+ * A list's spending and income in the base currency: the owner's share of each payment. In an Owed
+ * balance's list (`owedId`), a payment received shows only what it paid back; the income in it went
+ * to the account that got it, as in Stats (SPEC v0.64), so it isn't counted here.
+ */
+export const listTotals = (
+  txns: readonly LedgerTotalsTransaction[],
+  baseCurrency: string,
+  owedId?: string,
+): LedgerTotals =>
+  ledgerTotals(
+    owedId === undefined ? txns : txns.filter((t) => t.part?.accountId !== owedId),
+    baseCurrency,
+  );
+
+/** Day groups in the server's order (newest first), each with its `listTotals`. */
 export function groupLedger<T extends LedgerTotalsTransaction & { date: string }>(
   txns: readonly T[],
   baseCurrency: string,
+  owedId?: string,
 ): LedgerDay<T>[] {
   const groups: { date: string; txns: T[] }[] = [];
   const byDate = new Map<string, { date: string; txns: T[] }>();
@@ -155,19 +173,34 @@ export function groupLedger<T extends LedgerTotalsTransaction & { date: string }
       groups.push(next);
     }
   }
-  return groups.map((g) => ({ ...g, totals: ledgerTotals(g.txns, baseCurrency) }));
+  return groups.map((g) => ({ ...g, totals: listTotals(g.txns, baseCurrency, owedId) }));
 }
 
 /**
- * The list in the chosen order: the server's (date, newest first) or by amount, largest first
- * (the base amount when there is one, else the row's own), ties newest first. Stable.
+ * The Owed balance a list is filtered by, or undefined: its rows then show what each entry did to
+ * the balance (SPEC §6.2 *Owed*). Filtered by any other account, a row is as in the whole list.
  */
-export function sortLedger<T extends { date: string; amount: number; baseAmount: number | null }>(
+export const owedFilter = (
+  p: Pick<ListParams, 'accountId'>,
+  accounts: readonly Pick<Account, 'id' | 'type'>[],
+): string | undefined => accounts.find((a) => a.id === p.accountId && a.type === 'lent')?.id;
+
+/**
+ * The list in the chosen order: the server's (date, newest first) or by amount, largest first
+ * (the base amount when there is one, else the row's own), ties newest first. Stable. A payment
+ * counts whole, as it is shown; in an Owed balance's list, a payment received counts what it paid
+ * back.
+ */
+export function sortLedger<T extends Pick<Transaction, 'date' | 'amount' | 'baseAmount' | 'part'>>(
   txns: readonly T[],
   sort: ListSort,
+  owedId?: string,
 ): T[] {
   if (sort === 'date') return [...txns];
-  const value = (t: T) => t.baseAmount ?? t.amount;
+  const value = (t: T) => {
+    const shown = owedId !== undefined && t.part?.accountId === owedId ? t.part : t;
+    return shown.baseAmount ?? shown.amount;
+  };
   return txns
     .map((t, i) => ({ t, i }))
     .sort((a, b) => value(b.t) - value(a.t) || b.t.date.localeCompare(a.t.date) || a.i - b.i)

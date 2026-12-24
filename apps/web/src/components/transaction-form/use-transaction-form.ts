@@ -12,6 +12,7 @@ import {
   isTradeType,
   isValidDate,
   monthOf,
+  newId,
   parseQuantity,
   possibleDuplicates,
   toDecimalString,
@@ -19,6 +20,7 @@ import {
   type InboxDraft,
   type InstrumentWithFolios,
   type MessageEventIn,
+  type NewOwed,
   type SourceMessage,
   type Transaction,
   type TransactionCreate,
@@ -47,10 +49,22 @@ import {
 } from '@/data';
 import { useConfirmedToast } from '@/components/inbox/use-inbox-actions';
 import { useCountOpenPanel } from '@/lib/overlay-open';
+import {
+  balanceOf,
+  balanceWithout,
+  defaultPart,
+  newBalance,
+  plainAmount,
+  readPart,
+  surplusOf,
+  type PartForm,
+  type SavedAs,
+} from '@/lib/owed-form';
 import { parseRate } from '@/lib/rate-input';
-import { shortcutPrefill, type ShortcutKind } from '@/lib/shortcuts';
+import { cardPrefill, pickCashAccount, repayPrefill, type ShortcutResult } from '@/lib/shortcuts';
 import { hereText } from '@/lib/sync';
 import {
+  blankPart,
   draftFromForm,
   draftState,
   editState,
@@ -78,7 +92,9 @@ export interface InboxFormState {
   };
 }
 
-export type Errors = Partial<Record<keyof FormState, string>>;
+export type Errors = Partial<
+  Record<keyof FormState | 'part.accountId' | 'part.amount' | 'part.note', string>
+>;
 
 export interface TransactionFormData {
   existing: Transaction | undefined;
@@ -94,6 +110,9 @@ function savedToast(done: string, queued: boolean) {
   else toast.success(done);
 }
 
+/** What is sent when it's saved as something else; loaded with the form's Owed chunk. */
+export const loadOwedEntry = () => import('@/lib/owed-entry');
+
 const lastFor = (type: TxnType) => getLastAccountId(lastAccountKind(type));
 
 /**
@@ -103,9 +122,15 @@ const lastFor = (type: TxnType) => getLastAccountId(lastAccountKind(type));
  * transaction-form.tsx.
  */
 export function useTransactionForm(
-  { existing, inbox, accounts, categories, instruments }: TransactionFormData,
+  { existing, inbox, accounts: known, categories, instruments }: TransactionFormData,
   { onDone }: { onDone: () => void },
 ) {
+  // Balances made here (Lend to somebody new), until the ledger has them.
+  const [made, setMade] = useState<AccountWithBalance[]>([]);
+  const unsaved = made.filter((m) => !known.some((a) => a.id === m.id));
+  const accounts = unsaved.length > 0 ? [...known, ...unsaved] : known;
+  // The linked entry of a repayment that turns out to be partly income.
+  const [splitId, setSplitId] = useState(newId);
   const [params] = useSearchParams();
   const create = useCreateTransaction();
   const confirmInbox = useConfirmInbox();
@@ -149,7 +174,8 @@ export function useTransactionForm(
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
-    setErrors((e) => ({ ...e, [key]: undefined }));
+    // The payment's amount also decides whether the part fits in it.
+    setErrors((e) => ({ ...e, [key]: undefined, 'part.amount': undefined }));
   };
 
   // Accounts you can pick: active ones, plus the current ones when editing (even if closed since).
@@ -174,8 +200,8 @@ export function useTransactionForm(
   const unitWord = folioChoice?.instrument.type === 'equity' ? 'shares' : 'units';
   // A dividend can name the instrument that paid it.
   const category = categories.find((c) => c.id === form.categoryId);
-  const isDividend =
-    form.type === 'income' && (category?.id === DIVIDEND_ID || category?.parentId === DIVIDEND_ID);
+  const dividendCategory = category?.id === DIVIDEND_ID || category?.parentId === DIVIDEND_ID;
+  const isDividend = form.type === 'income' && dividendCategory;
 
   // A foreign spend: estimate the account amount from the original amount and the current rate.
   const fxRate = useFxRate(form.originalCurrency, currency, foreign);
@@ -189,16 +215,72 @@ export function useTransactionForm(
   const estimate =
     estimateMinor !== undefined ? toDecimalString(estimateMinor, currency) : undefined;
   const estimating = foreign && form.amountMode === 'estimate';
-  const amountValue = estimating ? (estimate ?? form.amount) : form.amount;
+  // A saved estimate stays as it was while what it was made from does (v0.64): correcting a note
+  // moves no figure.
+  const estimateKept =
+    estimating &&
+    Boolean(existing?.amountIsEstimate) &&
+    (['originalAmount', 'originalCurrency', 'accountId'] as const).every(
+      (key) => form[key] === saved[key],
+    );
+  const amountValue = estimateKept
+    ? saved.amount
+    : estimating
+      ? (estimate ?? form.amount)
+      : form.amount;
 
-  // A cross-currency transfer: the rate obtained, from the amounts sent and received.
+  // A cross-currency transfer: the rate obtained, from the amounts sent and received. What
+  // somebody owes for money lent in another currency starts at the latest rate (SPEC §6.2 *Owed*).
   const sentParsed = evaluateAmount(amountValue, currency);
+  const lentRate = useFxRate(currency, to?.currency ?? '', crossCurrency && to?.type === 'lent');
+  const lentEstimate =
+    to && sentParsed.ok && lentRate.data
+      ? applyRate(sentParsed.minor, currency, to.currency, lentRate.data.rateScaled)
+      : null;
   const receivedParsed =
-    crossCurrency && to ? evaluateAmount(form.counterAmount, to.currency) : null;
+    crossCurrency && to ? readPart(form.counterAmount, to.currency, lentEstimate || null) : null;
   const obtained =
     sentParsed.ok && receivedParsed?.ok && to
       ? impliedRate(sentParsed.minor, currency, receivedParsed.minor, to.currency)
       : undefined;
+
+  // Somebody else's part (SPEC §6.2 *Owed*): of an expense, what they owe; of an income, what it
+  // pays back. Kept, but not saved, while the type can't have one.
+  const partCurrency = foreign ? form.originalCurrency : currency;
+  const partAllowed =
+    (form.type === 'expense' || form.type === 'income') && !isDividend && !existing?.isAdjustment;
+  const part = partAllowed ? form.part : null;
+  const totalParsed = foreign ? originalParsed : sentParsed;
+  const total = totalParsed?.ok ? totalParsed.minor : null;
+  const partAccount = part
+    ? balanceOf(accounts, part.person, partCurrency, existing?.part?.accountId)
+    : undefined;
+  const partHeld = partAccount ? balanceWithout(partAccount, existing) : 0;
+  const partStart = defaultPart(form.type, total, partHeld);
+  const partParsed = part ? readPart(part.amount, partCurrency, partStart) : null;
+  const partMinor = partParsed?.ok ? partParsed.minor : null;
+  const partOver = partMinor !== null && total !== null && partMinor > total;
+
+  // Money taken from an Owed balance: what a repayment brings beyond it, and what is left there.
+  const fromHeld = from ? balanceWithout(from, existing) : 0;
+  const sentMinor = sentParsed.ok ? sentParsed.minor : null;
+  const surplus = surplusOf({ type: form.type, amount: sentMinor }, from, to, fromHeld);
+  const savedAs: SavedAs =
+    form.type === 'income' && partMinor !== null && partMinor === total
+      ? 'repaid'
+      : surplus && form.rest === 'income'
+        ? 'split'
+        : 'asEntered';
+  const leftAfter =
+    form.type === 'income' && partAccount && partMinor !== null
+      ? { account: partAccount, balance: partHeld - partMinor }
+      : from?.type === 'lent' &&
+          sentMinor !== null &&
+          (surplus ? form.rest === 'theirs' : form.type === 'expense' || isTransfer)
+        ? { account: from, balance: fromHeld - sentMinor }
+        : null;
+  /** The balance taken from goes below zero: the owner will owe them. */
+  const below = leftAfter && leftAfter.balance < 0 ? leftAfter : null;
 
   // An Inbox item as this form would save it: what is compared, and what Merge shows.
   const draft = inbox
@@ -251,7 +333,14 @@ export function useTransactionForm(
   // it's at most 7 days old. Without any of these the owner enters it.
   const { data: settings } = useSettings();
   const base = settings?.baseCurrency ?? 'INR';
-  const rateCurrency = foreignSide(currency, isTransfer ? (to?.currency ?? null) : null, base);
+  // Of what is saved: a repayment entered as an income is a transfer, and the other way round.
+  const [side, otherSide] =
+    savedAs === 'repaid'
+      ? [partCurrency, currency]
+      : savedAs === 'split'
+        ? [to?.currency ?? currency, null]
+        : [currency, isTransfer ? (to?.currency ?? null) : null];
+  const rateCurrency = foreignSide(side, otherSide, base);
   const current = useFxRate(rateCurrency, base, rateCurrency !== null);
   const existingCounterCurrency =
     accounts.find((a) => a.id === existing?.counterAccountId)?.currency ?? null;
@@ -283,11 +372,12 @@ export function useTransactionForm(
     setForm((f) => ({ ...f, editRate: true, baseRateFor: rateCurrency ?? '', baseRate: '' }));
   }
 
-  /** The usual destination: another account in the same currency, else any other account. */
+  /** The usual destination: another of the owner's accounts, in the same currency if there is one. */
   function defaultCounter(accountId: string): string {
     const others = active.filter((a) => a.id !== accountId);
+    const own = others.filter((a) => a.type !== 'lent');
     const cur = currencyOf(accountId);
-    return (others.find((a) => a.currency === cur) ?? others[0])?.id ?? '';
+    return (own.find((a) => a.currency === cur) ?? own[0] ?? others[0])?.id ?? '';
   }
 
   function changeType(type: TxnType) {
@@ -320,6 +410,7 @@ export function useTransactionForm(
         {
           ...f,
           accountId,
+          rest: '',
           counterAccountId: keepCounter
             ? f.counterAccountId
             : f.type === 'transfer'
@@ -329,13 +420,25 @@ export function useTransactionForm(
         currencyOf(accountId),
       );
     });
-    setErrors((e) => ({ ...e, accountId: undefined, counterAccountId: undefined }));
+    setErrors((e) => ({
+      ...e,
+      accountId: undefined,
+      counterAccountId: undefined,
+      'part.accountId': undefined,
+      'part.amount': undefined,
+    }));
   }
 
   /** The amount's currency chip: another currency is a foreign spend on the same account. */
   function changeCurrency(code: string) {
     setForm((f) => withCurrency(f, code, currency));
-    setErrors((e) => ({ ...e, amount: undefined, originalAmount: undefined }));
+    setErrors((e) => ({
+      ...e,
+      amount: undefined,
+      originalAmount: undefined,
+      'part.accountId': undefined,
+      'part.amount': undefined,
+    }));
   }
 
   /** The large amount: the original amount of a foreign spend, else the amount. */
@@ -351,7 +454,7 @@ export function useTransactionForm(
 
   /** "Actual charge": starts from the estimate, to correct it. */
   function enterCharge() {
-    setForm((f) => ({ ...f, amount: estimate ?? f.amount, amountMode: 'actual' }));
+    setForm((f) => ({ ...f, amount: amountValue, amountMode: 'actual' }));
   }
 
   function backToEstimate() {
@@ -359,8 +462,71 @@ export function useTransactionForm(
     setErrors((e) => ({ ...e, amount: undefined }));
   }
 
-  function applyShortcut(kind: ShortcutKind) {
-    const result = shortcutPrefill(kind, accounts, getLastAccountId('transfer'));
+  /** The owed part: on, off, or some of its fields. */
+  function changePart(change: Partial<PartForm> | null) {
+    setForm((f) => ({ ...f, part: change && { ...(f.part ?? blankPart()), ...change } }));
+    setErrors((e) => ({
+      ...e,
+      part: undefined,
+      'part.accountId': undefined,
+      'part.amount': undefined,
+      'part.note': undefined,
+    }));
+  }
+
+  /** Whose part it is. A new name gets an id of its own, for the balance made with the payment. */
+  const pickPerson = (person: string) => changePart({ person, newId: newId() });
+
+  /** What the rest of a repayment is. As an income it needs a category of that kind. */
+  function changeRest(rest: 'income' | 'theirs') {
+    setForm((f) => {
+      const cat = categories.find((c) => c.id === f.categoryId);
+      const fits = rest === 'theirs' || !cat || categoryKindsFor('income').includes(cat.kind);
+      return { ...f, rest, categoryId: fits ? f.categoryId : null };
+    });
+    setErrors((e) => ({ ...e, rest: undefined, categoryId: undefined }));
+  }
+
+  /** Somebody's balance in a currency, made here when they have none: its id. */
+  function balanceFor(person: string, code: string): string {
+    const theirs = balanceOf(accounts, person, code);
+    if (theirs) return theirs.id;
+    const balance = newBalance(newId(), person, code, form.date);
+    setMade((m) => [...m, balance]);
+    return balance.id;
+  }
+
+  /** Lend: from the last account used, to this person's balance in its currency. */
+  function lendTo(person: string) {
+    const lender = pickCashAccount(
+      active,
+      accountPicked ? form.accountId : getLastAccountId('transfer'),
+    );
+    if (!lender) {
+      toast.error('Add a bank account first.');
+      return;
+    }
+    applyPrefill({
+      ok: true,
+      prefill: { accountId: lender.id, counterAccountId: balanceFor(person, lender.currency) },
+    });
+  }
+
+  /** Lent in another currency: the same person's balance in that one. */
+  function changeLentCurrency(code: string) {
+    if (!to) return;
+    const counterAccountId = balanceFor(to.name, code);
+    setForm((f) => ({ ...f, counterAccountId, counterAmount: '' }));
+    setErrors((e) => ({ ...e, counterAccountId: undefined, counterAmount: undefined }));
+  }
+
+  const payCard = () => applyPrefill(cardPrefill(active, getLastAccountId('transfer')));
+  function repayFrom(balanceId: string) {
+    const owed = accounts.find((a) => a.id === balanceId);
+    if (owed) applyPrefill(repayPrefill(owed, active, getLastAccountId('transfer')));
+  }
+
+  function applyPrefill(result: ShortcutResult) {
     if (!result.ok) {
       toast.error(result.message);
       return;
@@ -378,6 +544,8 @@ export function useTransactionForm(
           counterAccountId,
           categoryId: null,
           amount: amount !== undefined ? toDecimalString(amount, cur) : f.amount,
+          counterAmount: '',
+          rest: '',
         },
         cur,
       ),
@@ -410,6 +578,10 @@ export function useTransactionForm(
     submitting.current = true;
     try {
       return await save(another, anyway);
+    } catch {
+      // Before anything was sent: a part of the app it needs couldn't load.
+      toast.error('Could not save. Try again when you’re online.');
+      return false;
     } finally {
       submitting.current = false;
     }
@@ -441,7 +613,23 @@ export function useTransactionForm(
     else if (rateNeeded && !typedRate) {
       next.baseRate = `Enter how much 1 ${rateCurrency} is in ${base}`;
     }
-    if (!isTransfer && !isTrade && !form.categoryId) next.categoryId = 'Choose a category';
+    const needsCategory = savedAs === 'split' || (!isTransfer && !isTrade && savedAs !== 'repaid');
+    if (needsCategory && !form.categoryId) next.categoryId = 'Choose a category';
+    else if (savedAs === 'split' && dividendCategory) {
+      next.categoryId = 'A dividend can’t be part of this: choose another category';
+    }
+    if (surplus && !form.rest) next.rest = 'Choose what the rest is';
+    if (part) {
+      if (!part.person) {
+        next['part.accountId'] =
+          form.type === 'income' ? 'Choose who paid you back' : 'Choose who owes you';
+      } else if (partAccount && partAccount.id === form.accountId) {
+        next['part.accountId'] = 'Choose another person: this one is the account paid from';
+      }
+      // Without the payment's own amount there is nothing to compare with.
+      if (partParsed && !partParsed.ok && total !== null) next['part.amount'] = partParsed.error;
+      else if (partOver) next['part.amount'] = "The part can't be more than the payment";
+    }
     let quantity: number | null = null;
     let charges: number | null = null;
     if (isTrade) {
@@ -465,7 +653,16 @@ export function useTransactionForm(
     setErrors(next);
     if (Object.keys(next).length > 0 || !parsed.ok) return false;
 
-    const body = {
+    const partInput =
+      part && partMinor !== null
+        ? {
+            id: part.id,
+            accountId: partAccount?.id ?? part.newId,
+            amount: partMinor,
+            note: form.type === 'expense' ? part.note : null,
+          }
+        : null;
+    const entered = {
       type: form.type,
       date: form.date,
       accountId: form.accountId,
@@ -485,6 +682,34 @@ export function useTransactionForm(
       instrumentId: isDividend && form.instrumentId ? form.instrumentId : null,
       note: form.note,
       labelIds: form.labelIds,
+      part: partInput,
+    };
+    let shaped = entered;
+    if (savedAs === 'repaid' && partInput) {
+      shaped = (await loadOwedEntry()).repaidEntry(entered, partInput.accountId);
+    } else if (savedAs === 'split' && surplus) {
+      shaped = (await loadOwedEntry()).splitEntry(
+        entered,
+        { id: existing?.part?.id ?? splitId, amount: surplus.held, currency },
+        form.categoryId,
+      );
+    }
+    // The balance this payment makes: the part's, or one lent to for the first time.
+    const [first] = unsaved.filter((m) =>
+      [shaped.accountId, shaped.counterAccountId, shaped.part?.accountId].includes(m.id),
+    );
+    const newOwed: NewOwed | null =
+      partInput && part && !partAccount
+        ? { id: part.newId, name: part.person, currency: partCurrency }
+        : first
+          ? { id: first.id, name: first.name, currency: first.currency }
+          : null;
+    const { part: sentPart, ...rest } = shaped;
+    const body = {
+      ...rest,
+      // An edit says so when there is none (any more).
+      ...(sentPart || existing ? { part: sentPart } : {}),
+      ...(newOwed ? { newOwed } : {}),
     };
     if (inbox && draft && !anyway) {
       setChecking(true);
@@ -526,8 +751,8 @@ export function useTransactionForm(
         // Undo on every confirm (v0.38).
         confirmedToast(confirmed);
       } else savedToast('Added', (await create.mutateAsync(body)).queued);
-      // Remember the account for the type (but not Lent or a card as a transfer source).
-      if (!isTransfer || (from && from.type !== 'lent' && from.type !== 'credit_card')) {
+      // Remember the account for the type (but not an Owed balance, or a card as a transfer source).
+      if (from?.type !== 'lent' && !(isTransfer && from?.type === 'credit_card')) {
         setLastAccountId(lastAccountKind(form.type), form.accountId);
       }
       if (another && !existing && !inbox) {
@@ -547,15 +772,22 @@ export function useTransactionForm(
           baseRate: '',
           baseRateFor: '',
           editRate: false,
+          part: null,
+          rest: '',
         };
         setForm(fresh);
         setSaved(fresh);
+        setSplitId(newId());
         setAccountPicked(true);
       } else onDone();
       return true;
     } catch (err) {
-      if (err instanceof ApiError && err.field && err.field in form) {
-        setErrors({ [err.field]: err.message });
+      let field = (err instanceof ApiError && err.field) || '';
+      if (field && (part || newOwed || savedAs !== 'asEntered')) {
+        field = (await loadOwedEntry()).fieldInForm(field, savedAs, part !== null);
+      }
+      if (err instanceof ApiError && (field in form || (part && field.startsWith('part.')))) {
+        setErrors({ [field]: err.message });
       } else {
         toast.error(err instanceof Error ? err.message : 'Could not save');
       }
@@ -598,6 +830,7 @@ export function useTransactionForm(
   const utcOffset = inbox ? inbox.draft.utcOffset : (existing?.utcOffset ?? null);
 
   return {
+    existing,
     form,
     set,
     errors,
@@ -620,9 +853,27 @@ export function useTransactionForm(
     foreign,
     fxRate,
     estimate,
-    estimateMinor,
+    estimateMinor: estimateKept && sentParsed.ok ? sentParsed.minor : estimateMinor,
+    estimateKept,
     estimating,
     obtained,
+    // Somebody else's part, and money taken from an Owed balance (SPEC §6.2)
+    accounts,
+    partAllowed,
+    partCurrency,
+    part,
+    partAccount,
+    partHeld,
+    partStart,
+    partStartText: partStart === null ? '' : plainAmount(partStart, partCurrency),
+    partMinor,
+    partOver,
+    total,
+    savedAs,
+    surplus,
+    below,
+    lentRate: lentRate.data,
+    lentStartText: lentEstimate && to ? plainAmount(lentEstimate, to.currency) : '',
     // Transactions it may repeat (Add and the Inbox), and the Inbox's question about them
     duplicates,
     draft,
@@ -659,9 +910,17 @@ export function useTransactionForm(
     backToEstimate,
     changeRate,
     openRate,
-    applyShortcut,
+    changePart,
+    pickPerson,
+    changeRest,
+    payCard,
+    lendTo,
+    changeLentCurrency,
+    repayFrom,
     submit,
     doDelete,
     saveLockedLabels,
   };
 }
+
+export type FormModel = ReturnType<typeof useTransactionForm>;

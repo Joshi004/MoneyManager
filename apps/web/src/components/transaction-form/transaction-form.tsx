@@ -1,9 +1,8 @@
 import { Menu } from '@base-ui/react/menu';
-import { monthOf, scaledToDecimal, type TxnType } from '@mm/core';
+import { monthOf, RATE_SCALE, scaledToDecimal, type TxnType } from '@mm/core';
 import {
   ChevronRightIcon,
   CircleAlertIcon,
-  CopyIcon,
   CreditCardIcon,
   EllipsisIcon,
   HandCoinsIcon,
@@ -18,11 +17,14 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
+  type ComponentType,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { toast } from 'sonner';
 import { CurrencySheet } from '@/components/lazy-panels';
 import { MoneyInput } from '@/components/money-input';
 import { LockedMonthBanner } from '@/components/month-lock';
@@ -41,13 +43,9 @@ import { useMoney } from '@/lib/format';
 import { TXN_TYPE_LABEL } from '@/lib/labels';
 import { isTypingTarget } from '@/lib/hotkeys';
 import { useLayout } from '@/lib/layout';
+import { owingBalances } from '@/lib/shortcuts';
 import { reasonFor } from '@/lib/sync';
-import {
-  duplicateDetail,
-  duplicateText,
-  lastAccountKind,
-  refundHref,
-} from '@/lib/transaction-form';
+import { lastAccountKind, refundHref } from '@/lib/transaction-form';
 import { cn } from '@/lib/utils';
 import { AccountChip, AccountSheet } from './account-sheet';
 import { AmountField } from './amount-field';
@@ -56,10 +54,46 @@ import { CategoryPicker } from './category-picker';
 import { DateChip, DateSheet } from './date-sheet';
 import { DetailsSection } from './details-section';
 import { FromMessage } from './from-message';
-import { useTransactionForm, type TransactionFormData } from './use-transaction-form';
+import type { PersonFor } from './owed';
+import { LINK_BUTTON } from './styles';
+import {
+  loadOwedEntry,
+  useTransactionForm,
+  type FormModel as Model,
+  type TransactionFormData,
+} from './use-transaction-form';
+
+/**
+ * A part of the form in its own chunk. When that can't load (offline before the app has all its
+ * files, or a page left open while a new version replaced them), `other` shows in its place: an
+ * error would take the form and what was typed with it.
+ */
+function lazyOr<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  other: ComponentType<P> = () => null,
+) {
+  return lazy(() => load().then(asDefault, () => asDefault(other)));
+}
+const asDefault = <P extends object>(component: ComponentType<P>) => ({ default: component });
+function NotLoaded() {
+  return (
+    <p className="text-footnote text-muted-foreground">
+      {NOT_LOADED} Reload the app when you’re online.
+    </p>
+  );
+}
+const NOT_LOADED = 'This part of the form couldn’t load.';
 
 // Rare enough to stay out of the main chunk (UX_PLAN U16.2).
 const TradeFields = lazy(() => import('./trade-fields').then((m) => ({ default: m.TradeFields })));
+const loadOwed = () => Promise.all([import('./owed'), loadOwedEntry()]).then(([m]) => m);
+const OwedPart = lazyOr(() => loadOwed().then((m) => m.OwedPart), NotLoaded);
+const OwedSurplus = lazyOr(() => loadOwed().then((m) => m.OwedSurplus), NotLoaded);
+const OwedBelow = lazyOr(() => loadOwed().then((m) => m.OwedBelow));
+const PersonSheet = lazyOr(() => loadOwed().then((m) => m.PersonSheet));
+const loadDuplicates = () => import('./duplicates');
+const MaybeDuplicate = lazyOr(() => loadDuplicates().then((m) => m.MaybeDuplicate));
+const InboxDuplicate = lazyOr(() => loadDuplicates().then((m) => m.InboxDuplicate));
 const InboxFormActions = lazy(() =>
   import('@/components/inbox/form-actions').then((m) => ({ default: m.InboxFormActions })),
 );
@@ -95,10 +129,7 @@ const FORM_FOOTER =
 // heading, and Close when the page passes `onClose`.
 export const INLINE_HEADER = 'flex items-center gap-2 px-6 pt-5 pb-3';
 
-const LINK_BUTTON =
-  'inline-flex min-h-11 cursor-pointer items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline pointer-fine:min-h-6';
-
-type Sheet = 'account' | 'counter' | 'date' | 'currency' | null;
+type Sheet = 'account' | 'counter' | 'date' | 'currency' | 'lentCurrency' | 'person' | null;
 
 /**
  * Add and Edit (UX_PLAN U7, SPEC §6.2): amount → category → save. The type (Expense · Income ·
@@ -148,11 +179,18 @@ export function TransactionForm({
   const { coarse } = useLayout();
   const pad = coarse;
   // The keypad shows while the amount is being typed (touch screens); a new form starts there.
-  const [amountActive, setAmountActive] = useState(pad && !existing && !inbox);
+  const [keypadFor, setKeypadFor] = useState<'amount' | 'part' | null>(
+    pad && !existing && !inbox ? 'amount' : null,
+  );
   // On the Mac, Add opens with every category and the search showing: Tab from the amount
   // lands in the search (type "gro", Enter picks, Enter saves).
   const [categoriesOpen, setCategoriesOpen] = useState(!coarse && !existing && !inbox);
   const [sheet, setSheet] = useState<Sheet>(null);
+  // Why the person sheet was opened last; it stays mounted from then on.
+  const [personFor, setPersonFor] = useState<PersonFor | null>(null);
+  const partAmountId = `${uid}-part-amount`;
+  // Here before they are needed.
+  useEffect(() => void Promise.all([loadOwed(), loadDuplicates()]).catch(() => undefined), []);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // "May already be recorded": the match to open once unsaved input is discarded.
   const [openMatch, setOpenMatch] = useState<string | null>(null);
@@ -175,24 +213,56 @@ export function TransactionForm({
   const amountText = f.foreign ? form.originalAmount : form.amount;
   const amountError = f.foreign ? (errors.originalAmount ?? errors.amount) : errors.amount;
   const time = f.occurredAt ? eventTime(f.occurredAt, f.utcOffset) : null;
+  // A repayment that is partly income needs a category too.
+  const categoryType = f.savedAs === 'split' ? 'income' : form.type;
   const canPickCurrency = !f.isTransfer && !f.isTrade && !locked;
+  // Money lent: they may owe it in another currency than the account it comes from.
+  const canLendIn = isNew && f.to?.type === 'lent' && f.from?.type !== 'lent';
   const suggested = useMemo(
     () =>
       suggestedCategories(
         categories,
-        form.type,
+        categoryType,
         recentCategoryIds,
         inbox?.draft.categoryId ?? null,
       ),
-    [categories, form.type, recentCategoryIds, inbox],
+    [categories, categoryType, recentCategoryIds, inbox],
   );
+
+  async function openPerson(purpose: PersonFor) {
+    try {
+      await loadOwed();
+    } catch {
+      toast.error(`${NOT_LOADED} Try again when you’re online.`);
+      return;
+    }
+    // The section shows behind the sheet, and goes again when nobody is picked.
+    if (purpose === 'part' && !f.part) f.changePart({});
+    setKeypadFor(null);
+    setPersonFor(purpose);
+    setSheet('person');
+  }
+
+  // The row that offers it takes the section's place, and its focus.
+  const partDropped = useRef(false);
+  function dropPart() {
+    partDropped.current = true;
+    f.changePart(null);
+  }
+
+  function getRepaid() {
+    const owing = owingBalances(f.accounts);
+    if (owing.length === 0) toast('Nobody owes you anything now.');
+    else if (owing.length === 1) f.repayFrom(owing[0]!.id);
+    else void openPerson('repay');
+  }
 
   async function save(another: boolean) {
     const ok = await f.submit({ another });
     if (ok && another) {
       // The next one starts as Add does: on the Mac with the category search showing.
       setCategoriesOpen(!coarse);
-      setAmountActive(pad);
+      setKeypadFor(pad ? 'amount' : null);
       setAdded((n) => n + 1);
     }
   }
@@ -209,7 +279,7 @@ export function TransactionForm({
             ? 'Save changes'
             : inbox
               ? 'Confirm'
-              : `Add ${NOUN[form.type]}`;
+              : `Add ${NOUN[f.savedAs === 'split' ? 'income' : f.savedAs === 'repaid' ? 'transfer' : form.type]}`;
 
   const actions: { label: string; icon: ReactNode; destructive?: boolean; run: () => void }[] = [];
   if (existing?.type === 'expense' && form.type === 'expense') {
@@ -272,7 +342,7 @@ export function TransactionForm({
       <FieldError id={`${uid}-account-error`}>{errors.accountId}</FieldError>
       <FieldError id={`${uid}-counter-error`}>{errors.counterAccountId}</FieldError>
       <FieldError id={`${uid}-date-error`}>{errors.date}</FieldError>
-      {f.isTransfer ? (
+      {f.isTransfer && f.savedAs !== 'split' ? (
         <p className="text-footnote text-muted-foreground">
           Transfers move money between your own accounts and never count as spending.
         </p>
@@ -357,8 +427,9 @@ export function TransactionForm({
           // The keypad is for the amount; another text field takes over from it. A chip or
           // button doesn't (hiding the keypad on focus would move the sheet under the tap).
           const target = e.target as HTMLElement;
-          if (target === amountRef.current) setAmountActive(pad);
-          else if (isTypingTarget(target)) setAmountActive(false);
+          if (target === amountRef.current) setKeypadFor(pad ? 'amount' : null);
+          else if (target.dataset.keypad === 'part') setKeypadFor(pad ? 'part' : null);
+          else if (isTypingTarget(target)) setKeypadFor(null);
         }}
       >
         <div className={FORM_BODY}>
@@ -433,14 +504,14 @@ export function TransactionForm({
 
             {/* Card payments and lending are transfers (SPEC §6.2). */}
             {f.isTransfer && isNew ? (
-              <ChipScroller aria-label="Transfer presets" className="-mx-5 px-5">
-                <Chip onClick={() => f.applyShortcut('card')}>
+              <ChipScroller aria-label="Transfer presets" className="-mx-5 shrink-0 px-5">
+                <Chip onClick={f.payCard}>
                   <CreditCardIcon aria-hidden className="size-4" /> Pay card bill
                 </Chip>
-                <Chip onClick={() => f.applyShortcut('lend')}>
+                <Chip onClick={() => void openPerson('lend')}>
                   <HandCoinsIcon aria-hidden className="size-4" /> Lend
                 </Chip>
-                <Chip onClick={() => f.applyShortcut('repay')}>
+                <Chip onClick={getRepaid}>
                   <UndoIcon aria-hidden className="size-4" /> Get repaid
                 </Chip>
               </ChipScroller>
@@ -456,7 +527,7 @@ export function TransactionForm({
                 currency={amountCurrency}
                 {...(canPickCurrency ? { onCurrencyClick: () => setSheet('currency') } : {})}
                 pad={pad}
-                active={amountActive}
+                active={keypadFor === 'amount'}
                 invalid={Boolean(amountError)}
                 describedBy={`${uid}-amount-error`}
                 onFocus={() => {
@@ -466,11 +537,22 @@ export function TransactionForm({
               />
               <FieldError id={`${uid}-amount-error`}>{amountError}</FieldError>
               {f.foreign ? <ForeignLine f={f} money={money} /> : null}
+              {f.below && !f.surplus && form.type !== 'income' ? (
+                <Suspense fallback={null}>
+                  <OwedBelow f={f} />
+                </Suspense>
+              ) : null}
             </div>
 
-            {f.isTransfer || f.isTrade ? null : (
+            {f.surplus ? (
+              <Suspense fallback={null}>
+                <OwedSurplus f={f} onChosen={() => setKeypadFor(null)} />
+              </Suspense>
+            ) : null}
+
+            {(f.isTransfer || f.isTrade) && f.savedAs !== 'split' ? null : (
               <CategoryPicker
-                type={form.type}
+                type={categoryType}
                 categories={categories}
                 value={form.categoryId}
                 onChange={(id) => f.set('categoryId', id)}
@@ -478,7 +560,7 @@ export function TransactionForm({
                 expanded={categoriesOpen}
                 onExpandedChange={(open) => {
                   setCategoriesOpen(open);
-                  if (open) setAmountActive(false);
+                  if (open) setKeypadFor(null);
                 }}
                 search={!coarse}
                 error={errors.categoryId}
@@ -528,6 +610,42 @@ export function TransactionForm({
               </Suspense>
             ) : null}
 
+            {/* Somebody else's part (SPEC §6.2 *Owed*): one quiet row until it's used. */}
+            {f.part ? (
+              <Suspense fallback={null}>
+                <OwedPart
+                  f={f}
+                  amountId={partAmountId}
+                  pad={pad}
+                  active={keypadFor === 'part'}
+                  onPickPerson={() => void openPerson('part')}
+                  onRemove={dropPart}
+                />
+              </Suspense>
+            ) : f.partAllowed ? (
+              <button
+                ref={(el) => {
+                  if (el && partDropped.current) el.focus();
+                  partDropped.current = false;
+                }}
+                type="button"
+                onClick={() => void openPerson('part')}
+                className="-my-1.5 flex min-h-11 cursor-pointer items-center gap-2 rounded-xl text-left text-subhead text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 pointer-fine:min-h-9"
+              >
+                <HandCoinsIcon aria-hidden className="size-5 shrink-0" />
+                {form.type === 'income'
+                  ? 'Part of this pays back what I’m owed'
+                  : 'Someone owes me part of this'}
+              </button>
+            ) : form.part?.person ? (
+              <p role="status" data-testid="part-left-out" className="text-footnote">
+                {form.part.person}’s part is left out:{' '}
+                {f.isDividend
+                  ? 'a dividend can’t have one.'
+                  : 'only an expense or income can have one.'}
+              </p>
+            ) : null}
+
             {/* Cross-currency transfer: the amount that arrived, and the rate obtained. */}
             {f.crossCurrency && f.to ? (
               <div className="space-y-1.5">
@@ -535,18 +653,33 @@ export function TransactionForm({
                 <MoneyInput
                   id={`${uid}-counter-amount`}
                   currency={f.to.currency}
-                  placeholder="0"
+                  {...(canLendIn ? { onCurrencyClick: () => setSheet('lentCurrency') } : {})}
+                  placeholder={f.lentStartText || '0'}
+                  className={f.lentStartText ? '[&_input]:placeholder:text-foreground' : ''}
                   value={form.counterAmount}
                   onValueChange={(v) => f.set('counterAmount', v)}
                   aria-invalid={Boolean(errors.counterAmount)}
                 />
                 <FieldError>{errors.counterAmount}</FieldError>
                 <p className="text-footnote text-muted-foreground" data-testid="implied-rate">
-                  {f.obtained !== undefined
-                    ? `Rate obtained: 1 ${f.currency} = ${scaledToDecimal(f.obtained, 4)} ${f.to.currency}`
-                    : `Enter what arrived in ${f.to.name}.`}
+                  {f.lentRate && form.counterAmount.trim() === ''
+                    ? `At the latest rate: 1 ${f.currency} = ${scaledToDecimal(f.lentRate.rateScaled, f.lentRate.rateScaled < RATE_SCALE ? 6 : 4)} ${f.to.currency}`
+                    : f.obtained !== undefined
+                      ? `Rate obtained: 1 ${f.currency} = ${scaledToDecimal(f.obtained, 4)} ${f.to.currency}`
+                      : `Enter what arrived in ${f.to.name}.`}
                 </p>
               </div>
+            ) : null}
+
+            {canLendIn && !f.crossCurrency && f.to!.balance >= 0 ? (
+              <button
+                type="button"
+                onClick={() => setSheet('lentCurrency')}
+                className={cn(LINK_BUTTON, '-my-2 self-start text-footnote')}
+              >
+                {f.to?.name} owes it in another currency
+                <ChevronRightIcon aria-hidden className="size-4" />
+              </button>
             ) : null}
 
             <BaseRate f={f} />
@@ -577,7 +710,14 @@ export function TransactionForm({
         </div>
 
         <fieldset disabled={locked} className={FORM_FOOTER}>
-          {pad && amountActive ? (
+          {keypadFor === 'part' && f.part ? (
+            <AmountPad
+              value={f.part.amount}
+              onValueChange={(amount) => f.changePart({ amount })}
+              currency={f.partCurrency}
+              start={f.partStartText}
+            />
+          ) : keypadFor === 'amount' ? (
             <AmountPad
               value={amountText}
               onValueChange={f.changeAmount}
@@ -586,7 +726,11 @@ export function TransactionForm({
           ) : null}
           {inbox && f.draft ? (
             <>
-              {f.duplicates.length > 0 ? <InboxDuplicate f={f} data={data} /> : null}
+              {f.duplicates.length > 0 ? (
+                <Suspense fallback={null}>
+                  <InboxDuplicate f={f} data={data} />
+                </Suspense>
+              ) : null}
               {/* Ignore and Merge beside Confirm (UX_PLAN U8.3). */}
               <div className="flex gap-2">
                 <Suspense fallback={null}>
@@ -614,14 +758,16 @@ export function TransactionForm({
           ) : (
             <>
               {isNew && f.duplicates.length > 0 ? (
-                <MaybeDuplicate
-                  f={f}
-                  data={data}
-                  onOpen={(id) => {
-                    if (f.dirty) setOpenMatch(id);
-                    else void navigate(`/transactions/${id}`, { replace: true });
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <MaybeDuplicate
+                    f={f}
+                    data={data}
+                    onOpen={(id) => {
+                      if (f.dirty) setOpenMatch(id);
+                      else void navigate(`/transactions/${id}`, { replace: true });
+                    }}
+                  />
+                </Suspense>
               ) : null}
               <Button type="submit" size="lg" className="w-full" disabled={f.saving || locked}>
                 {submitLabel}
@@ -675,6 +821,35 @@ export function TransactionForm({
         accountCurrency={f.currency}
         onSelect={f.changeCurrency}
       />
+      <CurrencySheet
+        open={sheet === 'lentCurrency'}
+        onOpenChange={(open) => {
+          if (!open) setSheet(null);
+        }}
+        value={f.to?.currency ?? f.currency}
+        accountCurrency={f.currency}
+        onSelect={f.changeLentCurrency}
+      />
+      {personFor ? (
+        <Suspense fallback={null}>
+          <PersonSheet
+            f={f}
+            purpose={personFor}
+            open={sheet === 'person'}
+            onOpenChange={(open) => {
+              if (!open) setSheet(null);
+            }}
+            onClosed={(picked) => {
+              // On to how much; Lend goes on with its amount.
+              if (!picked) {
+                if (personFor === 'part' && !f.part?.person) dropPart();
+              } else if (personFor === 'part') document.getElementById(partAmountId)?.focus();
+              else amountRef.current?.focus();
+            }}
+            coarse={coarse}
+          />
+        </Suspense>
+      ) : null}
       <Confirm
         open={openMatch !== null}
         onOpenChange={(o) => {
@@ -724,77 +899,6 @@ export function InlineClose({ onClose }: { onClose: () => void }) {
   );
 }
 
-type Model = ReturnType<typeof useTransactionForm>;
-
-/**
- * May already be recorded (SPEC §6.2, v0.47; UX_PLAN U7b): above Add's save button, the closest
- * transaction in the ledger with this amount on this account within ±2 days, "and N more" when
- * there are several. The match opens that transaction; saving is never blocked.
- */
-function MaybeDuplicate({
-  f,
-  data,
-  onOpen,
-}: {
-  f: Model;
-  data: TransactionFormData;
-  onOpen: (id: string) => void;
-}) {
-  const money = useMoney();
-  const [first] = f.duplicates;
-  if (!first) return null;
-  const more = f.duplicates.length - 1;
-  return (
-    <p
-      data-testid="maybe-duplicate"
-      role="status"
-      className="flex flex-wrap items-center gap-x-1 text-footnote text-muted-foreground"
-    >
-      <span>May already be recorded:</span>{' '}
-      <Link
-        to={`/transactions/${first.id}`}
-        replace
-        className={cn(LINK_BUTTON, 'max-w-full min-w-0')}
-        onClick={(e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-          e.preventDefault();
-          onOpen(first.id);
-        }}
-      >
-        <span className="truncate">{duplicateText(first, data, money)}</span>
-      </Link>
-      {more > 0 ? <span> (and {more} more)</span> : null}
-    </p>
-  );
-}
-
-/**
- * The same for an Inbox item (SPEC §6.7, v0.62; UX_PLAN U8b), highlighted: the message says the
- * bank has this payment, so a match is usually the same one. Merge is right below, and Confirm asks.
- */
-function InboxDuplicate({ f, data }: { f: Model; data: TransactionFormData }) {
-  const money = useMoney();
-  const [first] = f.duplicates;
-  if (!first) return null;
-  const more = f.duplicates.length - 1;
-  return (
-    <p
-      data-testid="inbox-maybe-duplicate"
-      role="status"
-      className="flex gap-2 rounded-xl bg-warning-fill/15 px-3 py-2.5 text-sm"
-    >
-      <CopyIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-      <span className="min-w-0">
-        <span className="font-medium text-warning">May already be recorded</span>
-        <span className="block">
-          {duplicateDetail(first, data, money)}
-          {more > 0 ? ` (and ${more} more)` : ''}
-        </span>
-      </span>
-    </p>
-  );
-}
-
 /**
  * A spend in another currency (SPEC §6.3): the account amount, estimated from the day's rate
  * until the actual charge is entered.
@@ -813,13 +917,15 @@ function ForeignLine({ f, money }: { f: Model; money: ReturnType<typeof useMoney
           </span>
           <span>
             ·{' '}
-            {rate
-              ? `1 ${form.originalCurrency} = ${scaledToDecimal(rate.rateScaled, 4)} ${f.currency}${
-                  rate.rateDate ? ` · ${shortDate(rate.rateDate)}` : ''
-                }`
-              : f.fxRate.isPending
-                ? 'Getting the rate…'
-                : 'No exchange rate available'}
+            {f.estimateKept
+              ? 'when it was added'
+              : rate
+                ? `1 ${form.originalCurrency} = ${scaledToDecimal(rate.rateScaled, 4)} ${f.currency}${
+                    rate.rateDate ? ` · ${shortDate(rate.rateDate)}` : ''
+                  }`
+                : f.fxRate.isPending
+                  ? 'Getting the rate…'
+                  : 'No exchange rate available'}
           </span>
           <span aria-hidden>·</span>
           <button type="button" className={LINK_BUTTON} onClick={f.enterCharge}>

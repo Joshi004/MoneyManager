@@ -1,13 +1,12 @@
-import { ledgerTotals } from '@mm/core';
 import { ListIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { PaneLeaveGuard } from '@/components/pane-leave-guard';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';
 import { TransactionRow } from '@/components/transaction-row';
 import { DayGroup } from '@/components/transactions/day-group';
 import { FilterBar } from '@/components/transactions/filter-bar';
-import { LedgerTable, type LedgerRowLinks } from '@/components/transactions/ledger-table';
+import type { LedgerRowLinks } from '@/components/transactions/ledger-table';
 import { ListHeader } from '@/components/transactions/list-header';
 import { TransactionPane, TransactionPaneSheet } from '@/components/transactions/transaction-pane';
 import { Button } from '@/components/ui/button';
@@ -30,6 +29,8 @@ import {
   groupLedger,
   listMeasure,
   listQuery,
+  listTotals,
+  owedFilter,
   readListParams,
   sortLedger,
   summaryParts,
@@ -39,6 +40,28 @@ import { useExportTransactions } from '@/lib/use-export-transactions';
 import { useMonthParam } from '@/lib/use-month-param';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
 import { cn } from '@/lib/utils';
+
+/**
+ * Only the Mac shows the table: its own chunk keeps it out of the phone's first load. When it
+ * can't load (a page left open while a new version replaced it), the page around it stays.
+ */
+const loadTable = () => import('@/components/transactions/ledger-table');
+const LedgerTable = lazy(() =>
+  loadTable().then(
+    (m) => ({ default: m.LedgerTable }),
+    () => ({ default: TableNotLoaded }),
+  ),
+);
+/** The pane's chunk (transaction-pane.tsx): loaded with the table, so it opens offline too. */
+const loadPane = () => import('@/components/transactions/transaction-pane-form');
+function TableNotLoaded() {
+  return (
+    <ErrorState
+      error={new Error('The table couldn’t load. Reload the app when you’re online.')}
+      onRetry={() => window.location.reload()}
+    />
+  );
+}
 
 /** History state on the entry a row click pushes: closing the pane goes back to the list. */
 interface PaneState {
@@ -61,6 +84,10 @@ export function TransactionsPage() {
   const p = readListParams(params);
   const { layout } = useLayout();
   const desktop = layout === 'desktop';
+  // The Mac's table and pane load beside the first page of transactions.
+  useEffect(() => {
+    if (desktop) void Promise.all([loadTable(), loadPane()]).catch(() => undefined);
+  }, [desktop]);
   const money = useMoney();
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,16 +119,21 @@ export function TransactionsPage() {
   const { exporting, exportCsv } = useExportTransactions(query, exportSpan(p, month));
 
   const list = useMemo(() => txns.data ?? [], [txns.data]);
-  const days = useMemo(() => groupLedger(list, baseCurrency), [list, baseCurrency]);
+  const owedId = owedFilter(p, accounts.data ?? []);
+  const days = useMemo(() => groupLedger(list, baseCurrency, owedId), [list, baseCurrency, owedId]);
   const byAmount = useMemo(
-    () => (p.sort === 'amount' ? sortLedger(list, 'amount') : []),
-    [list, p.sort],
+    () => (p.sort === 'amount' ? sortLedger(list, 'amount', owedId) : []),
+    [list, p.sort, owedId],
   );
-  const totals = useMemo(() => ledgerTotals(list, baseCurrency), [list, baseCurrency]);
+  const totals = useMemo(
+    () => listTotals(list, baseCurrency, owedId),
+    [list, baseCurrency, owedId],
+  );
   const measure = listMeasure(p);
   const labelName = labels.data?.find((l) => l.id === p.label)?.name;
 
-  const rowProps = { accounts: accounts.data ?? [], categories: categories.data ?? [] };
+  const paneProps = { accounts: accounts.data ?? [], categories: categories.data ?? [] };
+  const rowProps = { ...paneProps, pageAccountId: owedId };
 
   // The pane (U9.5): the transaction in `?txn=`, its unsaved changes, and what to do once the
   // owner agrees to discard them.
@@ -275,19 +307,22 @@ export function TransactionsPage() {
               }
             />
           ) : desktop ? (
-            <LedgerTable
-              days={days}
-              flat={byAmount}
-              sort={p.sort}
-              onSort={onSort}
-              measure={measure}
-              baseCurrency={baseCurrency}
-              accounts={rowProps.accounts}
-              categories={rowProps.categories}
-              isLocked={isLocked}
-              selectedId={p.txn}
-              links={links}
-            />
+            <Suspense fallback={<LoadingList rows={6} />}>
+              <LedgerTable
+                days={days}
+                flat={byAmount}
+                sort={p.sort}
+                onSort={onSort}
+                measure={measure}
+                baseCurrency={baseCurrency}
+                accounts={rowProps.accounts}
+                categories={rowProps.categories}
+                isLocked={isLocked}
+                selectedId={p.txn}
+                links={links}
+                pageAccountId={owedId}
+              />
+            </Suspense>
           ) : p.sort === 'amount' ? (
             // Largest first: no day groups, so each row shows its date.
             <Card className="mt-2 p-1" aria-label="Transactions by amount">
@@ -318,7 +353,7 @@ export function TransactionsPage() {
           <TransactionPane
             key={p.txn}
             id={p.txn}
-            {...rowProps}
+            {...paneProps}
             onDone={closePane}
             onClose={requestClose}
             onDirtyChange={setPaneDirty}
@@ -330,7 +365,7 @@ export function TransactionsPage() {
         <TransactionPaneSheet
           key={p.txn}
           id={p.txn}
-          {...rowProps}
+          {...paneProps}
           onDone={closePane}
           onClosed={closePane}
           onDirtyChange={setPaneDirty}

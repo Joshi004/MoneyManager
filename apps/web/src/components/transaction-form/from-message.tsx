@@ -2,7 +2,7 @@ import type { SourceMessage } from '@mm/core';
 import { MessageSquareTextIcon } from 'lucide-react';
 import { Disclosure } from '@/components/ui/disclosure';
 import { formatDateTime } from '@/lib/dates';
-import { CHANNEL_LABEL } from '@/lib/inbox-ui';
+import { CHANNEL_LABEL } from '@/lib/channel-label';
 
 /**
  * The bank messages a transaction was confirmed from or merged with, collapsed (U2, U7); open

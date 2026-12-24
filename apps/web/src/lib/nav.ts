@@ -119,7 +119,7 @@ export const SIDEBAR_GROUPS: readonly NavGroup[] = [
     label: 'Wealth',
     pages: [
       { to: '/net-worth', label: 'Net worth', icon: ChartPieIcon, keywords: 'balances assets' },
-      { to: '/accounts', label: 'Accounts', icon: WalletIcon, keywords: 'banks cards' },
+      { to: '/accounts', label: 'Accounts', icon: WalletIcon, keywords: 'banks cards owed lent' },
       {
         to: '/investments',
         label: 'Investments',

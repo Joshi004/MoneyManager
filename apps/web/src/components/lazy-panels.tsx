@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import type { AccountForm as AccountFormPanel } from '@/components/accounts/account-form';
 import type { ResetBalanceSheet as ResetBalancePanel } from '@/components/accounts/update-value-sheet';
 import type { BudgetLimitSheet as BudgetLimitPanel } from '@/components/budget-limit-sheet';
+import type { CategorySpendSheet as CategorySpendPanel } from '@/components/category-spend-sheet';
 import type { CurrencySheet as CurrencyPanel } from '@/components/currency-sheet';
 import type { CategoryFilterSheet as CategoryFilterPanel } from '@/components/transactions/category-filter-sheet';
 import type { OptionSheet as OptionPanel } from '@/components/transactions/option-sheet';
@@ -22,6 +23,9 @@ const LazyResetBalanceSheet = lazy(() =>
 );
 const LazyBudgetLimitSheet = lazy(() =>
   import('@/components/budget-limit-sheet').then((m) => ({ default: m.BudgetLimitSheet })),
+);
+const LazyCategorySpendSheet = lazy(() =>
+  import('@/components/category-spend-sheet').then((m) => ({ default: m.CategorySpendSheet })),
 );
 const LazyCurrencySheet = lazy(() =>
   import('@/components/currency-sheet').then((m) => ({ default: m.CurrencySheet })),
@@ -71,6 +75,16 @@ export function BudgetLimitSheet(props: ComponentProps<typeof BudgetLimitPanel>)
   return opened ? (
     <Suspense fallback={null}>
       <LazyBudgetLimitSheet {...props} />
+    </Suspense>
+  ) : null;
+}
+
+/** `CategorySpendSheet` (a category's month, from Home), loaded when it first opens. */
+export function CategorySpendSheet(props: ComponentProps<typeof CategorySpendPanel>) {
+  const opened = useOpenedOnce(props.line !== null);
+  return opened ? (
+    <Suspense fallback={null}>
+      <LazyCategorySpendSheet {...props} />
     </Suspense>
   ) : null;
 }

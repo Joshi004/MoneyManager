@@ -41,6 +41,8 @@ export type RowTxn = Pick<
   | 'quantity'
   | 'labels'
   | 'source'
+  | 'part'
+  | 'partOfId'
 > & { amount: number | null };
 
 export type RowAccount = Pick<
@@ -66,8 +68,20 @@ export type RowSecondary =
   | { kind: 'foreign'; amount: number; currency: string; estimate: boolean }
   /** What arrived in a cross-currency transfer. */
   | { kind: 'received'; amount: number; currency: string }
+  /** On an Owed balance: what left the account a cross-currency transfer came from. */
+  | { kind: 'sent'; amount: number; currency: string }
+  /** On an Owed balance: the whole payment that the entry is a part of. */
+  | { kind: 'whole'; amount: number; currency: string }
   | { kind: 'units'; quantity: number; unit: 'shares' | 'units' }
   | { kind: 'units-pending' };
+
+/** Somebody else's part of a payment (SPEC §6.2 *Owed*): "AED 200.00 owed by Test Co". */
+export interface RowOwed {
+  amount: number;
+  currency: string;
+  word: 'owed' | 'paid back';
+  who: string | undefined;
+}
 
 export interface RowParts {
   /** Leads with the category's icon, or a type icon for transfers and trades. */
@@ -88,7 +102,16 @@ export interface RowParts {
   /** The amount shown; null when nothing is known ("?"). */
   amount: { minor: number; currency: string } | null;
   secondary: RowSecondary | null;
+  /** The line under the payment: who owes, or paid back, how much of it. */
+  owed: RowOwed | null;
+  /** Follows the subtitle; null when it is the title already. */
+  note: string | null;
+  /** The merchant, when it isn't the title: the Mac's table has no subtitle to say it in. */
+  merchant: string | null;
 }
+
+/** The transaction a row opens: a linked entry (SPEC §6.2 *Owed*) has no form, its payment does. */
+export const opensId = (t: Pick<Transaction, 'id' | 'partOfId'>): string => t.partOfId ?? t.id;
 
 /** The instrument a row names (SPEC §6.6): by id, or for a draft, by its folio. */
 export function rowInstrument<T extends RowInstrument>(
@@ -102,23 +125,29 @@ export function rowInstrument<T extends RowInstrument>(
   );
 }
 
-export function rowParts(
+interface RowContext {
+  accounts: readonly RowAccount[];
+  categories: readonly Category[];
+  instrument: RowInstrument | undefined;
+  /**
+   * The account whose page lists the row (U10.3): its name is left out of the subtitle, which
+   * would repeat it on every row. A transfer keeps both sides (the direction matters). An Owed
+   * balance's rows show what each entry did to it instead (`balanceRow`).
+   */
+  pageAccountId?: string | undefined;
+  /** A linked entry's payment, once it is known. */
+  payment?: Pick<Transaction, 'accountId' | 'amount' | 'originalAmount'> | undefined;
+}
+
+/** A payment as one row; on an Owed balance (its page, its account filter), the balance's side. */
+export function rowParts(txn: RowTxn, context: RowContext): RowParts {
+  const page = context.accounts.find((a) => a.id === context.pageAccountId);
+  return page?.type === 'lent' ? balanceRow(txn, page, context) : paymentRow(txn, context);
+}
+
+function paymentRow(
   txn: RowTxn,
-  {
-    accounts,
-    categories,
-    instrument,
-    pageAccountId,
-  }: {
-    accounts: readonly RowAccount[];
-    categories: readonly Category[];
-    instrument: RowInstrument | undefined;
-    /**
-     * The account whose page lists the row (U10.3): its name is left out of the subtitle, which
-     * would repeat it on every row. A transfer keeps both sides (the direction matters).
-     */
-    pageAccountId?: string;
-  },
+  { accounts, categories, instrument, pageAccountId }: RowContext,
 ): RowParts {
   const account = accounts.find((a) => a.id === txn.accountId);
   const counter = accounts.find((a) => a.id === txn.counterAccountId);
@@ -167,6 +196,9 @@ export function rowParts(
   // R22: income green, expenses default text, transfers muted; refunds read as money back.
   // Investments and redemptions move money between your own holdings: muted, like transfers.
   const muted = isTransfer || isTrade;
+  const part = txn.part ?? null;
+  // All of it is somebody else's: not the owner's spending, so as quiet as a transfer.
+  const allOwed = part !== null && part.amount === (txn.originalAmount ?? txn.amount);
   const positive = txn.type === 'income' || txn.type === 'refund';
   // A draft with only a foreign amount shows that one until the form converts it.
   const onlyForeign =
@@ -208,10 +240,108 @@ export function rowParts(
     account,
     counter,
     subtitle,
-    tone: positive ? 'income' : muted ? 'muted' : 'default',
+    tone: positive ? 'income' : muted || allOwed ? 'muted' : 'default',
     sign: positive ? '+' : muted ? '' : '−',
     amount,
     secondary,
+    owed: part && {
+      amount: part.amount,
+      currency: part.currency,
+      word: txn.type === 'income' ? 'paid back' : 'owed',
+      who: accounts.find((a) => a.id === part.accountId)?.name,
+    },
+    note: txn.note,
+    merchant: null,
+  };
+}
+
+/**
+ * A row on an Owed balance's page or in its account filter (SPEC §6.2 *Owed*): what the entry was
+ * for, and how it moved the balance, in its currency: "Deposit +AED 6,500.00", "Rent
+ * −AED 2,000.00", "Paid back −AED 420.00". A payment's owed part is titled by its note; a payment
+ * received shows only what it paid back. Both say how much the whole payment was. The text
+ * colour is plain: a plus here is not income.
+ */
+function balanceRow(txn: RowTxn, balance: RowAccount, context: RowContext): RowParts {
+  const { accounts, categories, payment } = context;
+  const { part } = txn;
+  const row = paymentRow(txn, { ...context, pageAccountId: balance.id });
+  const plain = { ...row, tone: 'default' } as const;
+  // The balance's own name as the merchant says nothing here.
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const merchant = txn.merchant && !same(txn.merchant, balance.name) ? txn.merchant : null;
+
+  if (part?.accountId === balance.id) {
+    const bank = row.account;
+    return {
+      ...plain,
+      kind: 'transfer',
+      typeIcon: 'transfer',
+      title: 'Paid back',
+      categoryText: '',
+      account: balance,
+      counter: bank,
+      subtitle: [
+        ...(merchant ? [{ kind: 'text', text: merchant } as const] : []),
+        { kind: 'account', account: bank },
+      ],
+      sign: '−',
+      amount: { minor: part.amount, currency: part.currency },
+      secondary: {
+        kind: 'whole',
+        amount: txn.originalAmount ?? txn.amount ?? 0,
+        currency: part.currency,
+      },
+      owed: null,
+      merchant,
+    };
+  }
+
+  if (txn.type === 'transfer') {
+    const lent = txn.counterAccountId === balance.id;
+    const other = lent ? row.account : row.counter;
+    const foreign = other !== undefined && other.currency !== balance.currency;
+    const from = { amount: txn.amount ?? 0, currency: txn.currency };
+    return {
+      ...plain,
+      // Lent, or what the owner owed them.
+      title: lent && other?.type !== 'lent' ? 'You paid' : row.title,
+      subtitle: [{ kind: 'account', account: other }],
+      sign: lent ? '+' : '−',
+      amount: lent
+        ? { minor: txn.counterAmount ?? from.amount, currency: balance.currency }
+        : row.amount,
+      secondary: lent ? (foreign ? { kind: 'sent', ...from } : null) : row.secondary,
+    };
+  }
+
+  const path = categoryPath(categories, txn.categoryId) || 'Uncategorized';
+  const linkedNote = (txn.partOfId && txn.note) || null;
+  const title = linkedNote ?? merchant ?? path;
+  const details = [linkedNote ? merchant : null, title === path ? null : path].filter(
+    (text): text is string => text !== null,
+  );
+  // A payment's part in the currency it was made in, like the part itself.
+  const paidFrom = accounts.find((a) => a.id === payment?.accountId);
+  return {
+    ...plain,
+    title,
+    // A linked entry is a refund only in the ledger; the owner made a payment.
+    categoryText: txn.partOfId ? path : row.categoryText,
+    account: txn.partOfId ? paidFrom : row.account,
+    subtitle: [
+      ...details.map((text) => ({ kind: 'text', text }) as const),
+      ...(paidFrom ? [{ kind: 'account', account: paidFrom } as const] : []),
+    ],
+    secondary: payment
+      ? {
+          kind: 'whole',
+          amount: payment.originalAmount ?? payment.amount,
+          currency: txn.currency,
+        }
+      : row.secondary,
+    note: linkedNote ? null : txn.note,
+    merchant: linkedNote ? merchant : null,
   };
 }
 
@@ -223,7 +353,8 @@ type FormatMoney = (
 
 /**
  * The line under the amount as text: "USD 20.00 · est.", "→ ₹23,000", "10 shares", "units
- * pending", or "est." for a draft's foreign amount.
+ * pending", or "est." for a draft's foreign amount; on an Owed balance "from ₹2,300" and
+ * "of AED 9,000.00".
  */
 export function secondaryText(secondary: RowSecondary | null, money: FormatMoney): string | null {
   if (!secondary) return null;
@@ -234,9 +365,18 @@ export function secondaryText(secondary: RowSecondary | null, money: FormatMoney
       return `${secondary.currency} ${money(secondary.amount, secondary.currency, { symbol: false, alwaysShowDecimals: true })}${secondary.estimate ? ' · est.' : ''}`;
     case 'received':
       return `→ ${money(secondary.amount, secondary.currency)}`;
+    case 'sent':
+      return `from ${money(secondary.amount, secondary.currency)}`;
+    case 'whole':
+      return `of ${money(secondary.amount, secondary.currency)}`;
     case 'units':
       return `${formatQuantity(secondary.quantity)} ${secondary.unit}`;
     case 'units-pending':
       return 'units pending';
   }
+}
+
+/** "AED 200.00 owed by Test Co", "AED 420.00 paid back by Test Co"; without a name, no "by". */
+export function owedText(owed: RowOwed, money: FormatMoney): string {
+  return `${money(owed.amount, owed.currency)} ${owed.word}${owed.who ? ` by ${owed.who}` : ''}`;
 }

@@ -1,10 +1,13 @@
+import type { Transaction } from '@mm/core';
 import { describe, expect, it } from 'vitest';
 import {
   dayTotal,
   exportSpan,
   groupLedger,
   listMeasure,
+  listTotals,
   listQuery,
+  owedFilter,
   rangeText,
   readListParams,
   sortLedger,
@@ -21,7 +24,7 @@ type Row = {
   amount: number;
   baseAmount: number | null;
   categoryId: string | null;
-};
+} & Pick<Transaction, 'part' | 'partOfId'>;
 const row = (id: string, date: string, partial: Partial<Row> = {}): Row => ({
   id,
   date,
@@ -190,6 +193,60 @@ describe('sortLedger', () => {
       'tie-old',
       'small',
     ]);
+  });
+});
+
+describe('an Owed balance’s list (SPEC §6.2 Owed)', () => {
+  const part = (amount: number) => ({
+    id: 'p',
+    accountId: 'co',
+    amount,
+    currency: 'INR',
+    baseAmount: amount,
+    note: null,
+  });
+
+  it('is one only when the account filter is an Owed balance', () => {
+    const accounts = [
+      { id: 'bank', type: 'bank' as const },
+      { id: 'co', type: 'lent' as const },
+    ];
+    expect(owedFilter({ accountId: 'co' }, accounts)).toBe('co');
+    expect(owedFilter({ accountId: 'bank' }, accounts)).toBeUndefined();
+    expect(owedFilter({ accountId: '' }, accounts)).toBeUndefined();
+  });
+
+  it('sorts a payment by its full amount, and on the balance by what it paid back', () => {
+    const rows = [
+      row('salary', '2017-07-10', { type: 'income', amount: 10_000_00, part: part(420_00) }),
+      row('rent', '2017-07-11', { amount: 2_000_00 }),
+    ];
+    expect(sortLedger(rows, 'amount').map((r) => r.id)).toEqual(['salary', 'rent']);
+    expect(sortLedger(rows, 'amount', 'co').map((r) => r.id)).toEqual(['rent', 'salary']);
+  });
+
+  it('day totals and the summary count the owner’s share; a linked entry nothing', () => {
+    const [day] = groupLedger(
+      [
+        row('dinner', '2017-07-10', { amount: 300_00, part: part(200_00) }),
+        row('salary', '2017-07-10', { type: 'income', amount: 10_000_00, part: part(420_00) }),
+        row('linked', '2017-07-10', { type: 'refund', amount: 200_00, partOfId: 'dinner' }),
+      ],
+      'INR',
+    );
+    expect(day!.totals).toMatchObject({ spent: 100_00, income: 9_580_00 });
+  });
+
+  it('a balance’s list counts what was spent from it, not the income of a payment received', () => {
+    const rows = [
+      row('salary', '2017-07-10', { type: 'income', amount: 10_000_00, part: part(420_00) }),
+      row('cab', '2017-07-10', { amount: 50_00 }),
+      row('linked', '2017-07-10', { type: 'refund', amount: 200_00, partOfId: 'dinner' }),
+    ];
+    expect(listTotals(rows, 'INR', 'co')).toMatchObject({ spent: 50_00, income: 0 });
+    expect(groupLedger(rows, 'INR', 'co')[0]!.totals).toMatchObject({ spent: 50_00, income: 0 });
+    // Another balance's part is a payment like any other.
+    expect(listTotals(rows, 'INR', 'homes').income).toBe(9_580_00);
   });
 });
 

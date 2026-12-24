@@ -45,7 +45,7 @@ import {
 import { useMoney } from '@/lib/format';
 import { reasonFor } from '@/lib/sync';
 import { discardQuestion, messageText, syncItems, type SyncItem } from '@/lib/sync-items';
-import { rowInstrument, rowParts } from '@/lib/transaction-row';
+import { owedText, rowInstrument, rowParts } from '@/lib/transaction-row';
 import { cn } from '@/lib/utils';
 
 const KIND_TEXT: Record<SyncItem['kind'], string> = {
@@ -83,19 +83,15 @@ export default function SyncSheet({
   const unreachable = online && entries.some((op) => op.error?.code === 'NETWORK');
   const working = sending || fetching;
 
-  /** "₹420 · Groceries". */
-  const nameOf = ({ row, kind, messageIds }: SyncItem) =>
-    kind === 'ignore'
-      ? messageText(messagesOf(messageIds))
-      : row
-        ? `${money(row.amount, row.currency)} · ${
-            rowParts(row, {
-              accounts,
-              categories,
-              instrument: rowInstrument(row, instruments),
-            }).title
-          }`
-        : 'this entry';
+  /** "₹420 · Groceries", "AED 300.00 · Dinner · AED 200.00 owed by Test Co". */
+  function nameOf({ row, kind, messageIds }: SyncItem): string {
+    if (kind === 'ignore') return messageText(messagesOf(messageIds));
+    if (!row) return 'this entry';
+    const instrument = rowInstrument(row, instruments);
+    const { title, owed } = rowParts(row, { accounts, categories, instrument });
+    const parts = [money(row.amount, row.currency), title];
+    return [...parts, ...(owed ? [owedText(owed, money)] : [])].join(' · ');
+  }
 
   async function run(item: SyncItem, action: () => Promise<void>) {
     setBusy(item.id);

@@ -22,7 +22,7 @@ import {
   outOfReach,
   warmOffline,
 } from './offline';
-import { currentTransactions } from './transactions';
+import { currentTransactions, newEntry } from './transactions';
 
 vi.mock('./api', async (original) => ({
   ...(await original<typeof Api>()),
@@ -46,7 +46,14 @@ let qc: QueryClient;
 beforeEach(() => {
   qc = new QueryClient();
   qc.setQueryData(keys.accounts, ACCOUNTS);
-  qc.setQueryData(keys.categories, [{ ...CATEGORY, archivedAt: null, deletedAt: null }]);
+  qc.setQueryData(
+    keys.categories,
+    [CATEGORY, { ...CATEGORY, id: 'salary', name: 'Salary', kind: 'income' }].map((c) => ({
+      ...c,
+      archivedAt: null,
+      deletedAt: null,
+    })),
+  );
   qc.setQueryData(keys.months, [{ month: PREVIOUS, status: 'locked' }]);
 });
 afterEach(() => {
@@ -244,6 +251,90 @@ describe('an entry saved offline is checked first', () => {
     const locked = row('a', { date: `${PREVIOUS}-10` });
     expect(() => check({}, locked)).toThrow(/is locked/);
     expect(() => checkEntry(qc, null, locked)).toThrow(/is locked/);
+  });
+});
+
+describe('an entry with an owed part, saved offline (SPEC §6.2 Owed)', () => {
+  const owed = (id: string, over: object = {}) => ({
+    ...ACCOUNTS[0]!,
+    id,
+    name: 'Test Co',
+    type: 'lent',
+    openingBalance: 0,
+    openingDate: `${MONTH}-01`,
+    ...over,
+  });
+  beforeEach(() => {
+    qc.setQueryData(keys.accounts, [
+      ...ACCOUNTS,
+      owed('co'),
+      owed('closed', { name: 'Acme Homes', status: 'closed' }),
+      owed('aed', { currency: 'AED' }),
+      owed('opened', { name: 'Asha', openingBalance: 5_00 }),
+    ]);
+  });
+  const save = (over: Partial<TransactionCreate>) => {
+    const made = newEntry(qc, entry('a', over));
+    made.check();
+    return made;
+  };
+  const part = (accountId: string, amount = 40_00) => ({ part: { accountId, amount } });
+
+  it.each<[string, Partial<TransactionCreate>, RegExp, string]>([
+    ['no such balance', part('nobody'), /Choose who owes you/, 'part.accountId'],
+    ['a closed balance', part('closed'), /Acme Homes is closed/, 'part.accountId'],
+    ['a balance in another currency', part('aed'), /is in AED/, 'part.accountId'],
+    ['more than the payment', part('co', 100_01), /more than the payment/, 'part.amount'],
+    [
+      'all of an income',
+      { type: 'income', categoryId: 'salary', ...part('co', 100_00) },
+      /record a transfer/,
+      'part.amount',
+    ],
+    [
+      'a date before a balance that began with money',
+      { ...part('opened'), date: `${addMonths(MONTH, -2)}-10` },
+      /before Asha's opening date/,
+      'date',
+    ],
+  ])('%s is refused at its field', (_name, over, message, field) => {
+    let error: unknown;
+    try {
+      save(over);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ message: expect.stringMatching(message), field });
+  });
+
+  it('is accepted, with an id for the linked entry, also before the balance began', () => {
+    const { input, row: made } = save({ ...part('co'), date: `${addMonths(MONTH, -2)}-10` });
+    expect(input.part!.id).toBeTruthy();
+    expect(made!.part).toEqual({
+      id: input.part!.id,
+      accountId: 'co',
+      amount: 40_00,
+      note: null,
+      currency: 'INR',
+      baseAmount: 40_00,
+    });
+    // The same for an entry paid from the balance.
+    expect(() => save({ accountId: 'co', date: `${addMonths(MONTH, -2)}-10` })).not.toThrow();
+  });
+
+  it('a new balance is known to the entry that creates it; a known name is not made again', () => {
+    const newOwed = { id: 'ravi', name: 'Ravi', currency: 'INR' };
+    const { input, row: made } = save({ ...part('ravi'), newOwed });
+    expect(input.newOwed).toEqual(newOwed);
+    expect(made!.part!.accountId).toBe('ravi');
+    expect(save({ type: 'transfer', counterAccountId: 'ravi', newOwed }).row).toMatchObject({
+      counterAccountId: 'ravi',
+      counterAmount: 100_00,
+    });
+    const again = save({ ...part('co-2'), newOwed: { ...newOwed, id: 'co-2', name: 'TEST co ' } });
+    expect(again.input.newOwed).toBeUndefined();
+    expect(again.row!.part!.accountId).toBe('co');
   });
 });
 

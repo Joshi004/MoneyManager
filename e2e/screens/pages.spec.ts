@@ -25,20 +25,31 @@ const ids = {
   card: '',
   dubai: '',
   closed: '',
+  homes: '',
+  co: '',
+  meera: '',
+  flatmate: '',
   instrument: '',
 };
 test.beforeAll(async ({ request }) => {
   const accounts = (await (await request.get('/api/accounts')).json()) as Array<{
     id: string;
     name: string;
+    currency: string;
   }>;
   for (const [key, name] of [
     ['savings', 'Everyday Savings'],
     ['card', 'Rewards Card'],
     ['dubai', 'Dubai Current'],
     ['closed', 'Old Salary'],
+    ['homes', 'Acme Homes'],
+    ['co', 'Test Co'],
+    ['meera', 'Meera'],
+    ['flatmate', 'Old Flatmate'],
   ] as const) {
-    ids[key] = accounts.find((a) => a.name === name)?.id ?? '';
+    // Test Co has a balance in AED too.
+    ids[key] =
+      accounts.find((a) => a.name === name && (key !== 'co' || a.currency === 'INR'))?.id ?? '';
     expect(ids[key], `seed.setup.ts made ${name}`).not.toBe('');
   }
   for (const [key, merchant] of [

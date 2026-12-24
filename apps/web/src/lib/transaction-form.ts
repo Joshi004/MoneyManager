@@ -5,19 +5,18 @@
 import {
   formatQuantity,
   isValidDate,
+  newId,
+  partTotal,
   todayLocal,
   toDecimalString,
   TXN_TYPES,
   type Account,
-  type Category,
   type InboxDraft,
   type Transaction,
   type TxnType,
 } from '@mm/core';
 import type { LastAccountKind } from '@/data';
-import { categoryPath } from './categories';
-import { dayLabel } from './dates';
-import { TXN_TYPE_LABEL } from './labels';
+import { balanceWithout, surplusOf, type PartForm } from './owed-form';
 
 export interface FormState {
   type: TxnType;
@@ -58,9 +57,22 @@ export interface FormState {
   charges: string;
   /** A dividend's instrument (optional). */
   instrumentId: string;
+  /** Somebody else's part of an expense or income (SPEC §6.2 *Owed*, v0.63). */
+  part: PartForm | null;
+  /** What a repayment brings beyond what they owe: an income, or kept as theirs. Empty: asked. */
+  rest: '' | 'income' | 'theirs';
 }
 
-type FormAccount = Pick<Account, 'id' | 'type' | 'currency'>;
+type FormAccount = Pick<Account, 'id' | 'type' | 'currency'> & { name?: string; balance?: number };
+
+/** An owed part just turned on: no person yet, all of the payment. */
+export const blankPart = (): PartForm => ({
+  id: newId(),
+  newId: newId(),
+  person: '',
+  amount: '',
+  note: '',
+});
 
 /** Which remembered account a type starts with (SPEC §6.2, v0.36); trades use the last one. */
 export function lastAccountKind(type: TxnType): LastAccountKind | undefined {
@@ -132,7 +144,16 @@ export function settleCurrency(form: FormState, accountCurrency: string): FormSt
 
 /** A saved transaction, as the form edits it. */
 export function editState(existing: Transaction, accounts: readonly FormAccount[]): FormState {
-  const counterCurrency = accounts.find((a) => a.id === existing.counterAccountId)?.currency;
+  const to = accounts.find((a) => a.id === existing.counterAccountId);
+  const counterCurrency = to?.currency;
+  const from = accounts.find((a) => a.id === existing.accountId);
+  // A repayment that already brought more than they owed was answered when it was saved.
+  const kept = surplusOf(
+    existing,
+    from,
+    to,
+    from ? balanceWithout({ id: from.id, balance: from.balance ?? 0 }, existing) : 0,
+  );
   return {
     type: existing.type,
     accountId: existing.accountId,
@@ -160,6 +181,22 @@ export function editState(existing: Transaction, accounts: readonly FormAccount[
     quantity: existing.quantity !== null ? formatQuantity(existing.quantity) : '',
     charges: existing.charges !== null ? toDecimalString(existing.charges, existing.currency) : '',
     instrumentId: existing.instrumentId ?? '',
+    part: editPart(existing, accounts),
+    rest: kept ? 'theirs' : '',
+  };
+}
+
+/** A saved payment's part. All of an expense goes on following its amount. */
+function editPart(existing: Transaction, accounts: readonly FormAccount[]): PartForm | null {
+  const { part } = existing;
+  if (!part) return null;
+  const all = existing.type === 'expense' && part.amount === partTotal(existing);
+  return {
+    ...blankPart(),
+    id: part.id,
+    person: accounts.find((a) => a.id === part.accountId)?.name ?? '',
+    amount: all ? '' : toDecimalString(part.amount, part.currency),
+    note: part.note ?? '',
   };
 }
 
@@ -168,6 +205,10 @@ export function editState(existing: Transaction, accounts: readonly FormAccount[
  * `?merchant=` (Record refund, v0.36), `?folioId=` and `?instrumentId=` (Invest, Redeem and
  * Record dividend from an instrument's page). The account is the one asked for, else the last
  * one used for the type (`lastAccountId`).
+ *
+ * `?amount=` (v0.63, from an Owed balance's page) is in minor units of the account in
+ * `?accountId=`, or with only `?toAccountId=` (Pay back) of that one: the money then comes from an
+ * account in its currency when there is one, else the amount is what arrives.
  */
 export function newState(
   active: readonly FormAccount[],
@@ -182,15 +223,30 @@ export function newState(
   // A transfer's To (v0.40, Pay bill on a card's page): the From default then skips it.
   const to =
     type === 'transfer' ? active.find((a) => a.id === params.get('toAccountId')) : undefined;
+  const asked = params.get('accountId');
+  const amountParam = /^[1-9]\d{0,14}$/.test(params.get('amount') ?? '')
+    ? Number(params.get('amount'))
+    : null;
+  const others = to ? active.filter((a) => a.id !== to.id) : active;
+  const same =
+    to && amountParam !== null && asked === null
+      ? others.filter(
+          (a) => a.currency === to.currency && a.type !== 'lent' && a.type !== 'credit_card',
+        )
+      : [];
+  const accountId = defaultAccountId(same.length > 0 ? same : others, asked ?? lastAccountId(type));
+  const currency = active.find((a) => a.id === accountId)?.currency ?? 'INR';
+  // Whose currency the amount is in: unknown when the account asked for can't be used.
+  const amountIn =
+    asked === null ? (to?.currency ?? currency) : asked === accountId ? currency : null;
+  const amount =
+    amountParam !== null && amountIn !== null ? toDecimalString(amountParam, amountIn) : '';
   return {
     type,
-    accountId: defaultAccountId(
-      to ? active.filter((a) => a.id !== to.id) : active,
-      params.get('accountId') ?? lastAccountId(type),
-    ),
+    accountId,
     counterAccountId: to?.id ?? '',
-    amount: '',
-    counterAmount: '',
+    amount: amountIn === currency ? amount : '',
+    counterAmount: amountIn === currency ? '' : amount,
     categoryId: params.get('categoryId'),
     date: dateParam && isValidDate(dateParam) ? dateParam : todayLocal(),
     merchant: (params.get('merchant') ?? '').slice(0, 100),
@@ -206,6 +262,8 @@ export function newState(
     quantity: '',
     charges: '',
     instrumentId: params.get('instrumentId') ?? '',
+    part: null,
+    rest: '',
   };
 }
 
@@ -308,83 +366,4 @@ export function detailsSummary({
 /** "HDFC ··4321": an account as the form's chips and sheets name it. */
 export function accountName(a: { name: string; last4: string | null }): string {
   return a.last4 ? `${a.name} ··${a.last4}` : a.name;
-}
-
-/**
- * A transaction Add may be repeating (SPEC §6.2, v0.47), as the line above Save names it:
- * "Swiggy · ₹450.00 · Yesterday". The merchant, else the category (a transfer: its two accounts;
- * a trade: its type), the amount with its currency, and the day.
- */
-export function duplicateText(
-  t: Duplicate,
-  names: DuplicateNames,
-  money: (minor: number, currency: string) => string,
-  today: string = todayLocal(),
-): string {
-  return [duplicateWhat(t, names), money(t.amount, t.currency), dayLabel(t.date, today)].join(
-    ' · ',
-  );
-}
-
-/**
- * The same for the Inbox's form, in full (SPEC §6.7, v0.62): "Yesterday · Expense · Swiggy ·
- * Axis Card · ₹450", "Today · Transfer · HDFC Bank → Axis Card · ₹1,000".
- */
-export function duplicateDetail(
-  t: Duplicate,
-  names: DuplicateNames,
-  money: (minor: number, currency: string) => string,
-  today: string = todayLocal(),
-): string {
-  const type = TXN_TYPE_LABEL[t.type];
-  const what = duplicateWhat(t, names);
-  return [
-    dayLabel(t.date, today),
-    type,
-    ...(what === type ? [] : [what]),
-    // A transfer's two accounts are already named.
-    ...(t.type === 'transfer' ? [] : [nameIn(names.accounts, t.accountId)]),
-    money(t.amount, t.currency),
-  ].join(' · ');
-}
-
-/** "Expense · Axis Card", "Transfer · HDFC Bank → Axis Card": what a phone's row cuts off. */
-export function typeAndAccounts(
-  t: Pick<Transaction, 'type' | 'accountId' | 'counterAccountId'>,
-  accounts: DuplicateNames['accounts'],
-): string {
-  const from = nameIn(accounts, t.accountId);
-  const to = t.type === 'transfer' ? ` → ${nameIn(accounts, t.counterAccountId)}` : '';
-  return `${TXN_TYPE_LABEL[t.type]} · ${from}${to}`;
-}
-
-type Duplicate = Pick<
-  Transaction,
-  | 'type'
-  | 'merchant'
-  | 'categoryId'
-  | 'accountId'
-  | 'counterAccountId'
-  | 'amount'
-  | 'currency'
-  | 'date'
->;
-interface DuplicateNames {
-  accounts: readonly { id: string; name: string }[];
-  categories: readonly Category[];
-}
-
-const nameIn = (accounts: DuplicateNames['accounts'], id: string | null) =>
-  accounts.find((a) => a.id === id)?.name ?? 'Unknown account';
-
-function duplicateWhat(t: Duplicate, { accounts, categories }: DuplicateNames): string {
-  if (t.type === 'transfer') {
-    return `${nameIn(accounts, t.accountId)} → ${nameIn(accounts, t.counterAccountId)}`;
-  }
-  return (
-    t.merchant?.trim() ||
-    (t.type === 'investment' || t.type === 'redemption'
-      ? TXN_TYPE_LABEL[t.type]
-      : categoryPath(categories, t.categoryId) || 'Uncategorized')
-  );
 }

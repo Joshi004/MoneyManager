@@ -10,6 +10,7 @@ import type { TrendPoint, TrendSource } from '@mm/core';
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { ChartCard } from '@/components/charts';
+import { owedBalanceText } from '@/lib/accounts';
 import { axisProps } from '@/lib/chart-format';
 import { useAxisMoney, useMoney } from '@/lib/format';
 import { monthShortName, shortMonthLabel } from '@/lib/dates';
@@ -30,12 +31,15 @@ export default function AccountTrendChart({
   points,
   currency,
   isCard,
+  isOwed = false,
 }: {
   points: readonly TrendPoint[];
   /** The account's own currency. */
   currency: string;
   /** A credit card: bars show what it owes, as a positive amount. */
   isCard: boolean;
+  /** An Owed balance: the figures read "Owes you ₹500", "You owe ₹50" or "Settled" (v0.63). */
+  isOwed?: boolean;
 }) {
   const money = useMoney();
   const axisMoney = useAxisMoney();
@@ -50,6 +54,9 @@ export default function AccountTrendChart({
     [points, isCard],
   );
   const flat = rows.every((r) => !r.value);
+  const below = !flat && rows.every((r) => !r.value || r.value < 0);
+  const figure = (value: number) =>
+    isOwed ? owedBalanceText(value, currency, money) : money(value, currency);
   const [picked, setPicked] = useState<number | null>(null);
   const index = picked ?? rows.length - 1;
   const shown = rows[index];
@@ -65,7 +72,7 @@ export default function AccountTrendChart({
   const readout = shown
     ? [
         shown.source === 'today' ? 'Today' : monthText(shown.month, 'long'),
-        shown.value === null ? 'not open yet' : money(shown.value, currency),
+        shown.value === null ? 'not open yet' : figure(shown.value),
         ...(shown.source && shown.source !== 'today' ? [SOURCE_TEXT[shown.source]] : []),
       ].join(' · ')
     : null;
@@ -79,7 +86,7 @@ export default function AccountTrendChart({
         columns: ['Month', isCard ? 'Outstanding' : 'Balance', 'Source'],
         rows: rows.map((r) => [
           monthText(r.month, 'long'),
-          r.value === null ? '—' : money(r.value, currency),
+          r.value === null ? '—' : figure(r.value),
           r.source ? SOURCE_TEXT[r.source] : 'not open yet',
         ]),
       }}
@@ -118,6 +125,8 @@ export default function AccountTrendChart({
               width={52}
               // All zero (a paid-off card, an empty account): one ₹0 line, not five.
               {...(flat ? { ticks: [0], domain: [0, 1] } : {})}
+              // All below zero: the axis still reaches 0, which the bars hang from.
+              {...(below ? { domain: ['auto', 0] } : {})}
               tickFormatter={(v: number) => axisMoney(v, currency)}
             />
             <Bar

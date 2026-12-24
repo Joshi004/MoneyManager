@@ -11,6 +11,7 @@ import {
   overlayTransaction,
   overlayTransactions,
   possibleDuplicates,
+  withOwed,
   type DuplicateDraft,
   type OutboxOp,
   type Transaction,
@@ -28,6 +29,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import type { AccountWithBalance } from './accounts';
 import { ApiError, OFFLINE_MESSAGE, request } from './api';
 import { keys } from './keys';
 import {
@@ -35,8 +37,10 @@ import {
   cachedCategories,
   cachedTransaction,
   checkEntry,
+  entryAccounts,
   entryRow,
   heldRange,
+  knownAccounts,
   listFromWindow,
   outOfReach,
   useHeldWindow,
@@ -263,11 +267,29 @@ function recordedTransaction(id: string, shown: Transaction | null): Transaction
 
 export const stamp = () => ({ opId: newId(), createdAt: nowIso() });
 
-/** What a new entry becomes, and what is checked when it can't be sent at once. */
-export function newEntry(qc: QueryClient, input: TransactionCreate) {
+/**
+ * An entry or edit as it is sent, with the ids it needs and the Owed balance it creates (core
+ * `withOwed`), and the accounts its row and checks look up.
+ */
+function owedEntry<T extends TransactionUpdate>(
+  qc: QueryClient,
+  input: T,
+  before: Transaction | null,
+): { input: T; accounts: AccountWithBalance[] } {
+  const ops = currentOps();
+  const sent = withOwed(input, knownAccounts(qc, []), ops);
+  if (sent.part) sent.part = { ...sent.part, id: before?.part?.id ?? sent.part.id ?? newId() };
+  return { input: sent, accounts: entryAccounts(knownAccounts(qc, ops), sent, before) };
+}
+
+/** What a new entry sends and becomes, and what is checked when it can't be sent at once. */
+export function newEntry<T extends TransactionCreate>(qc: QueryClient, given: T) {
+  const { input, accounts } = owedEntry(qc, given, null);
+  const build = () => entryRow(qc, input, null, accounts);
   return {
-    row: rowOrNull(() => entryRow(qc, input, null)),
-    check: () => refuse(() => checkEntry(qc, entryRow(qc, input, null), null)),
+    input,
+    row: rowOrNull(build),
+    check: () => refuse(() => checkEntry(qc, build(), null, accounts)),
   };
 }
 
@@ -277,8 +299,7 @@ let unanswered: { input: string; id: string } | undefined;
 async function createEntry(qc: QueryClient, input: TransactionCreate): Promise<SaveResult> {
   const text = JSON.stringify(input);
   const id = input.id ?? (unanswered?.input === text ? unanswered.id : newId());
-  const body = { ...input, id };
-  const { row, check } = newEntry(qc, body);
+  const { input: body, row, check } = newEntry(qc, { ...input, id });
   try {
     return await saveOp(
       newOp({ ...stamp(), kind: 'create', entityId: id, body, row }),
@@ -293,12 +314,13 @@ async function createEntry(qc: QueryClient, input: TransactionCreate): Promise<S
 
 async function updateEntry(
   qc: QueryClient,
-  { id, ...input }: TransactionUpdate & { id: string },
+  { id, ...given }: TransactionUpdate & { id: string },
 ): Promise<SaveResult> {
   const before = shownTransaction(qc, id);
+  const { input, accounts } = owedEntry(qc, given, before);
   // Only what changed is sent, so another device's edit of other fields stands.
   const body = before ? changedInput(input, before) : input;
-  const row = before && rowOrNull(() => entryRow(qc, input, before));
+  const row = before && rowOrNull(() => entryRow(qc, input, before, accounts));
   // Saving a refused entry unchanged sends it again.
   const refused = currentOps().some((op) => op.entityId === id && op.state === 'rejected');
   if (Object.keys(body).length === 0 && !refused) {
@@ -309,7 +331,12 @@ async function updateEntry(
   return saveOp(newOp({ ...stamp(), kind: 'update', entityId: id, body, row, before }), () => {
     if (!before) throw new ApiError(0, 'OFFLINE', OFFLINE_MESSAGE);
     refuse(() =>
-      checkEntry(qc, entryRow(qc, input, before), recordedTransaction(id, before)),
+      checkEntry(
+        qc,
+        entryRow(qc, input, before, accounts),
+        recordedTransaction(id, before),
+        accounts,
+      ),
     );
   });
 }

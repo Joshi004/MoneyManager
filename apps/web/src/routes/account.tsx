@@ -1,6 +1,7 @@
 /**
  * One account's page, `/accounts/:id` (SPEC §6.1 v0.40, UX_PLAN U10.3): its card, its actions
- * (Add, Transfer or Pay bill, Reset balance; ⋯ Edit and Close, or the closed banner with Reopen),
+ * (Add, Transfer or Pay bill, Reset balance; ⋯ Edit and Close, or the closed banner with Reopen;
+ * an Owed balance has its own, SPEC §6.2 v0.63, and Reset balance in ⋯),
  * its balance at each month-end, its cards and its latest transactions. Edit (`?edit=1`) and
  * Reset balance (`?value=1`) open over it, as Add on the list (`?new=1`).
  */
@@ -20,7 +21,7 @@ import { TransactionRow } from '@/components/transaction-row';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Confirm } from '@/components/ui/confirm';
 import { GroupHeading } from '@/components/ui/grouped-list';
-import { Card } from '@/components/ui/misc';
+import { Card, Skeleton } from '@/components/ui/misc';
 import {
   useAccounts,
   useAccountTrend,
@@ -33,8 +34,13 @@ import { accountLinks, latestMonth } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
 import { useLayout } from '@/lib/layout';
 import { setOrDelete, useUrlParams } from '@/lib/use-url-params';
+import { cn } from '@/lib/utils';
 
 const AccountTrendChart = lazy(() => import('@/components/account-trend-chart'));
+// Without its chunk the page shows the balance and its entries, not an error.
+const OwedActions = lazy<React.ComponentType<{ account: AccountWithBalance }>>(() =>
+  import('@/components/accounts/owed-actions').catch(() => ({ default: () => null })),
+);
 
 /** How many of the account's latest transactions the page lists. */
 const RECENT = 10;
@@ -121,6 +127,7 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
     update((p) => setOrDelete(p, key, open ? '1' : null));
   };
   const active = account.status === 'active';
+  const owed = account.type === 'lent';
 
   async function toggleClosed(closed: boolean) {
     try {
@@ -144,6 +151,9 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
           <AccountMenu
             active={active}
             onEdit={() => setParam('edit', true)}
+            onResetBalance={
+              owed && active && !account.hideBalance ? () => setParam('value', true) : undefined
+            }
             onClose={() => setConfirmClose(true)}
           />
         }
@@ -153,7 +163,20 @@ function AccountView({ account, pane }: { account: AccountWithBalance; pane: boo
         <div className="flex flex-col gap-3">
           <AccountCard account={account} density="hero" />
           {active ? (
-            account.hideBalance ? null : (
+            account.hideBalance ? null : owed ? (
+              <Suspense
+                fallback={
+                  <Skeleton
+                    className={cn(
+                      'rounded-2xl pointer-fine:h-9',
+                      account.balance > 0 ? 'h-34 sm:h-16' : 'h-16',
+                    )}
+                  />
+                }
+              >
+                <OwedActions account={account} />
+              </Suspense>
+            ) : (
               <AccountActions account={account} onResetBalance={() => setParam('value', true)} />
             )
           ) : (
@@ -231,6 +254,7 @@ function Trend({ account }: { account: AccountWithBalance }) {
         points={trend.data.points}
         currency={trend.data.currency}
         isCard={account.type === 'credit_card'}
+        isOwed={account.type === 'lent'}
       />
     </Suspense>
   );
@@ -267,7 +291,7 @@ function Recent({ account }: { account: AccountWithBalance }) {
         <EmptyState
           title="No transactions yet"
           action={
-            account.status === 'active' && !account.hideBalance ? (
+            account.status === 'active' && !account.hideBalance && account.type !== 'lent' ? (
               <Link to={links.add} className={buttonVariants({ variant: 'outline' })}>
                 Add a transaction
               </Link>

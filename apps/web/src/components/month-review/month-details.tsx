@@ -6,6 +6,7 @@ import { CategoryList, LegacyCard, TallyCard } from '@/components/tally';
 import { Card } from '@/components/ui/misc';
 import { Disclosure } from '@/components/ui/disclosure';
 import { useAccounts } from '@/data';
+import { owedBalanceText } from '@/lib/accounts';
 import { shortDate } from '@/lib/dates';
 import { useMoney } from '@/lib/format';
 import { useGapLabel } from '@/lib/gap-label';
@@ -130,7 +131,9 @@ function AccountRows({ tally }: { tally: MonthTally }) {
             </span>
             <span className="shrink-0 text-right tabular-nums">
               <span className="block whitespace-nowrap">
-                {money(r.actual ?? r.expected, r.currency)}
+                {r.type === 'lent'
+                  ? owedBalanceText(r.actual ?? r.expected, r.currency, money)
+                  : money(r.actual ?? r.expected, r.currency)}
               </span>
               <span className="block text-footnote whitespace-nowrap text-muted-foreground">
                 {r.actual === null ? 'expected' : `expected ${money(r.expected, r.currency)}`}

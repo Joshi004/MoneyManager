@@ -12,8 +12,11 @@ import {
   type CloseSection,
   type CoveredGap,
   type TallyAccountRow,
+  type Transaction,
 } from '@mm/core';
-import { monthLabel, monthName, shortDate } from './dates';
+import { owedBalanceText } from './accounts';
+import { monthLabel, monthName, monthShortName, shortDate } from './dates';
+import { rowParts } from './transaction-row';
 
 type Money = (minor: number, currency: string) => string;
 type BalanceRow = Pick<TallyAccountRow, 'type' | 'currency'>;
@@ -44,6 +47,43 @@ export function inputFromActual(row: BalanceRow, actual: number): string {
 /** The figure a row shows as expected: the balance, or a card's outstanding amount. */
 export function shownBalance(row: BalanceRow, balance: number): number {
   return isCardRow(row) ? 0 - balance : balance;
+}
+
+/** A saved balance in words: an Owed one says who owes ("Owes you AED 4,000.00", "Settled"). */
+export function balanceText(row: BalanceRow, balance: number, money: Money): string {
+  return row.type === 'lent'
+    ? owedBalanceText(balance, row.currency, money)
+    : money(shownBalance(row, balance), row.currency);
+}
+
+/**
+ * The checklist's balance rows, those that need (or have) an actual balance: open at the month's
+ * end, or already entered. The Owed ones come last: they are filled in (SPEC §6.4, v0.63).
+ */
+export function balanceRows(rows: readonly TallyAccountRow[]): TallyAccountRow[] {
+  const shown = rows.filter((r) => r.openAtMonthEnd || r.actual !== null);
+  return [...shown.filter((r) => r.type !== 'lent'), ...shown.filter((r) => r.type === 'lent')];
+}
+
+/**
+ * An Owed balance's last entry up to the month's end, as its page shows it: "Last: 5 Dec · Rent ·
+ * −AED 2,000.00", so a month's rent that was never taken is noticed. The year only when it isn't
+ * the month's.
+ */
+export function lastEntryText(
+  entry: Transaction | undefined,
+  { balanceId, month }: { balanceId: string; month: string },
+  names: Pick<Parameters<typeof rowParts>[1], 'accounts' | 'categories'>,
+  money: Money,
+): string {
+  if (!entry) return 'No entries yet';
+  const row = rowParts(entry, { ...names, instrument: undefined, pageAccountId: balanceId });
+  const amount = row.amount ? `${row.sign}${money(row.amount.minor, row.amount.currency)}` : '?';
+  const day =
+    entry.date.slice(0, 4) === month.slice(0, 4)
+      ? `${Number(entry.date.slice(8))} ${monthShortName(entry.date)}`
+      : shortDate(entry.date);
+  return `Last: ${day} · ${row.title} · ${amount}`;
 }
 
 /**

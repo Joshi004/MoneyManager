@@ -157,10 +157,14 @@ export function useConfirmInbox() {
       event?: MessageEventIn;
     }) => {
       const id = newId();
-      const transaction = { ...input.transaction, id };
-      const { row, check } = newEntry(qc, { ...transaction, source: 'sms' });
+      const { input: entry, row, check } = newEntry(qc, {
+        ...input.transaction,
+        id,
+        source: 'sms',
+      });
       const { messageIds } = input;
-      const body = { ...input, transaction };
+      const { source } = input.transaction;
+      const body = { ...input, transaction: { ...entry, source } };
       return saveOp(
         newOp({ ...stamp(), kind: 'confirm', entityId: id, body, row, messageIds }),
         check,

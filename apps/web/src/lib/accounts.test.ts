@@ -24,7 +24,7 @@ const a = (
 describe('groupAccounts', () => {
   it('groups by type in a fixed order, sorts by name and skips empty groups', () => {
     const groups = groupAccounts([
-      a('Lent', 'lent', 5_00),
+      a('Ravi', 'lent', 5_00),
       a('pnb', 'bank', 10_00),
       a('HDFC Infinia', 'credit_card', -40_00),
       a('Axis', 'bank', 20_00),
@@ -53,6 +53,57 @@ describe('groupAccounts', () => {
     ]);
     expect(other!.accounts).toHaveLength(2);
     expect(other!.totalBase).toBe(7_00);
+  });
+});
+
+describe('Owed balances (SPEC §6.2, v0.63)', () => {
+  const owed = (name: string, currency: string) => ({ ...a(name, 'lent'), currency });
+
+  it('sorts by name, one person’s two currencies next to each other', () => {
+    const [group] = groupAccounts([
+      owed('Test Co', 'INR'),
+      owed('Ravi', 'INR'),
+      owed('test co', 'AED'),
+      owed('Acme Homes', 'AED'),
+    ]);
+    expect(group!.accounts.map((x) => `${x.name} ${x.currency}`)).toEqual([
+      'Acme Homes AED',
+      'Ravi INR',
+      'test co AED',
+      'Test Co INR',
+    ]);
+  });
+
+  it('reads the balance in words, without its sign', () => {
+    expect(accountAmount({ type: 'lent', balance: 200_00 })).toEqual({
+      label: 'Owes you',
+      minor: 200_00,
+    });
+    expect(accountAmount({ type: 'lent', balance: -50_00 })).toEqual({
+      label: 'You owe',
+      minor: 50_00,
+    });
+    expect(accountAmount({ type: 'lent', balance: 0 })).toEqual({ label: 'Settled', minor: 0 });
+    // The group's subtotal is a plain figure, as before.
+    expect(groupTotal({ type: 'lent', totalBase: -5_00 })).toEqual({ label: null, minor: -5_00 });
+  });
+
+  it('has the words in place of bank details; a settled one names a foreign currency', () => {
+    const balance = {
+      type: 'lent' as const,
+      institution: 'HDFC Bank',
+      last4: '4321',
+      status: 'active' as const,
+      currency: 'AED',
+      balance: 200_00,
+    };
+    const detail = (over: Partial<Omit<typeof balance, 'status'>> & { status?: 'closed' } = {}) =>
+      accountDetail({ ...balance, ...over }, { type: true, base: 'INR' });
+    expect(detail()).toBe('Owes you');
+    expect(detail({ balance: -1 })).toBe('You owe');
+    expect(detail({ balance: 0 })).toBe('Settled · AED');
+    expect(detail({ balance: 0, currency: 'INR' })).toBe('Settled');
+    expect(detail({ balance: 0, currency: 'INR', status: 'closed' })).toBe('Closed');
   });
 });
 

@@ -11,10 +11,9 @@ import {
 import { CalendarCheckIcon, ChevronDownIcon, ChevronRightIcon, InboxIcon } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { BudgetLimitSheet } from '@/components/lazy-panels';
+import { BudgetLimitSheet, CategorySpendSheet } from '@/components/lazy-panels';
 import { BudgetSummary } from '@/components/budget-summary';
 import { BudgetRow, BudgetTable } from '@/components/budget-table';
-import { CategorySpendSheet } from '@/components/category-spend-sheet';
 import { MonthPicker } from '@/components/month-picker';
 import { LargeTitleHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingList } from '@/components/states';

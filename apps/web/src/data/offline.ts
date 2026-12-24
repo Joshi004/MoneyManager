@@ -13,11 +13,15 @@ import {
   foreignSide,
   monthLabel,
   monthOf,
+  newOwedAccount,
   nowIso,
   overlayTransactions,
   selectTransactions,
+  validatePart,
   validateTransaction,
   validationError,
+  withMovedStart,
+  withNewOwed,
   type Category,
   type FxRateResponse,
   type InstrumentWithFolios,
@@ -275,6 +279,23 @@ const NO_CATEGORIES: Category[] = [];
 export const cachedBase = (qc: QueryClient) =>
   (cached<Settings>(qc, keys.settings) ?? DEFAULT_SETTINGS).baseCurrency;
 
+/** The cached accounts, with the Owed balances that waiting operations will create. */
+export function knownAccounts(qc: QueryClient, ops: readonly OutboxOp[]): AccountWithBalance[] {
+  const at = qc.getQueryState(keys.accounts)?.dataUpdatedAt ?? 0;
+  return withNewOwed(cached<AccountWithBalance[]>(qc, keys.accounts) ?? [], ops, at);
+}
+
+/** What an entry's row and its checks look up: the known accounts and the balance it creates. */
+export function entryAccounts(
+  known: AccountWithBalance[],
+  { newOwed, date }: Pick<TransactionUpdate, 'newOwed' | 'date'>,
+  before: Transaction | null,
+): AccountWithBalance[] {
+  if (!newOwed || known.some((a) => a.id === newOwed.id)) return known;
+  const now = nowIso();
+  return [...known, newOwedAccount(newOwed, date ?? before?.date ?? now, now)];
+}
+
 /**
  * The row an entry or edit will become, from what is cached. A foreign one is valued at the
  * cached rate for display; the server picks its own when the entry arrives. For a `confirm`,
@@ -284,11 +305,12 @@ export function entryRow(
   qc: QueryClient,
   input: TransactionUpdate & Pick<TransactionCreate, 'id' | 'source'>,
   before: Transaction | null,
+  accounts = entryAccounts(knownAccounts(qc, []), input, before),
 ): Transaction {
   return buildRow(input, before, {
     now: nowIso(),
     baseCurrency: cachedBase(qc),
-    accounts: cached<AccountWithBalance[]>(qc, keys.accounts) ?? [],
+    accounts,
     labels: cached<Label[]>(qc, keys.labels) ?? [],
     folios: (cached<InstrumentWithFolios[]>(qc, keys.instruments) ?? []).flatMap((i) =>
       i.folios.map((f) => ({ id: f.id, instrumentId: i.id })),
@@ -302,12 +324,14 @@ export function entryRow(
 
 /**
  * The server's checks that the cache can answer, for an entry that can't be sent now: locked
- * months, and the rules of `validateTransaction`, in the server's words. `row` is null for a delete.
+ * months, and the rules of `validateTransaction` and `validatePart`, in the server's words. `row` is
+ * null for a delete.
  */
 export function checkEntry(
   qc: QueryClient,
   row: Transaction | null,
   before: Transaction | null,
+  accounts = knownAccounts(qc, []),
 ): void {
   const months = cached<MonthListItem[]>(qc, keys.months) ?? [];
   for (const t of [before, row]) {
@@ -317,19 +341,25 @@ export function checkEntry(
     }
   }
   if (!row) return;
-  const accounts = cached<AccountWithBalance[]>(qc, keys.accounts) ?? [];
+  // An Owed balance that began at 0 can begin earlier.
+  const accountOf = (id: string | null | undefined) => {
+    const account = accounts.find((a) => a.id === id);
+    return account && withMovedStart(account, row.date);
+  };
   const instruments = cached<InstrumentWithFolios[]>(qc, keys.instruments) ?? [];
-  const counterAccount = accounts.find((a) => a.id === row.counterAccountId);
+  const counterAccount = accountOf(row.counterAccountId);
   const instrument = instruments.find((i) => i.id === row.instrumentId);
   const folio = instrument?.folios.find((f) => f.id === row.folioId);
   validateTransaction(row, {
-    account: accounts.find((a) => a.id === row.accountId),
+    account: accountOf(row.accountId),
     counterAccount,
     category: cachedCategories(qc).find((c) => c.id === row.categoryId),
     instrument: instrument && { ...instrument, deletedAt: null },
     folio: folio && { ...folio, instrumentId: row.instrumentId!, deletedAt: null },
     previous: before ?? undefined,
   });
+  const { part } = row;
+  if (part) validatePart(row, part, accountOf(part.accountId), before?.part?.accountId);
   const base = cachedBase(qc);
   const foreign = foreignSide(row.currency, counterAccount?.currency, base);
   if (foreign && row.baseRate === null) {

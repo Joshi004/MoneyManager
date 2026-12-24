@@ -1,8 +1,17 @@
-import { ACCOUNT_TYPES, monthOf, type Account, type AccountCard, type AccountType } from '@mm/core';
+import {
+  ACCOUNT_TYPES,
+  monthOf,
+  OWED_WORDS,
+  owedState,
+  type Account,
+  type AccountCard,
+  type AccountType,
+} from '@mm/core';
 import { shortDate } from '@/lib/dates';
 import { ACCOUNT_TYPE_LABEL } from '@/lib/labels';
 
 type Groupable = Pick<Account, 'name' | 'type' | 'hideBalance' | 'status'> & {
+  currency?: string;
   baseBalance?: number | null;
 };
 
@@ -14,9 +23,10 @@ export interface AccountGroup<A> {
 }
 
 /**
- * Accounts grouped by type (SPEC §6.1, v0.24): Bank accounts, Credit cards, Wallets, Cash, Lent,
- * Other assets, each sorted by name, closed ones last; empty groups are left out. Accounts whose balance is hidden
- * are listed but don't count in the total.
+ * Accounts grouped by type (SPEC §6.1, v0.24): Bank accounts, Credit cards, Wallets, Cash, Owed,
+ * Other assets, each sorted by name (then currency: one person's two Owed balances), closed ones
+ * last; empty groups are left out. Accounts whose balance is hidden are listed but don't count in
+ * the total.
  */
 export function groupAccounts<A extends Groupable>(accounts: readonly A[]): AccountGroup<A>[] {
   return ACCOUNT_TYPES.flatMap((type) => {
@@ -25,7 +35,8 @@ export function groupAccounts<A extends Groupable>(accounts: readonly A[]): Acco
       .sort(
         (x, y) =>
           Number(x.status === 'closed') - Number(y.status === 'closed') ||
-          x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }),
+          x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }) ||
+          (x.currency ?? '').localeCompare(y.currency ?? ''),
       );
     if (list.length === 0) return [];
     let totalBase: number | null = 0;
@@ -45,16 +56,20 @@ export function cardCount(account: Pick<Account, 'cards'>): string | null {
 
 /**
  * What an account's amount reads (SPEC §6.1, v0.40): a credit card shows what it owes as a
- * positive "Outstanding" amount ("Outstanding ₹0" when paid off), or "In credit" when overpaid;
+ * positive "Outstanding" amount ("Outstanding ₹0" when paid off), or "In credit" when overpaid; an
+ * Owed balance (v0.63) reads "Owes you", "You owe" or "Settled" before the amount without its sign;
  * other accounts show their signed balance without a label.
  */
 export interface AccountAmount {
-  label: 'Outstanding' | 'In credit' | null;
-  /** Minor units: the absolute value for a credit card, the signed balance otherwise. */
+  label: string | null;
+  /** Minor units: the absolute value with a label, the signed balance otherwise. */
   minor: number;
 }
+export interface CardAmount extends AccountAmount {
+  label: 'Outstanding' | 'In credit' | null;
+}
 
-export function cardAmount(isCard: boolean, balance: number): AccountAmount {
+export function cardAmount(isCard: boolean, balance: number): CardAmount {
   if (!isCard) return { label: null, minor: balance };
   return balance > 0
     ? { label: 'In credit', minor: balance }
@@ -62,7 +77,20 @@ export function cardAmount(isCard: boolean, balance: number): AccountAmount {
 }
 
 export function accountAmount(a: Pick<Account, 'type'> & { balance: number }): AccountAmount {
+  if (a.type === 'lent') {
+    return { label: OWED_WORDS[owedState(a.balance)], minor: Math.abs(a.balance) };
+  }
   return cardAmount(a.type === 'credit_card', a.balance);
+}
+
+/** An Owed balance as text: "Owes you ₹500", "You owe ₹50", "Settled". */
+export function owedBalanceText(
+  balance: number,
+  currency: string,
+  money: (minor: number, currency: string) => string,
+): string {
+  const { label, minor } = accountAmount({ type: 'lent', balance });
+  return minor === 0 ? label! : `${label} ${money(minor, currency)}`;
 }
 
 /**
@@ -71,7 +99,7 @@ export function accountAmount(a: Pick<Account, 'type'> & { balance: number }): A
  */
 export function groupTotal(
   group: Pick<AccountGroup<unknown>, 'type' | 'totalBase'>,
-): AccountAmount | null {
+): CardAmount | null {
   return group.totalBase === null
     ? null
     : cardAmount(group.type === 'credit_card', group.totalBase);
@@ -80,21 +108,37 @@ export function groupTotal(
 /**
  * An account card's second line (UX_PLAN U10): "HDFC Bank · ··4321 · 2 cards", the institution
  * as typed, the last 4 digits and the open cards; with `type`, the type first ("Bank · …"); a
- * closed account ends with "Closed 3 Dec 2026".
+ * closed account ends with "Closed 3 Dec 2026". An Owed balance has no bank details: its line is
+ * the word its amount belongs to ("Owes you"), or "Settled · AED", which has no amount beside it.
  */
 export function accountDetail(
   a: Pick<Account, 'type' | 'institution' | 'last4' | 'status'> & {
     cards?: Account['cards'];
     closedOn?: string | null;
+    currency?: string;
+    balance?: number;
   },
-  options: { type?: boolean } = {},
+  options: { type?: boolean; base?: string } = {},
 ): string {
+  const closed =
+    a.status === 'closed' ? (a.closedOn ? `Closed ${shortDate(a.closedOn)}` : 'Closed') : null;
+  if (a.type === 'lent') {
+    const state = owedState(a.balance ?? 0);
+    return [
+      // Closing a settled one says enough.
+      closed && state === 'settled' ? null : OWED_WORDS[state],
+      state === 'settled' && a.currency !== options.base ? a.currency : null,
+      closed,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   return [
     options.type ? ACCOUNT_TYPE_LABEL[a.type] : null,
     a.institution?.trim() || null,
     a.last4 ? `··${a.last4}` : null,
     a.cards ? cardCount({ cards: a.cards }) : null,
-    a.status === 'closed' ? (a.closedOn ? `Closed ${shortDate(a.closedOn)}` : 'Closed') : null,
+    closed,
   ]
     .filter(Boolean)
     .join(' · ');

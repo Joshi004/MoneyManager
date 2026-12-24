@@ -37,15 +37,9 @@ export function AccountActions({
   account: Pick<AccountWithBalance, 'id' | 'type' | 'hideBalance'>;
   onResetBalance: () => void;
 }) {
-  const { layout } = useLayout();
   const links = accountLinks(account);
   const isCard = account.type === 'credit_card';
-  const items: {
-    label: string;
-    icon: React.ReactNode;
-    to?: string;
-    onClick?: () => void;
-  }[] = [
+  const items: ActionItem[] = [
     { label: 'Add', icon: <PlusIcon aria-hidden />, to: links.add },
     {
       label: links.transfer.label,
@@ -71,7 +65,19 @@ export function AccountActions({
         ]
       : []),
   ];
-  const desktop = layout === 'desktop';
+  return <ActionTiles items={items} />;
+}
+
+export interface ActionItem {
+  label: string;
+  icon: React.ReactNode;
+  to?: string;
+  onClick?: () => void;
+}
+
+/** The account page's action tiles or buttons, for every account (an Owed balance has its own). */
+export function ActionTiles({ items }: { items: readonly ActionItem[] }) {
+  const desktop = useLayout().layout === 'desktop';
   const cls = desktop ? buttonVariants({ variant: 'outline' }) : TILE;
   return (
     <div
@@ -83,19 +89,21 @@ export function AccountActions({
           ? 'flex flex-wrap gap-2'
           : items.length === 4
             ? 'grid grid-cols-2 gap-2 sm:grid-cols-4'
-            : 'grid grid-cols-3 gap-2',
+            : items.length === 1
+              ? 'grid'
+              : 'grid grid-cols-3 gap-2',
       )}
     >
       {items.map((item) =>
         item.to ? (
           <Link key={item.label} to={item.to} className={cls}>
             {item.icon}
-            <span className="truncate">{item.label}</span>
+            <span className="text-center leading-tight">{item.label}</span>
           </Link>
         ) : (
           <button key={item.label} type="button" onClick={item.onClick} className={cls}>
             {item.icon}
-            <span className="truncate">{item.label}</span>
+            <span className="text-center leading-tight">{item.label}</span>
           </button>
         ),
       )}
@@ -104,20 +112,34 @@ export function AccountActions({
 }
 
 /**
- * The page's ⋯ "More actions" menu (SPEC §6.1, v0.40): **Edit account**, and **Close account**
- * while it is open (the page asks first).
+ * The page's ⋯ "More actions" menu (SPEC §6.1, v0.40): **Edit account**, **Reset balance** on an
+ * Owed balance (its other actions fill the page), and **Close account** while it is open (the
+ * page asks first).
  */
 export function AccountMenu({
   active,
   onEdit,
+  onResetBalance,
   onClose,
 }: {
   active: boolean;
   onEdit: () => void;
+  /** Left out when Reset balance is one of the page's actions. */
+  onResetBalance?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const items = [
     { label: 'Edit account', icon: <PencilIcon aria-hidden />, run: onEdit, destructive: false },
+    ...(onResetBalance
+      ? [
+          {
+            label: 'Reset balance',
+            icon: <PencilLineIcon aria-hidden />,
+            run: onResetBalance,
+            destructive: false,
+          },
+        ]
+      : []),
     ...(active
       ? [
           {
