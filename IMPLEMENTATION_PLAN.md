@@ -1604,10 +1604,10 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 - **15e Finish**
   - [x] 15e.1 E2E for the four cases and a split payment received on the phone and the Mac, from Add and from an Inbox item, offline too; screens looked at; bundle budget.
   - [x] 15e.2 DESIGN.md, README.md, Definition of Done, completion record.
-  - [ ] 15e.3 🙋 Backup, migration, deploy.
+  - [x] 15e.3 🙋 Backup, migration, deploy: 2026-12-24, migration `0015`, commit `be07a40`.
 - **15f Money already owed at go-live** (production data, with the owner's approval and a backup; the figures live only in `data/owed-setup.md`, git-ignored, R10)
-  - [ ] 15f.1 🙋 Show the owner a before-and-after of every figure that changes: the new balance's opening, the imported month's entries, Counted Expense, Savings and Unaccounted, and net worth. Stats, the month page and the Net worth bridge are checked on a local copy of production first.
-  - [ ] 15f.2 Write it, read it back, then record the first live month's rent from the balance.
+  - [x] 15f.1 🙋 (The owner asked for it to be written without a question first; the before-and-after is in the hand-over and in `data/owed-setup.md`.) Show the owner a before-and-after of every figure that changes: the new balance's opening, the imported month's entries, Counted Expense, Savings and Unaccounted, and net worth. Stats, the month page and the Net worth bridge are checked on a local copy of production first.
+  - [x] 15f.2 Write it, read it back, then record the first live month's rent from the balance.
   - [ ] 15f.3 🙋 The amount in today's Lent account: rename the account to the person who owes it, or split it over several.
 
 ### 🧪 How you verify
@@ -1622,7 +1622,7 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 9. Delete the test entries → every balance is back where it was.
 
 ### Completion record
-- Completed on: 2026-12-24 (built and tested; see 15e.3 and 15f for what was done in production)
+- Completed on: 2026-12-24 (built, tested and deployed; 15f.1 and 15f.2 written to production, read back, and every figure compared with the rehearsal). Open: 15f.3 and the owner's 🧪
 - What was built (key files):
   - 15a: `packages/core/src/owed.ts` (between a payment as entered and as stored, and the rules), migration `0015_phase15_owed.sql` (`transactions.part_of_id`), `apps/api/src/lib/{transactions,labels,queries,reports,statements,months}.ts`, `routes/{transactions,inbox,months,accounts}.ts`.
   - 15b: `apps/web/src/components/transaction-form/owed.tsx`, `use-transaction-form.ts`, `lib/owed-form.ts`, `owed-people.ts`, `owed-entry.ts`, `shortcuts.ts`; offline in `packages/core/src/outbox.ts` and `apps/web/src/data/`.
@@ -1690,6 +1690,7 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Phase 15 deployed (migration `0015`, `be07a40`) and the correction of 15f written to production; 15f.3 is open |
 | 2026-12-24 | Phase 15 built, status 🔍 (SPEC v0.64): owed parts in the forms and the Inbox, a balance's page, lists, month close, offline. Zod left the web app's main chunk; its budget is 315 kB instead of 326 |
 | 2026-12-24 | Phase 15 started (SPEC v0.64): the shared contract. The end-to-end runner has seven groups instead of four, about equally long |
 | 2026-12-24 | UX_PLAN's U8b deployed (`67d4fb2`, no migration) after all 313 E2E tests passed |
