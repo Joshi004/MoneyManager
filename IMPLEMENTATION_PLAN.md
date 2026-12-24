@@ -44,7 +44,7 @@ It has two readers:
 | 12 | Statement parsers beyond the first (12a–12f) | D | S each | 🟨 12a–12c and 12e 🔍; 12d and 12f ⬜, waiting for the owner's statements | |
 | 13 | Offline-first: offline entries with an outbox (13a–13e) | E | M | 🔍 | |
 | 14 | Extras backlog | E | varies | ⬜ | |
-| 15 | Owed: who owes you what, and money paid ahead (15a–15f) | E | M | 🟨 started 2026-12-24 (SPEC v0.64) | |
+| 15 | Owed: who owes you what, and money paid ahead (15a–15f) | E | M | 🔍 built 2026-12-24; the owner's check is open | |
 | U0–U16 | UX overhaul: its own dashboard and phases in [UX_PLAN.md](UX_PLAN.md) §1 | F | varies | 🔍 built 2026-12-23 (U0–U16 🔍; U3 🟨: the Drawer trial); deploys and on-device checks open | |
 
 **Size:** **S** about one agent session · **M** one or two sessions · **L** several sessions.
@@ -1562,7 +1562,7 @@ Pick any item. The agent first turns it into a mini-phase in this file, using th
 
 ## Phase 15: Owed (who owes you what, and money paid ahead)
 
-**Status:** 🟨 · **Milestone:** E · **Size:** M · **Depends on:** Phases 11, 13 and U8b (the same form and Inbox files; U8b deployed 2026-12-24)
+**Status:** 🔍 · **Milestone:** E · **Size:** M · **Depends on:** Phases 11, 13 and U8b (the same form and Inbox files; U8b deployed 2026-12-24)
 
 ### In plain words
 Some of what you pay isn't your expense, or isn't yet: food on a work trip that the company refunds, something bought for a friend, a deposit, three months' rent paid at once. When you add such a payment you say who owes you how much of it. That part goes to their balance instead of your spending. When they pay you back you clear it, and when a month's rent is due you take it from the balance. When one payment you receive is for two things, say your salary with a travel claim in it, you split it: part pays back the balance, the rest is income. The Lent account becomes **Owed**, with one balance per person or company.
@@ -1584,26 +1584,26 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 - [x] 15.1 SPEC v0.63 (§6.1, §6.2 *Owed*, §6.4, §6.5, §6.6, §6.8, §6.10, §8, Q8, decision log, changelog) and this phase.
 - [x] 15.2 The contract the parts share (SPEC v0.64): a payment **as entered** with its `part` in every API answer, `part` and `newOwed` in requests (`schemas.ts`), and the pure functions between the entered and the stored shape, with the rules (`packages/core/src/owed.ts`, tested).
 - **15a Ledger and API**
-  - [ ] 15a.1 Migration (additive): `transactions.part_of_id`, nullable, referencing the payment a linked entry belongs to; at most one live linked entry per payment. The account type stays `lent` in the database.
-  - [ ] 15a.2 Core, pure and tested: build the linked refund from an expense (date, category, merchant, labels; the base amount as the payment's base amount × owed ÷ paid, so a fully owed payment nets to exactly 0); the linked income of a split payment received (the payment as a transfer from the balance, its base amount shared the same way); the rules (an expense's owed part: a `lent` account in the currency paid, 0 < owed ≤ paid; a payment received: 0 < paid back < received); the last expense taken from a balance; the balance's words (Owes you, You owe, Settled).
-  - [ ] 15a.3 API: create, edit, delete and Inbox confirm take an optional owed part (an existing balance, or a new name) or paid-back part and write both entries, the labels and a new balance in one batch. The linked entry can't be edited or deleted alone. A known id still answers 200 (13.2). Undo of an Inbox confirm removes both. Locked months refuse both.
-  - [ ] 15a.4 A new balance opens at 0 on the first of the payment's month; an earlier entry moves that start back.
-  - [ ] 15a.5 Linked entries are left out of possible duplicates and of statement matching.
-  - [ ] 15a.6 Tests with the four cases and a split payment received over two months: spending, budgets, balances and a tally with 0 unaccounted; a foreign spend on a rupee card; an estimate later corrected to the actual charge.
+  - [x] 15a.1 Migration (additive): `transactions.part_of_id`, nullable, referencing the payment a linked entry belongs to; at most one live linked entry per payment. The account type stays `lent` in the database.
+  - [x] 15a.2 Core, pure and tested: build the linked refund from an expense (date, category, merchant, labels; the base amount as the payment's base amount × owed ÷ paid, so a fully owed payment nets to exactly 0); the linked income of a split payment received (the payment as a transfer from the balance, its base amount shared the same way); the rules (an expense's owed part: a `lent` account in the currency paid, 0 < owed ≤ paid; a payment received: 0 < paid back < received); the last expense taken from a balance; the balance's words (Owes you, You owe, Settled).
+  - [x] 15a.3 API: create, edit, delete and Inbox confirm take an optional owed part (an existing balance, or a new name) or paid-back part and write both entries, the labels and a new balance in one batch. The linked entry can't be edited or deleted alone. A known id still answers 200 (13.2). Undo of an Inbox confirm removes both. Locked months refuse both.
+  - [x] 15a.4 A new balance opens at 0 on the first of the payment's month; an earlier entry moves that start back.
+  - [x] 15a.5 Linked entries are left out of possible duplicates and of statement matching.
+  - [x] 15a.6 Tests with the four cases and a split payment received over two months: spending, budgets, balances and a tally with 0 unaccounted; a foreign spend on a rupee card; an estimate later corrected to the actual charge.
 - **15b Forms**
-  - [ ] 15b.1 "Someone owes me part of this" in the shared transaction form (Add, Edit, Inbox item, phone and Mac): who, how much, note, and "Your expense: …". Without it the form takes no extra tap. On an income, "Part of this pays back what I'm owed" with "Your income: …"; an edit opens as the income it was entered as.
-  - [ ] 15b.2 Lend asks for the person; another currency prefills the amount received at the latest rate. Get repaid picks among the balances.
-  - [ ] 15b.3 Offline: the payment and its owed part are one outbox operation, shown in lists, balances and spending while they wait. A new balance made offline is created with it.
+  - [x] 15b.1 "Someone owes me part of this" in the shared transaction form (Add, Edit, Inbox item, phone and Mac): who, how much, note, and "Your expense: …". Without it the form takes no extra tap. On an income, "Part of this pays back what I'm owed" with "Your income: …"; an edit opens as the income it was entered as.
+  - [x] 15b.2 Lend asks for the person; another currency prefills the amount received at the latest rate. Get repaid picks among the balances.
+  - [x] 15b.3 Offline: the payment and its owed part are one outbox operation, shown in lists, balances and spending while they wait. A new balance made offline is created with it.
 - **15c Balances and lists**
-  - [ ] 15c.1 "Owed" in place of "Lent" on every page, in ⌘K, Net worth and the README; the Owed group in Accounts sorted by name, settled balances collapsed.
-  - [ ] 15c.2 The balance's page: Got paid back (asking what the rest is when more arrives than is owed), Use for an expense, Lend more, Write off; Pay back when negative; the hint when more is taken than it holds.
-  - [ ] 15c.3 Transactions: one row per payment with "AED 200 owed by ‹name›"; the linked entry only on the balance's page and in its account filter; totals, drill-downs and paging agree with Stats.
-  - [ ] 15c.4 CSV column for the payment a linked entry belongs to; Download backup carries the new column.
+  - [x] 15c.1 "Owed" in place of "Lent" on every page, in ⌘K, Net worth and the README; the Owed group in Accounts sorted by name, settled balances collapsed.
+  - [x] 15c.2 The balance's page: Got paid back (asking what the rest is when more arrives than is owed), Use for an expense, Lend more, Write off; Pay back when negative; the hint when more is taken than it holds.
+  - [x] 15c.3 Transactions: one row per payment with "AED 200 owed by ‹name›"; the linked entry only on the balance's page and in its account filter; totals, drill-downs and paging agree with Stats.
+  - [x] 15c.4 CSV column for the payment a linked entry belongs to; Download backup carries the new column.
 - **15d Month close**
-  - [ ] 15d.1 Owed balances are filled with the app's figure, editable, each with its last entry.
+  - [x] 15d.1 Owed balances are filled with the app's figure, editable, each with its last entry.
 - **15e Finish**
-  - [ ] 15e.1 E2E for the four cases and a split payment received on the phone and the Mac, from Add and from an Inbox item, offline too; screens looked at; bundle budget.
-  - [ ] 15e.2 DESIGN.md, README.md, Definition of Done, completion record.
+  - [x] 15e.1 E2E for the four cases and a split payment received on the phone and the Mac, from Add and from an Inbox item, offline too; screens looked at; bundle budget.
+  - [x] 15e.2 DESIGN.md, README.md, Definition of Done, completion record.
   - [ ] 15e.3 🙋 Backup, migration, deploy.
 - **15f Money already owed at go-live** (production data, with the owner's approval and a backup; the figures live only in `data/owed-setup.md`, git-ignored, R10)
   - [ ] 15f.1 🙋 Show the owner a before-and-after of every figure that changes: the new balance's opening, the imported month's entries, Counted Expense, Savings and Unaccounted, and net worth. Stats, the month page and the Net worth bridge are checked on a local copy of production first.
@@ -1622,11 +1622,30 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 9. Delete the test entries → every balance is back where it was.
 
 ### Completion record
-- Completed on:
+- Completed on: 2026-12-24 (built and tested; see 15e.3 and 15f for what was done in production)
 - What was built (key files):
-- New dependencies:
-- Deviations from this plan (and SPEC updates):
+  - 15a: `packages/core/src/owed.ts` (between a payment as entered and as stored, and the rules), migration `0015_phase15_owed.sql` (`transactions.part_of_id`), `apps/api/src/lib/{transactions,labels,queries,reports,statements,months}.ts`, `routes/{transactions,inbox,months,accounts}.ts`.
+  - 15b: `apps/web/src/components/transaction-form/owed.tsx`, `use-transaction-form.ts`, `lib/owed-form.ts`, `owed-people.ts`, `owed-entry.ts`, `shortcuts.ts`; offline in `packages/core/src/outbox.ts` and `apps/web/src/data/`.
+  - 15c: `lib/owed.ts`, `components/accounts/owed-{actions,rows}.tsx`, `lib/transaction-row.ts`, `transactions-list.ts`, `csv.ts`. 15d: `lib/month-close.ts`, `components/month-close/balance-section.tsx`, core `tally.ts`.
+  - Zod left the web app's main chunk (`packages/core/src/constants.ts`, `apps/web/src/lib/kite-fragment.ts`): 297 kB gzip instead of 326 with this phase in it, 322 before it. The budget is 315 now.
+  - Tests: `apps/api/test/owed.test.ts`, `packages/core/src/owed.test.ts`, `e2e/42-owed-forms`, `43-owed-balances`, `44-owed-offline` (group `owed` of the parallel runner); 10 new pages in `pnpm screens`. All 361 E2E tests, 401 API and 941 core tests pass.
+- New dependencies: none.
+- Deviations from this plan (and SPEC updates): SPEC v0.64, §6.2 *Owed* in detail, §6.4, §6.5, §6.6. The correction of 15f uses owed parts on the imported entries instead of an opening balance and shortened entries.
+- Two independent reviews of the whole change found no serious bug. Fixed from them: a rupee part on a payment from an AED account left a false Unaccounted at month close; a new note on a saved estimate moved its amount; Transfer could start with a person as its To; a part of a payment on an `other` account made Counted expense negative; and smaller ones.
+- Decided by the agent for the owner (2026-12-24, to review), besides the decision-log rows of SPEC v0.64:
+  - Lending to someone with no balance in the account's currency starts one in that currency; a link offers another.
+  - An income that is all paid back is saved as a transfer from their balance, and the button says so before.
+  - Lists title a transfer to a balance "Owed" and one from it "Paid back"; a payment that is all owed is muted; on a balance's page a plus isn't green.
+  - The account form hides the bank fields for an Owed balance. A settled balance in another currency shows its currency.
+  - Month close lists Owed balances last, marked "From the app"; Net worth's header says "Debt" for card debt.
+  - "Use for an expense" starts from the last expense taken from the balance, not from a Reset balance entry.
+  - A new name typed offline that matches an open balance in that currency uses that balance.
+  - A balance that payments have parts on can't be made another type of account.
 - Known issues / follow-ups:
+  - Tapping a tab while the form is still closing after a save goes back to the page before (older than this phase).
+  - A transfer between two balances that both exist only on this device needs the other one's entry sent first.
+  - On a balance's own page, each owed part loads its payment with a request of its own.
+  - Running the history import again would undo the correction of 15f.
 - Owner verified on:
 
 ---
@@ -1671,6 +1690,7 @@ Some of what you pay isn't your expense, or isn't yet: food on a work trip that 
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Phase 15 built, status 🔍 (SPEC v0.64): owed parts in the forms and the Inbox, a balance's page, lists, month close, offline. Zod left the web app's main chunk; its budget is 315 kB instead of 326 |
 | 2026-12-24 | Phase 15 started (SPEC v0.64): the shared contract. The end-to-end runner has seven groups instead of four, about equally long |
 | 2026-12-24 | UX_PLAN's U8b deployed (`67d4fb2`, no migration) after all 313 E2E tests passed |
 | 2026-12-24 | Phase 15 planned (SPEC v0.63): Owed, a balance per person or company for money lent, reimbursable spending, deposits and rent paid ahead. Phase 14's "Split expenses" moved to it. Not started: waiting for the owner's OK |

@@ -157,18 +157,38 @@ No migration in this phase.
 ### Accounts (Phase U10)
 
 Every account is a card: its bank's logo (or its initials on a colour; mutual funds show their fund house's the same way), its name, the last 4 digits ("··4321"), its balance, and the rupee value under a foreign one ("≈ ₹…"). Credit cards show **Outstanding ₹X** (or **In credit** when overpaid).
-- **The list** (Wealth → Accounts): "Cash ₹A · Card debt ₹B" on top, then the accounts by type, each group with its subtotal; closed accounts are collapsed at the bottom. **Add** opens the account form (a side panel on the Mac).
+- **The list** (Wealth → Accounts): "Cash ₹A · Card debt ₹B" on top, then the accounts by type, each group with its subtotal; settled Owed balances and closed accounts are collapsed. **Add** opens the account form (a side panel on the Mac).
 - **An account's page**: the card, **Add** (a transaction on it), **Transfer** (from it; on a credit card **Pay bill**, a transfer to it), **Reset balance** (**Update value** on an `Other` account), **Statement** (bank accounts and cards; imports one); ⋯ has **Edit account** and **Close account**. Then its **balance at month-end** for the last 12 months (a closed month's figure, else the ledger's; tap a bar or use **Table**), its **cards** (Close card acts at once, with Undo), and its 10 latest transactions with **See all**. A closed account shows when it closed and **Reopen account**.
 - **On the Mac** the list stays on the left and the selected account shows on the right; `j`/`k` (or ↓/↑) move through the list, and Back leaves it in one step.
 - Every account picker (Add, transfers, the Inbox, the Transactions filter) uses the same cards.
 
 No migration in this phase.
 
+### Owed (Phase 15)
+
+Money that left your accounts but isn't your expense, or isn't yet. Each person or company has a balance per currency under **Accounts → Owed**: "Owes you AED 200", "You owe AED 50" or "Settled". It is for other people and companies, not for a business of yours that is in the app. Four cases, one way to record them:
+
+| Case | When you pay | Later |
+|---|---|---|
+| Spending your employer refunds | All of it is owed: your spending is 0 | **Got paid back**: a transfer, not income |
+| Something bought for someone | The same | The same |
+| A shared bill | Their part is owed, the rest is your spending | The same |
+| Rent paid ahead, or a deposit | That part is owed, the rest is your spending | Each month **Use for an expense**; a deposit comes back with **Got paid back** |
+
+- **When you pay:** in the expense's form open **Someone owes me part of this**: who (a new name makes the balance), how much and what for. The payment stays one transaction with its full amount, so its SMS and statement row still match; only your part counts as spending.
+- **When one payment received is for two things** (salary with a travel claim in it): in the income's form open **Part of this pays back what I'm owed**. Only the rest is income.
+- **On a balance's page** (Accounts → the name), each opens the form filled in: **Got paid back** (the whole balance), **Use for an expense** (as the last one taken from it, e.g. a month's rent), **Lend more** and **Write off** (what is left becomes your expense). When you owe them, **Pay back**. ⋯ has **Reset balance**, **Edit account** and **Close account**.
+- **Its entries** say what each did to the balance: "Deposit +AED 6,500 of AED 9,000", "Rent −AED 2,000", "Paid back −AED 420". Tapping an owed part opens its payment.
+- **In Transactions** a payment is one row with its full amount and "AED 200 owed by ‹name›" under it; a payment that is all owed is muted. Totals count your part only. The CSV has the owed part as a row of its own, and **Part of** holds its payment's id.
+- **Month close** fills these balances in from the app and shows each one's last entry, so a month's rent you didn't take is noticed.
+
+After pulling this phase, run `pnpm db:migrate:local` (migration `0015`).
+
 ### Net worth (Phase U11)
 
 Wealth → Net worth answers "what do I own and owe, and why did it change?":
 - **The figure**: today's net worth in INR, its change since the last closed month-end ("▲ ₹1,85,000 (1.5 %) since 30 Nov") and the date of the prices and rates behind it.
-- **What it's made of**: one bar of your assets (Cash, Stocks, Mutual funds, Lent, Other assets) with card debt beside it, and a row per class with its value and share. Cash, Lent, Other assets and Card debt open Accounts at that group; Stocks and Mutual funds open Investments. Balances by account are on **Accounts**, the holdings on **Investments** (Net worth no longer lists them).
+- **What it's made of**: one bar of your assets (Cash, Stocks, Mutual funds, Owed, Other assets) with card debt beside it, and a row per class with its value and share. Cash, Owed, Other assets and Card debt open Accounts at that group; Stocks and Mutual funds open Investments. Balances by account are on **Accounts**, the holdings on **Investments** (Net worth no longer lists them).
 - **Why it changed**: one sentence and a waterfall from last month-end's figure to today's: **Saved** (income − spending), **Market** (investments and other assets), **Currency** (foreign balances and conversions), **Unaccounted**, and **Other changes** for whatever those don't explain (an account opened this month, today's balances against the month's draft). Tap a bar for what it's made of, with links to the transactions, Investments or the month. Until last month is closed, it says so and links to **Close ‹month›**.
 - **History**: net worth at each closed (or imported) month-end, this month dashed; **1Y · 3Y · 5Y · All**; tap a month (or pick it in **Table**) for its own waterfall. On the Mac the figure and its bar sit on the left, the waterfall and history on the right, and **Month by month** below lists each month's opening, parts and closing.
 - Imported months have no Currency figure: the sheet kept currency moves inside its deficit, so it reads "not available".
@@ -288,7 +308,7 @@ If a statement "doesn't add up", nothing is imported and the message names the r
 
 ### Cards, names and account groups (Phase 9a)
 
-- **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Lent, Other assets), each group with its total in INR; every account picker uses the same groups.
+- **Accounts** lists accounts by type (Bank accounts, Credit cards, Wallets, Cash, Owed, Other assets), each group with its total in INR; every account picker uses the same groups.
 - **Accounts → a bank account → ⋯ Edit account → Debit cards**: the last 4 digits of each debit card on it, with an optional name. A debit card isn't an account; this is how a card-only SMS (e.g. Mashreq's "Debit Card ending 3164") will find its account in Phase 9b. On a credit card the same list holds add-on or replaced cards. When a card is blocked or replaced, tick **Closed** instead of removing it: it stays on the account so older records still find it, and the row counts only open cards. Remove only a card that never appears in your records.
 - **Names on the account**: as the bank prints them, for spotting transfers between your own accounts.
 - Two active accounts of one institution can't share digits; the form says which account already has them.
