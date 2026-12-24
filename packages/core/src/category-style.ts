@@ -8,7 +8,6 @@
  * - Stored values are nullable: a category without them gets a suggestion from its name at read
  *   time (`categoryStyle`), until the owner picks.
  */
-import { z } from 'zod';
 
 export const CATEGORY_ICONS = [
   // Food and shopping
@@ -88,10 +87,7 @@ export const CATEGORY_ICONS = [
   'circle-help',
   'circle-dashed',
 ] as const;
-export const CategoryIconSchema = z.enum(CATEGORY_ICONS, {
-  message: 'Choose an icon from the list',
-});
-export type CategoryIcon = z.infer<typeof CategoryIconSchema>;
+export type CategoryIcon = (typeof CATEGORY_ICONS)[number];
 
 export const CATEGORY_COLORS = [
   'c1',
@@ -107,10 +103,7 @@ export const CATEGORY_COLORS = [
   'c11',
   'c12',
 ] as const;
-export const CategoryColorSchema = z.enum(CATEGORY_COLORS, {
-  message: 'Choose a colour from the list',
-});
-export type CategoryColor = z.infer<typeof CategoryColorSchema>;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
 
 export interface CategoryStyle {
   icon: CategoryIcon;

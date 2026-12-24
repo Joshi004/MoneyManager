@@ -4,7 +4,7 @@ import {
   TransactionQuerySchema,
   TransactionUnitsSchema,
   TransactionUpdateSchema,
-  normalizeTxnDraft,
+  conflict,
   notFound,
   nowIso,
   validationError,
@@ -20,6 +20,7 @@ import {
   isNull,
   like,
   lte,
+  not,
   or,
   sql,
   type Column,
@@ -34,47 +35,64 @@ import {
   labelStatements,
   loadTransaction,
   recordedTransaction,
-  setTransactionLabels,
   transactionWithLabels,
   withLabels,
 } from '../lib/labels';
 import { assertMonthsOpen } from '../lib/months';
-import { checkRules, createTransaction, derivedAmounts } from '../lib/transactions';
-import { notValueChange } from '../lib/queries';
+import { linkedCategory, notValueChange, withLinked } from '../lib/queries';
+import { createTransaction, updateTransaction } from '../lib/transactions';
 import { liveTradeOf, tradeStatements } from '../lib/trades';
 import { validate } from '../lib/validator';
 
 export const transactionsRoute = new Hono<AppEnv>();
 
-async function findTransaction(db: Db, id: string) {
-  const row = await db.query.transactions.findFirst({
-    where: and(eq(transactions.id, id), isNull(transactions.deletedAt)),
-  });
-  if (!row) throw notFound('Transaction not found');
-  return row;
-}
-
-/** The response for one transaction: its stored row plus its labels. */
+/** The response for one transaction: as entered, with its labels and its part. */
 async function respond(db: Db, id: string) {
   const row = await loadTransaction(db, id);
   if (!row) throw notFound('Transaction not found');
   return row;
 }
 
+/** A transaction about to be changed. A linked entry only changes with its payment (SPEC v0.63). */
+async function findPayment(db: Db, id: string) {
+  const row = await respond(db, id);
+  if (row.partOfId) {
+    throw conflict('This is the owed part of a payment: open the payment to change it');
+  }
+  return row;
+}
+
 /** Escape LIKE wildcards so a search for "50%" means the literal text. */
 const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
+/**
+ * Payments as entered, newest first. An income with a paid-back part is stored as a transfer, but
+ * is found as the income it was entered as. A linked entry is left out, except an owed part (a
+ * refund) in its own balance's list; with a `kind` not there either, because the account that
+ * paid counts it (SPEC v0.64). All of it is in the query, so `limit` counts what is returned.
+ */
 transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) => {
   const query = c.req.valid('query');
   const db = getDb(c.env.DB);
-  const filters: (SQL | undefined)[] = [isNull(transactions.deletedAt)];
+  const notLinked = isNull(transactions.partOfId);
+  const filters: (SQL | undefined)[] = [
+    isNull(transactions.deletedAt),
+    query.accountId && !query.kind ? or(notLinked, eq(transactions.type, 'refund')) : notLinked,
+  ];
 
   if (query.month) filters.push(like(transactions.date, `${query.month}-%`));
   if (query.from) filters.push(gte(transactions.date, query.from));
   if (query.to) filters.push(lte(transactions.date, query.to));
-  if (query.type) filters.push(eq(transactions.type, query.type));
+  const income = or(
+    eq(transactions.type, 'income'),
+    and(eq(transactions.type, 'transfer'), withLinked),
+  );
+  if (query.type === 'income') filters.push(income);
+  else if (query.type === 'transfer') {
+    filters.push(eq(transactions.type, 'transfer'), not(withLinked));
+  } else if (query.type) filters.push(eq(transactions.type, query.type));
   if (query.kind === 'spending') filters.push(inArray(transactions.type, ['expense', 'refund']));
-  if (query.kind === 'income') filters.push(eq(transactions.type, 'income'));
+  if (query.kind === 'income') filters.push(income);
   // Drill-downs match the reports: a value change is neither (SPEC v0.21).
   if (query.kind) filters.push(notValueChange);
   if (query.merchant) {
@@ -94,8 +112,12 @@ transactionsRoute.get('/', validate('query', TransactionQuerySchema), async (c) 
       .select({ id: categories.id })
       .from(categories)
       .where(eq(categories.parentId, query.categoryId));
+    const ids = [query.categoryId, ...children.map((r) => r.id)];
     filters.push(
-      inArray(transactions.categoryId, [query.categoryId, ...children.map((r) => r.id)]),
+      or(
+        inArray(transactions.categoryId, ids),
+        and(eq(transactions.type, 'transfer'), inArray(linkedCategory, ids)),
+      ),
     );
   }
   if (query.q) {
@@ -153,88 +175,27 @@ transactionsRoute.post('/', validate('json', TransactionCreateSchema), async (c)
 });
 
 transactionsRoute.patch('/:id', validate('json', TransactionUpdateSchema), async (c) => {
-  const { labelIds, ...input } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const existing = await findTransaction(db, c.req.param('id'));
-  const existingTrade = await liveTradeOf(db, existing.id);
-  // The stored row with its trade's fields, as the rules and the merge see it.
-  const previous = {
-    ...existing,
-    folioId: existingTrade?.folioId ?? null,
-    quantity: existingTrade?.quantity ?? null,
-    charges: existingTrade?.charges ?? null,
-  };
-
-  // Merge the update into the stored row; `undefined` means "unchanged", `null` clears.
-  const merged = { ...previous };
-  for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
-  }
-  const draft = normalizeTxnDraft(merged);
-  // Locked months (SPEC §6.4): neither the old nor the new date may be in one.
-  await assertMonthsOpen(db, [existing.date, draft.date]);
-  const derived = await derivedAmounts(
-    db,
-    c.env,
-    draft,
-    await checkRules(db, draft, previous),
-    input.baseRate,
-    existing,
-  );
-  const now = nowIso();
-  const trade = await tradeStatements(
-    db,
-    { ...draft, transactionId: existing.id, currency: derived.currency },
-    existingTrade,
-    now,
-  );
-  const labels = labelIds ? await labelStatements(db, existing.id, labelIds, now) : [];
-
-  const [update] = [
-    db
-      .update(transactions)
-      .set({
-        date: draft.date,
-        type: draft.type,
-        status: draft.status,
-        accountId: draft.accountId,
-        counterAccountId: draft.counterAccountId,
-        categoryId: draft.categoryId,
-        amount: draft.amount,
-        ...derived,
-        originalAmount: draft.originalAmount,
-        originalCurrency: draft.originalCurrency,
-        amountIsEstimate: draft.amountIsEstimate,
-        merchant: draft.merchant,
-        note: draft.note,
-        refNo: draft.refNo,
-        location: draft.location,
-        occurredAt: draft.occurredAt,
-        utcOffset: draft.utcOffset,
-        latitude: draft.latitude,
-        longitude: draft.longitude,
-        instrumentId: draft.instrumentId,
-        updatedAt: now,
-      })
-      .where(eq(transactions.id, existing.id)),
-  ];
-  await db.batch([update, ...trade, ...labels]);
+  const existing = await findPayment(db, c.req.param('id'));
+  await updateTransaction(db, c.env, existing, c.req.valid('json'));
   return c.json(await respond(db, existing.id));
 });
 
 /**
  * Replace a transaction's labels. No month-lock check: labels never change totals, so they can
- * change in locked months (SPEC v0.9). Every other field stays lock-checked through PATCH.
+ * change in locked months (SPEC v0.9). Every other field stays lock-checked through PATCH. A
+ * linked entry gets its payment's labels.
  */
 transactionsRoute.put('/:id/labels', validate('json', TransactionLabelsSchema), async (c) => {
   const { labelIds } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const existing = await findTransaction(db, c.req.param('id'));
-  await setTransactionLabels(db, existing.id, labelIds);
-  await db
-    .update(transactions)
-    .set({ updatedAt: nowIso() })
-    .where(eq(transactions.id, existing.id));
+  const existing = await findPayment(db, c.req.param('id'));
+  const now = nowIso();
+  const ids = existing.part ? [existing.id, existing.part.id] : [existing.id];
+  await db.batch([
+    db.update(transactions).set({ updatedAt: now }).where(inArray(transactions.id, ids)),
+    ...(await labelStatements(db, ids, labelIds, now)),
+  ]);
   return c.json(await respond(db, existing.id));
 });
 
@@ -246,7 +207,7 @@ transactionsRoute.put('/:id/labels', validate('json', TransactionLabelsSchema), 
 transactionsRoute.put('/:id/units', validate('json', TransactionUnitsSchema), async (c) => {
   const { quantity } = c.req.valid('json');
   const db = getDb(c.env.DB);
-  const existing = await findTransaction(db, c.req.param('id'));
+  const existing = await findPayment(db, c.req.param('id'));
   const trade = await liveTradeOf(db, existing.id);
   if (existing.type !== 'investment' || !trade) {
     throw validationError('Only an investment has units to enter');
@@ -278,10 +239,10 @@ transactionsRoute.put('/:id/units', validate('json', TransactionUnitsSchema), as
   return c.json(await respond(db, existing.id));
 });
 
-/** Soft delete (R15): the row stays, with deleted_at set. */
+/** Soft delete (R15): the row stays, with deleted_at set. A linked entry goes with its payment. */
 transactionsRoute.delete('/:id', async (c) => {
   const db = getDb(c.env.DB);
-  const existing = await findTransaction(db, c.req.param('id'));
+  const existing = await findPayment(db, c.req.param('id'));
   await assertMonthsOpen(db, [existing.date]);
   const now = nowIso();
   // Its trade goes too, unless a later sell needs the units it bought.
@@ -290,7 +251,9 @@ transactionsRoute.delete('/:id', async (c) => {
     db
       .update(transactions)
       .set({ deletedAt: now, updatedAt: now })
-      .where(eq(transactions.id, existing.id)),
+      .where(
+        inArray(transactions.id, existing.part ? [existing.id, existing.part.id] : [existing.id]),
+      ),
     ...trade,
   ]);
   return c.body(null, 204);

@@ -3,7 +3,8 @@
  * made on this device is an operation; it is folded with others for the same transaction, sent in
  * order, and laid over the server's cached answers until they contain it. Storage, requests and
  * timers are the web app's. The balances and totals use the functions the server uses, so an entry
- * counts the same before and after it is sent.
+ * counts the same before and after it is sent. A payment with somebody else's part (owed.ts) is one
+ * operation: its row is the payment as entered, and what adds up reads `storedRows` of it.
  *
  * In the main bundle: import only types from schemas.ts (Zod stays out of the web app).
  */
@@ -12,14 +13,25 @@ import { VALUE_CHANGE_ID } from './categories';
 import { validationError } from './errors';
 import { baseAmounts, foreignSide, type RateTable } from './fx';
 import { isTradeType } from './investment-transactions';
+import {
+  owedNamed,
+  owedStart,
+  partBaseAmount,
+  partCurrency,
+  partTotal,
+  storedRows,
+  withMovedStart,
+} from './owed';
 import type {
   Account,
   Category,
   LabelRef,
+  NewOwed,
   RawMessage,
   SpendingResponse,
   Transaction,
   TransactionCreate,
+  TransactionPartInput,
   TransactionQuery,
   TransactionUpdate,
 } from './schemas';
@@ -175,6 +187,34 @@ function givenFields(input: TransactionUpdate): Partial<Transaction> {
   return out;
 }
 
+/**
+ * The part a payment has after an entry or edit: the given one, else the one it had; null without
+ * one, or for a type that can't have any. An edit keeps the linked entry's id.
+ */
+function partAfter(
+  input: TransactionUpdate,
+  before: Transaction | null,
+  type: Transaction['type'],
+) {
+  const part = input.part === undefined ? before?.part : input.part;
+  if (!part || (type !== 'expense' && type !== 'income')) return null;
+  return {
+    id: before?.part?.id ?? part.id,
+    accountId: part.accountId,
+    amount: part.amount,
+    note: (type === 'expense' && part.note?.trim()) || null,
+  } satisfies TransactionPartInput;
+}
+
+/** The new balance (`newOwed`) that these fields use, on either side or in the part. */
+const usedOwed = (
+  fields: Pick<TransactionUpdate, 'accountId' | 'counterAccountId' | 'part'>,
+  ...known: (NewOwed | null | undefined)[]
+) =>
+  known.find(
+    (o) => o && [fields.accountId, fields.counterAccountId, fields.part?.accountId].includes(o.id),
+  ) ?? undefined;
+
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   new Set(a).size === new Set([...a, ...b]).size && new Set(b).size === new Set(a).size;
 
@@ -199,6 +239,19 @@ export function changedInput(input: TransactionUpdate, before: Transaction): Tra
   ) {
     delete out.counterAmount;
   }
+  const part = partAfter(input, before, next.type);
+  const had = before.part;
+  // Also with a new type: what an unchanged part means depends on it.
+  if (
+    (had && out.type) ||
+    part?.accountId !== had?.accountId ||
+    part?.amount !== had?.amount ||
+    (part?.note ?? null) !== (had?.note ?? null)
+  ) {
+    out.part = part;
+  }
+  const newOwed = usedOwed(out, input.newOwed);
+  if (newOwed) out.newOwed = newOwed;
   if (
     input.labelIds &&
     !sameSet(
@@ -218,12 +271,13 @@ export function changedInput(input: TransactionUpdate, before: Transaction): Tra
   return out;
 }
 
-/** A row as an entry that would record it again ("Add as new"); give it a new `id`. */
+/** A row as an entry that would record it (`addAgain` gives it new ids). */
 export function inputFromRow(row: Transaction): TransactionCreate {
   const input: Record<string, unknown> = {
     source: row.source,
     baseRate: row.baseRate,
     labelIds: row.labels.map((l) => l.id),
+    part: partAfter({}, row, row.type),
   };
   for (const key of FIELDS) input[key] = row[key];
   return input as TransactionCreate;
@@ -267,15 +321,27 @@ const BLANK = {
   folioId: null,
   quantity: null,
   charges: null,
+  part: null,
   labels: [],
   deletedAt: null,
 } satisfies Partial<Transaction>;
+
+const MONEY_FIELDS = [
+  'type',
+  'accountId',
+  'counterAccountId',
+  'amount',
+  'counterAmount',
+  'originalAmount',
+  'originalCurrency',
+] as const satisfies readonly (keyof Transaction)[];
 
 /**
  * The row an entry or edit will become, with the steps the server takes (apps/api
  * lib/transactions.ts): normalised, the received amount, the rate (given, else the row's own while
  * its foreign currency is the same, else the current one) and the base amounts, null without a
- * rate. Run `validateTransaction` first. A `confirm` needs `source: 'sms'`, as the server stores.
+ * rate; the part at the payment's own rate. Run `validateTransaction` first. A `confirm` needs
+ * `source: 'sms'`, as the server stores.
  */
 export function buildRow(
   input: TransactionUpdate & Pick<TransactionCreate, 'id' | 'source'>,
@@ -307,19 +373,43 @@ export function buildRow(
       : null;
   const baseRate = foreign ? (input.baseRate ?? stored ?? ctx.rate?.(foreign, base) ?? null) : null;
 
+  const next = { ...draft, counterAmount };
+  // An edit of anything else leaves the amounts as they were valued; one without any gets them.
+  const amounts =
+    before &&
+    before.baseAmount !== null &&
+    (draft.type !== 'transfer' || before.counterBaseAmount !== null) &&
+    MONEY_FIELDS.every((key) => next[key] === before[key]) &&
+    (input.baseRate ?? before.baseRate) === before.baseRate
+      ? before
+      : baseAmounts(
+          { currency, amount: draft.amount, counterCurrency, counterAmount },
+          base,
+          baseRate,
+          ctx.perUsd,
+        );
+  const part = partAfter(input, before, draft.type);
+  const partId = part?.id;
+  if (part && !partId) throw new Error('A new part needs its id');
+  const total = partTotal(draft);
+
   const labelIds = input.labelIds;
   return {
     ...draft,
     id,
     currency,
     counterAmount,
-    baseRate,
-    ...baseAmounts(
-      { currency, amount: draft.amount, counterCurrency, counterAmount },
-      base,
-      baseRate,
-      ctx.perUsd,
-    ),
+    baseRate: amounts === before ? before.baseRate : baseRate,
+    baseAmount: amounts.baseAmount,
+    counterBaseAmount: amounts.counterBaseAmount,
+    part: part && {
+      // First what it was, so an unchanged part reads the same.
+      ...before?.part,
+      ...part,
+      id: partId!,
+      currency: partCurrency({ ...draft, currency }),
+      baseAmount: total > 0 ? partBaseAmount(amounts.baseAmount, part.amount, total) : null,
+    },
     instrumentId: isTradeType(draft.type)
       ? (ctx.folios?.find((f) => f.id === draft.folioId)?.instrumentId ??
         (before?.folioId === draft.folioId ? before.instrumentId : null))
@@ -384,6 +474,7 @@ function mergeOps(op: OutboxOp, next: OutboxOp): OutboxOp | null {
       ...inputFromRow(row),
       baseRate: typedRate(entry, edit, row),
     };
+    body.newOwed = usedOwed(body, edit.newOwed, entry.newOwed);
     if (labelIds) body.labelIds = labelIds;
     return waiting({
       ...op,
@@ -399,6 +490,7 @@ function mergeOps(op: OutboxOp, next: OutboxOp): OutboxOp | null {
     baseRate: typedRate(earlier, edit, row),
     labelIds: edit.labelIds ?? earlier.labelIds,
   };
+  all.newOwed = usedOwed(all, edit.newOwed, earlier.newOwed);
   const body = changedInput(all, op.before ?? row);
   if (neverAttempted(op)) {
     if (Object.keys(body).length === 0) return null;
@@ -457,6 +549,108 @@ export function discardOp(
     ...kept.toSpliced(at, 0, op),
     newOp({ ...deletion, kind: 'delete', entityId: op.entityId, before: op.row }),
   ];
+}
+
+/** "Add as new": what an edit made of a transaction deleted elsewhere, as an entry of its own. */
+export function addAgain(
+  op: OutboxOp & { row: Transaction },
+  ids: { opId: string; id: string; partId: string; createdAt: string },
+): OutboxOp {
+  const { opId, id, partId, createdAt } = ids;
+  const row = { ...op.row, id, part: op.row.part ? { ...op.row.part, id: partId } : null };
+  const body = { ...inputFromRow(row), id };
+  body.newOwed = usedOwed(body, sentEntry(op)?.newOwed);
+  return newOp({ opId, kind: 'create', entityId: id, createdAt, body, row });
+}
+
+// ---------- Owed balances made on the device ----------
+// An entry carries the balance it creates (`newOwed`), and so does every later one that uses it
+// before the server has it: they can be sent in any order, or after one is discarded.
+
+type KnownAccount = Pick<Account, 'id' | 'name' | 'type' | 'currency' | 'status' | 'deletedAt'>;
+
+/** What an operation sends about its transaction. */
+const sentEntry = ({ kind, body }: OutboxOp) =>
+  (kind === 'confirm'
+    ? (body as { transaction: TransactionUpdate }).transaction
+    : body) as TransactionUpdate | null;
+
+/** The balance an operation creates. */
+const owedOf = (op: OutboxOp) => (op.row && sentEntry(op)?.newOwed) || null;
+
+/** Ids are unique, so replacing the text reaches every place that names it. */
+const swapId = <T>(value: T, from: string, to: string) =>
+  JSON.parse(JSON.stringify(value).replaceAll(from, to)) as T;
+
+/**
+ * An entry or edit with the balance it creates, as it is sent: a new name that already has an open
+ * balance, on the server (`accounts`) or waiting here, uses that one; one that uses a balance the
+ * server doesn't have yet carries it.
+ */
+export function withOwed<T extends TransactionUpdate>(
+  input: T,
+  accounts: readonly KnownAccount[],
+  ops: readonly OutboxOp[],
+): T {
+  const given = input.newOwed;
+  const known: readonly KnownAccount[] = withNewOwed([...accounts], ops, 0);
+  const twin = given && !known.some((a) => a.id === given.id) && owedNamed(known, given);
+  const entry = twin ? swapId(input, given.id, twin.id) : input;
+  const newOwed = usedOwed(entry, given, ...ops.map(owedOf));
+  return { ...entry, newOwed: accounts.some((a) => a.id === newOwed?.id) ? undefined : newOwed };
+}
+
+/** The account the server makes of `newOwed` in an entry of this date. */
+export const newOwedAccount = ({ id, name, currency }: NewOwed, date: string, at: string) => ({
+  id,
+  name: name.trim(),
+  type: 'lent' as const,
+  institution: null,
+  currency,
+  last4: null,
+  cards: [],
+  holderNames: [],
+  openingBalance: 0,
+  openingDate: owedStart(date),
+  status: 'active' as const,
+  closedOn: null,
+  notes: null,
+  hideBalance: false,
+  createdAt: at,
+  updatedAt: at,
+  deletedAt: null,
+  balance: 0,
+  baseBalance: 0,
+});
+
+/** The server's accounts and those that entries on this device will create, still at 0. */
+export function withNewOwed<T extends { id: string }>(
+  accounts: T[],
+  ops: readonly OutboxOp[],
+  fetchedAt: number,
+): (T | ReturnType<typeof newOwedAccount>)[] {
+  const known = new Set(accounts.map((a) => a.id));
+  const made = applying(ops, fetchedAt).flatMap((op) => {
+    const owed = owedOf(op);
+    if (!owed || known.has(owed.id)) return [];
+    known.add(owed.id);
+    return [newOwedAccount(owed, op.row!.date, op.createdAt)];
+  });
+  return made.length > 0 ? [...accounts, ...made] : accounts;
+}
+
+/**
+ * The server had an open balance of the same name: what still waits here uses that one too.
+ * Returns `ops` itself when nothing changes.
+ */
+export function followOwed(ops: OutboxOp[], accounts: readonly KnownAccount[]): OutboxOp[] {
+  const next = ops.map((op) => {
+    const owed = op.state === 'sent' ? null : owedOf(op);
+    if (!owed || accounts.some((a) => a.id === owed.id)) return op;
+    const twin = owedNamed(accounts, owed);
+    return twin ? swapId(op, owed.id, twin.id) : op;
+  });
+  return next.some((op, i) => op !== ops[i]) ? next : ops;
 }
 
 // ---------- Sending ----------
@@ -591,8 +785,17 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export type CategoryParent = Pick<Category, 'id' | 'parentId'>;
 
 /**
- * Whether the API's list would hold this row. Kept equal to the SQL in apps/api
- * routes/transactions.ts by the shared cases in outbox-cases.ts.
+ * A payment as the list of this account has it: on the balance its part is owed on, only the linked
+ * entry. The payment itself is never on that account.
+ */
+const asListed = (t: Transaction, accountId: string | undefined): Transaction =>
+  (t.type === 'expense' && accountId && t.part?.accountId === accountId && storedRows(t)[1]) || t;
+
+/**
+ * Whether the API's list would hold this row: a payment as entered, or a linked entry (only in the
+ * list of its own balance, and never by `kind`). An income with a part is also on the balance it
+ * pays back. Kept equal to the SQL in apps/api routes/transactions.ts by the shared cases in
+ * outbox-cases.ts.
  */
 export function matchesTransactionQuery(
   t: Transaction,
@@ -603,6 +806,7 @@ export function matchesTransactionQuery(
   const merchant = query.merchant?.trim();
   const q = query.q?.trim();
   if (t.deletedAt !== null) return false;
+  if (t.partOfId && (t.type !== 'refund' || t.accountId !== accountId || kind)) return false;
   if (month && !t.date.startsWith(`${month}-`)) return false;
   if (from && t.date < from) return false;
   if (to && t.date > to) return false;
@@ -616,7 +820,14 @@ export function matchesTransactionQuery(
     if (own !== merchant.toLowerCase()) return false;
   }
   if (label && !t.labels.some((l) => l.id === label)) return false;
-  if (accountId && t.accountId !== accountId && t.counterAccountId !== accountId) return false;
+  if (
+    accountId &&
+    t.accountId !== accountId &&
+    t.counterAccountId !== accountId &&
+    !(t.type === 'income' && t.part?.accountId === accountId)
+  ) {
+    return false;
+  }
   if (
     categoryId &&
     t.categoryId !== categoryId &&
@@ -636,13 +847,18 @@ export function compareTransactions(a: Transaction, b: Transaction): number {
   return compare(b.date, a.date) || compare(b.createdAt, a.createdAt) || compare(b.id, a.id);
 }
 
-/** A list filtered, ordered and cut from rows already on the device (the offline window). */
+/**
+ * A list filtered, ordered and cut from the payments already on the device, as entered (the offline
+ * window).
+ */
 export function selectTransactions(
   rows: readonly Transaction[],
   query: TransactionQuery,
   categories: readonly CategoryParent[],
 ): Transaction[] {
-  const found = rows.filter((t) => matchesTransactionQuery(t, query, categories));
+  const found = rows
+    .map((t) => asListed(t, query.accountId))
+    .filter((t) => matchesTransactionQuery(t, query, categories));
   return found.sort(compareTransactions).slice(0, query.limit || undefined);
 }
 
@@ -684,25 +900,36 @@ export const dropSent = (
 function changedFields(before: Transaction, row: Transaction): Partial<Transaction> {
   return Object.fromEntries(
     Object.entries(row).filter(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof Transaction]),
+      ([key, value]) =>
+        JSON.stringify(value ?? null) !== JSON.stringify(before[key as keyof Transaction] ?? null),
     ),
   );
 }
 
-/** Applies the operations to `byId`; returns the ids they touch. */
+/** The payment a row belongs to. */
+const paymentId = (t: Transaction) => t.partOfId ?? t.id;
+
+/**
+ * Applies the operations to `byId` (by `paymentId`), the rows of a list, of `accountId` if it is
+ * one account's; returns the ids they touch.
+ */
 function applyOps(
   byId: Map<string, Transaction>,
   ops: readonly OutboxOp[],
   fetchedAt: number,
+  accountId?: string,
 ): Set<string> {
   const touched = new Set<string>();
   for (const op of applying(ops, fetchedAt)) {
-    const { entityId: id, row, before } = op;
+    const id = op.entityId;
+    const row = op.row && asListed(op.row, accountId);
+    const before = op.before && asListed(op.before, accountId);
     if (op.kind === 'delete') byId.delete(id);
     else if (!row) continue;
     else {
       const current = byId.get(id);
-      if (!current) byId.set(id, row);
+      // Also when the payment takes its linked entry's place in this list, or the other way round.
+      if (!current || (before && before.id !== row.id)) byId.set(id, row);
       // A new entry the server already returned: its row wins.
       else if (before) byId.set(id, { ...current, ...changedFields(before, row) });
     }
@@ -719,15 +946,15 @@ export function overlayTransactions(
   query: TransactionQuery,
   categories: readonly CategoryParent[],
 ): Transaction[] {
-  const byId = new Map(rows.map((t) => [t.id, t]));
-  const touched = applyOps(byId, ops, fetchedAt);
+  const byId = new Map(rows.map((t) => [paymentId(t), t]));
+  const touched = applyOps(byId, ops, fetchedAt, query.accountId);
   if (touched.size === 0) return rows;
   // A full list ends at its last row: what sorts after it belongs to the part that was cut.
   const last = query.limit && rows.length >= query.limit ? rows.at(-1) : undefined;
   return [...byId.values()]
     .filter(
       (t) =>
-        !touched.has(t.id) ||
+        !touched.has(paymentId(t)) ||
         (matchesTransactionQuery(t, query, categories) &&
           (!last || compareTransactions(t, last) <= 0)),
     )
@@ -752,7 +979,7 @@ export function overlayTransaction<T extends Transaction>(
 }
 
 /**
- * The rows to add to (+1) and take from (−1) the server's totals. Nothing for a transaction that
+ * The stored rows to add to (+1) and take from (−1) the server's totals. Nothing for one that
  * was deleted elsewhere: the server no longer counts it, so an edit has nothing to move.
  */
 function moves(ops: readonly OutboxOp[], fetchedAt: number): { t: Transaction; sign: 1 | -1 }[] {
@@ -760,22 +987,35 @@ function moves(ops: readonly OutboxOp[], fetchedAt: number): { t: Transaction; s
   return applying(ops, fetchedAt)
     .filter((op) => !gone.has(op.entityId))
     .flatMap((op) => [
-      ...(op.before ? [{ t: op.before, sign: -1 as const }] : []),
-      ...(op.row ? [{ t: op.row, sign: 1 as const }] : []),
+      ...(op.before ? storedRows(op.before).map((t) => ({ t, sign: -1 as const })) : []),
+      ...(op.row ? storedRows(op.row).map((t) => ({ t, sign: 1 as const })) : []),
     ]);
 }
 
 /**
  * Accounts with the operations in their balances, exactly as the server will compute them
  * (`accountBalance`: confirmed, from the opening date on). The base-currency value of a foreign
- * account moves by the entry's own base amounts; the server revalues the whole balance later.
+ * account moves by the entry's own base amounts; the server revalues the whole balance later. An
+ * entry before the start of an Owed balance moves that start (`withMovedStart`).
  */
 export function overlayAccounts<
-  T extends BalanceAccount & { currency: string; balance: number; baseBalance?: number | null },
+  T extends BalanceAccount & {
+    type: Account['type'];
+    currency: string;
+    balance: number;
+    baseBalance?: number | null;
+  },
 >(accounts: T[], ops: readonly OutboxOp[], fetchedAt: number, baseCurrency: string): T[] {
   const list = moves(ops, fetchedAt);
   if (list.length === 0) return accounts;
-  return accounts.map((account) => {
+  return accounts.map((known) => {
+    const account = list.reduce(
+      (a, { t, sign }) =>
+        sign === 1 && [t.accountId, t.counterAccountId].includes(a.id)
+          ? withMovedStart(a, t.date)
+          : a,
+      known,
+    );
     const { id, openingDate, currency } = account;
     const empty = { id, openingDate, openingBalance: 0 };
     let delta = 0;

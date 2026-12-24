@@ -21,7 +21,7 @@ import {
   type StatementUndoResult,
   type TransactionCreateSchema,
 } from '@mm/core';
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { z } from 'zod';
 import {
@@ -185,7 +185,8 @@ async function openRows(db: Db, post: ImportPost): Promise<OpenRow[]> {
         );
       }
     } else {
-      if (!existing || existing.deletedAt !== null) {
+      // A linked entry never stands for a bank row: its payment has the whole amount (v0.63).
+      if (!existing || existing.deletedAt !== null || existing.partOfId !== null) {
         throw rowError(
           'NOT_FOUND',
           item,
@@ -425,22 +426,19 @@ export async function undoStatementImport(db: Db, id: string): Promise<Statement
   }
 
   const now = nowIso();
-  const [deleted] = await db.batch([
+  const added = db
+    .select({ id: statementLines.transactionId })
+    .from(statementLines)
+    .where(and(addedLines, isNull(statementLines.deletedAt)));
+  const remove = (rows: SQL) =>
     db
       .update(transactions)
       .set({ deletedAt: now, updatedAt: now })
-      .where(
-        and(
-          isNull(transactions.deletedAt),
-          inArray(
-            transactions.id,
-            db
-              .select({ id: statementLines.transactionId })
-              .from(statementLines)
-              .where(and(addedLines, isNull(statementLines.deletedAt))),
-          ),
-        ),
-      ),
+      .where(and(isNull(transactions.deletedAt), rows));
+  const [deleted] = await db.batch([
+    remove(inArray(transactions.id, added)),
+    // Setting an owed part counts as a change, so there is none here; if there were, it goes too.
+    remove(inArray(transactions.partOfId, added)),
     db
       .update(statementLines)
       .set({ deletedAt: now, updatedAt: now })

@@ -3,10 +3,21 @@
  * JSON field names are camelCase; database columns are snake_case (see apps/api/src/db/schema.ts).
  */
 import { z } from 'zod';
-import { CategoryColorSchema, CategoryIconSchema } from './category-style';
+import { EXPORT_PAGE_MAX } from './backup';
+import { CATEGORY_COLORS, CATEGORY_ICONS } from './category-style';
+import {
+  ACCOUNT_TYPES,
+  TXN_TYPES,
+  CATEGORY_ORDER_MAX,
+  JOB_NAMES,
+  MESSAGE_EVENT_JSON_MAX,
+  MESSAGE_GROUP_KINDS,
+  IGNORE_REASONS,
+  type MESSAGE_EVENT_KINDS,
+  INBOX_BATCH_MAX,
+} from './constants';
 import { MONTH_RE, isValidDate, isoUtcOffset } from './dates';
 import { FOLIO_STATUSES, INSTRUMENT_TYPES } from './investments';
-import { DEFAULT_DIGIT_GROUPING } from './money';
 
 // ---------- Primitives ----------
 
@@ -59,28 +70,12 @@ const LongitudeSchema = z.number().min(-180).max(180);
 
 // ---------- Enums ----------
 
-export const ACCOUNT_TYPES = ['bank', 'credit_card', 'wallet', 'cash', 'lent', 'other'] as const;
 export const AccountTypeSchema = z.enum(ACCOUNT_TYPES);
 export type AccountType = z.infer<typeof AccountTypeSchema>;
 
 export const AccountStatusSchema = z.enum(['active', 'closed']);
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 
-/**
- * Account types that list cards (SPEC §6.1, v0.24): a bank account its debit cards, a credit
- * card account its add-on or replaced cards.
- */
-export const CARD_ACCOUNT_TYPES: readonly AccountType[] = ['bank', 'credit_card'];
-
-/** `investment` and `redemption` move money into and out of a holding (SPEC §6.6, Phase 7). */
-export const TXN_TYPES = [
-  'expense',
-  'income',
-  'transfer',
-  'refund',
-  'investment',
-  'redemption',
-] as const;
 export const TxnTypeSchema = z.enum(TXN_TYPES);
 export type TxnType = z.infer<typeof TxnTypeSchema>;
 
@@ -93,6 +88,13 @@ export type TxnSource = z.infer<typeof TxnSourceSchema>;
 /** `both` is used only by system categories ("Uncategorized", "Unaccounted"). */
 export const CategoryKindSchema = z.enum(['expense', 'income', 'both']);
 export type CategoryKind = z.infer<typeof CategoryKindSchema>;
+
+export const CategoryIconSchema = z.enum(CATEGORY_ICONS, {
+  message: 'Choose an icon from the list',
+});
+export const CategoryColorSchema = z.enum(CATEGORY_COLORS, {
+  message: 'Choose a colour from the list',
+});
 
 export const DigitGroupingSchema = z.enum(['international', 'indian']);
 
@@ -259,12 +261,6 @@ export const SettingsSchema = z.object({
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
-export const DEFAULT_SETTINGS: Settings = {
-  baseCurrency: 'INR',
-  digitGrouping: DEFAULT_DIGIT_GROUPING,
-  lastBackupAt: null,
-};
-
 // ---------- API inputs ----------
 
 export const AccountCreateSchema = z.object({
@@ -326,9 +322,6 @@ export const CategoryUpdateSchema = z.object({
   color: CategoryColorSchema.nullable().optional(),
 });
 export type CategoryUpdate = z.input<typeof CategoryUpdateSchema>;
-
-/** The most ids `PUT /api/categories/order` takes (D1 allows 100 bound parameters a query). */
-export const CATEGORY_ORDER_MAX = 90;
 
 /**
  * A new order for one group of siblings (SPEC §6.2, v0.48): the top-level categories of a kind
@@ -599,8 +592,6 @@ export interface FxRateResponse {
   rate: string;
 }
 
-/** Scheduled jobs: exchange rates (Phase 3), stock prices and fund NAVs (Phase 8). */
-export const JOB_NAMES = ['fx-rates', 'stock-prices', 'mf-navs'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const JobNameSchema = z.enum(JOB_NAMES);
 
@@ -894,8 +885,6 @@ export type InboxIds = z.input<typeof InboxIdsSchema>;
 
 // ---------- Message decision log (SPEC §6.7, v0.30–0.31, UX_PLAN U2) ----------
 
-/** The largest JSON text of one column of `message_events`. */
-export const MESSAGE_EVENT_JSON_MAX = 16 * 1024;
 const jsonWithin = <T extends z.ZodType>(schema: T) =>
   schema.refine((v) => JSON.stringify(v).length <= MESSAGE_EVENT_JSON_MAX, {
     message: 'Too large to record',
@@ -937,30 +926,12 @@ export const SpanSchema = z.object({
 });
 export type Span = z.infer<typeof SpanSchema>;
 
-export const MESSAGE_GROUP_KINDS = [
-  'single',
-  'twins',
-  'resent',
-  'transfer',
-  'investment',
-  'fastag',
-  'refund',
-  'unparsed',
-] as const;
 export const MessageGroupKindSchema = z.enum(MESSAGE_GROUP_KINDS);
 export type MessageGroupKind = z.infer<typeof MessageGroupKindSchema>;
 
-export const IGNORE_REASONS = ['not_transaction', 'duplicate', 'not_mine', 'other'] as const;
 export const IgnoreReasonSchema = z.enum(IGNORE_REASONS);
 export type IgnoreReason = z.infer<typeof IgnoreReasonSchema>;
 
-export const MESSAGE_EVENT_KINDS = [
-  'confirmed',
-  'merged',
-  'ignored',
-  'restored',
-  'unconfirmed',
-] as const;
 export type MessageEventKind = (typeof MESSAGE_EVENT_KINDS)[number];
 
 /** What the app proposed for an item, as the owner saw it before deciding. */
@@ -1003,9 +974,6 @@ export const InboxConfirmSchema = InboxActionSchema.extend({
   transaction: TransactionCreateSchema,
 });
 export type InboxConfirm = z.input<typeof InboxConfirmSchema>;
-
-/** The most items Confirm all ready records at once (D9, SPEC §6.7). */
-export const INBOX_BATCH_MAX = 25;
 
 /**
  * Confirm all ready (v0.38): up to 25 items, recorded all or nothing. A message belongs to one
@@ -1123,3 +1091,11 @@ export interface CategoryLimitHistoryResponse {
   categoryId: string;
   limits: CategoryLimit[];
 }
+
+// ---------- Exports (SPEC §6.10) ----------
+
+export const ExportQuerySchema = z.object({
+  /** Rows with an id after this one (ids are UUIDv7 or fixed seed ids, ordered as text). */
+  after: z.string().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(EXPORT_PAGE_MAX).optional(),
+});

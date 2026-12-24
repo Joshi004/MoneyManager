@@ -3,11 +3,10 @@
  * period's spending by category, merchant and label, and the currency view. Pure functions: the
  * API runs a few grouped queries and passes their rows in (R16, R19).
  */
-import { z } from 'zod';
 import { addMonths, lastDayOfMonth } from './dates';
 import { divRound, fromBase } from './fx';
 import { bridgeFromHeadlines, netWorthBridge, type NetWorthBridge } from './net-worth-bridge';
-import { CurrencySchema, IdSchema, MonthSchema, type CategoryTotal } from './schemas';
+import type { CategoryTotal } from './schemas';
 import { closeHeadline, type MonthListItem } from './tally';
 
 /** The longest period one report covers (20 years). */
@@ -29,33 +28,6 @@ export function monthsBetween(from: string, to: string): string[] {
   const n = monthCount(from, to);
   return Array.from({ length: n }, (_, i) => addMonths(from, i));
 }
-
-export const ReportQuerySchema = z
-  .object({
-    /** First month; omitted = the first month with data ("All time"). */
-    from: MonthSchema.optional(),
-    /** Last month; omitted = the current month. */
-    to: MonthSchema.optional(),
-    accountId: IdSchema.optional(),
-    categoryId: IdSchema.optional(),
-    labelId: IdSchema.optional(),
-    /** Show the figures in this currency (default: the base currency). */
-    currency: CurrencySchema.optional(),
-    /**
-     * `false`: leave out an account filter's balances (U13: Stats' comparison request, which
-     * doesn't show them; the balance pass reads every transaction of the account, R19).
-     */
-    withBalance: z.enum(['true', 'false']).optional(),
-  })
-  .refine((q) => !q.from || !q.to || q.from <= q.to, {
-    message: 'The period must start on or before the month it ends',
-    path: ['from'],
-  })
-  .refine((q) => !q.from || !q.to || monthCount(q.from, q.to) <= REPORT_MAX_MONTHS, {
-    message: `A report covers at most ${REPORT_MAX_MONTHS} months`,
-    path: ['from'],
-  });
-export type ReportQuery = z.infer<typeof ReportQuerySchema>;
 
 // ---------- Inputs (rows from the API's grouped queries) ----------
 

@@ -117,12 +117,17 @@ accountsRoute.patch('/:id', validate('json', AccountUpdateSchema), async (c) => 
     eq(transactions.counterAccountId, account.id),
   );
   const [usage] = await db
-    .select({ count: sql<number>`count(*)`, earliest: min(transactions.date) })
+    .select({
+      count: sql<number>`count(*)`,
+      earliest: min(transactions.date),
+      parts: sql<number>`count(${transactions.partOfId})`,
+    })
     .from(transactions)
     .where(and(touches, isNull(transactions.deletedAt)));
   validateAccountUpdate(account, input, {
     transactionCount: usage?.count ?? 0,
     earliestTransactionDate: usage?.earliest ?? null,
+    partCount: usage?.parts ?? 0,
   });
   const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
   validateAccountDigits({ ...account, ...given }, await loadDigitAccounts(db));

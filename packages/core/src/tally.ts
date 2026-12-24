@@ -35,7 +35,8 @@ export type TallyAccount = Pick<
 >;
 
 export type TallyTransaction = BalanceTransaction &
-  Pick<Transaction, 'currency' | 'categoryId' | 'baseAmount' | 'counterBaseAmount'>;
+  Pick<Transaction, 'currency' | 'categoryId' | 'baseAmount' | 'counterBaseAmount'> &
+  Partial<Pick<Transaction, 'id' | 'partOfId'>>;
 
 export interface TallyInput {
   month: string;
@@ -95,6 +96,11 @@ export interface TallyAccountRow {
   flows: number;
   expected: number;
   actual: number | null;
+  /**
+   * No balance was entered for an Owed balance, so `actual` is the app's own figure (SPEC §6.4,
+   * v0.63): nothing to compare it with. Left out once one is entered.
+   */
+  filled?: true;
   /** expected − actual (positive = money missing from the account). */
   unaccounted: number | null;
   // In the base currency:
@@ -174,7 +180,7 @@ export interface MonthTally {
   incomeByCategory: CategoryTotal[];
   /** Foreign transactions in the month without a base amount (counted as 0). */
   unconvertedCount: number;
-  /** Accounts open at month end without an actual balance yet. */
+  /** Accounts open at month end without an actual balance yet (never an Owed balance). */
   missingSnapshots: string[];
   /** Foreign currencies without a month-end (or opening) rate; their accounts count as 0. */
   missingRates: string[];
@@ -261,9 +267,16 @@ export function computeTally(input: TallyInput): MonthTally {
       if (t.type === 'transfer' && t.counterAccountId === a.id) flowsBase += receivedBase(t);
     }
     const expected = opening + flows;
-    const actual = input.snapshots.get(a.id) ?? null;
+    const openAtMonthEnd = !(
+      a.status === 'closed' &&
+      a.closedOn !== null &&
+      a.closedOn <= monthEnd
+    );
+    const entered = input.snapshots.get(a.id) ?? null;
+    // An Owed balance has no statement: the app's own figure stands until one is entered.
+    const filled = entered === null && a.type === 'lent' && openAtMonthEnd;
+    const actual = filled ? expected : entered;
     const unaccounted = actual === null ? null : expected - actual;
-    const foreign = a.currency !== base;
     const openingBase = toBase(opening, a.currency, input.openingRates);
     const expectedBase = toBase(expected, a.currency, input.closingRates);
     const onSheet = input.sheetBalances?.get(a.id);
@@ -278,12 +291,13 @@ export function computeTally(input: TallyInput): MonthTally {
       type: a.type,
       currency: a.currency,
       inTotalCash: isTotalCashType(a.type),
-      openAtMonthEnd: !(a.status === 'closed' && a.closedOn !== null && a.closedOn <= monthEnd),
+      openAtMonthEnd,
       opening,
       openingSource: prevSnapshot === undefined ? 'computed' : 'snapshot',
       flows,
       expected,
       actual,
+      ...(filled ? { filled } : {}),
       unaccounted,
       openingBase,
       flowsBase,
@@ -291,7 +305,9 @@ export function computeTally(input: TallyInput): MonthTally {
       actualBase: actual === null ? null : toBase(actual, a.currency, input.closingRates),
       unaccountedBase:
         unaccounted === null ? null : toBase(unaccounted, a.currency, input.closingRates),
-      fxRevaluation: foreign ? expectedBase - openingBase - flowsBase : 0,
+      // 0 for an account in the base currency, except an Owed one whose part was paid from a foreign
+      // account: the part is valued at the payment's rate (SPEC §6.2), not at its own amount.
+      fxRevaluation: expectedBase - openingBase - flowsBase,
       ...(startCorrected === 0
         ? {}
         : { startCorrected, ...(onSheet === undefined ? { notOnSheet: true } : {}) }),
@@ -309,6 +325,16 @@ export function computeTally(input: TallyInput): MonthTally {
   let netInvestedOther = 0;
   let conversionDifference = 0;
   const tcTxns: (TallyTransaction & { baseAmount: number })[] = [];
+  // Somebody else's part of a payment made from, or received in, an `other` account (owed.ts): the
+  // payment is neither spending nor income here, so its linked entry isn't either. It is value that
+  // moved between that account and the Owed balance.
+  const linkedTo = new Set(inM.flatMap((t) => t.partOfId ?? []));
+  const outsideTc = new Set(
+    inM
+      .filter((t) => t.id !== undefined && linkedTo.has(t.id))
+      .filter((t) => isOther(t.type === 'transfer' ? t.counterAccountId : t.accountId))
+      .map((t) => t.id),
+  );
   for (const t of inM) {
     if (t.type === 'transfer') {
       const fromTc = isTc(t.accountId) && applies(t, t.accountId);
@@ -332,6 +358,11 @@ export function computeTally(input: TallyInput): MonthTally {
       continue;
     }
     const amount = sentBase(t);
+    if (t.partOfId && outsideTc.has(t.partOfId)) {
+      netInvested -= amount;
+      netInvestedOther -= amount;
+      continue;
+    }
     if (t.type === 'income') income += amount;
     else if (t.type === 'expense') expenses += amount;
     else refunds += amount;

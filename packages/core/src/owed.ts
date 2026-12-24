@@ -15,7 +15,7 @@
  */
 import { validationError } from './errors';
 import { divRound } from './fx';
-import type { Account, Transaction, TransactionPart } from './schemas';
+import type { Account, NewOwed, Transaction, TransactionPart } from './schemas';
 
 /** The currency a part is in: the one the payment was made in (AED on a rupee card is AED). */
 export const partCurrency = (
@@ -214,6 +214,24 @@ export type PartPayment = Pick<
 
 /** The first day of a date's month: where an Owed balance made from a form starts. */
 export const owedStart = (date: string): string => `${date.slice(0, 7)}-01`;
+
+/**
+ * The open balance a new name stands for (SPEC v0.64): the same name, trimmed and in any case, in
+ * the same currency. Undefined: the name is new.
+ */
+export function owedNamed<
+  T extends Pick<Account, 'name' | 'type' | 'status' | 'currency' | 'deletedAt'>,
+>(accounts: readonly T[], wanted: Pick<NewOwed, 'name' | 'currency'>): T | undefined {
+  const key = (name: string) => name.trim().toLowerCase();
+  return accounts.find(
+    (a) =>
+      a.type === 'lent' &&
+      a.status === 'active' &&
+      a.deletedAt === null &&
+      a.currency === wanted.currency &&
+      key(a.name) === key(wanted.name),
+  );
+}
 
 /**
  * An Owed balance that started at 0 can start earlier without changing any figure, so an entry

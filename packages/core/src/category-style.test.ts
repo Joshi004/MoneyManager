@@ -3,13 +3,16 @@ import { STARTER_CATEGORIES, UNCATEGORIZED_ID } from './categories';
 import {
   CATEGORY_COLORS,
   CATEGORY_ICONS,
-  CategoryColorSchema,
-  CategoryIconSchema,
   categoryStyle,
   suggestCategoryStyle,
   type StyledCategory,
 } from './category-style';
-import { CategoryCreateSchema, CategoryUpdateSchema } from './schemas';
+import {
+  CategoryColorSchema,
+  CategoryCreateSchema,
+  CategoryIconSchema,
+  CategoryUpdateSchema,
+} from './schemas';
 
 const cat = (over: Partial<StyledCategory> & { name: string }): StyledCategory => ({
   id: over.name.toLowerCase(),

@@ -408,7 +408,7 @@ describe('validateCategoryOrder (v0.48)', () => {
 });
 
 describe('validateAccountUpdate', () => {
-  const a = { name: 'HDFC', currency: 'INR', openingDate: '2026-01-01' };
+  const a = { name: 'HDFC', type: 'bank', currency: 'INR', openingDate: '2026-01-01' } as const;
   it("doesn't allow a currency change once there are transactions", () => {
     expect(
       errorOf(() =>
@@ -445,6 +445,16 @@ describe('validateAccountUpdate', () => {
         { transactionCount: 1, earliestTransactionDate: '2026-02-01' },
       ),
     ).not.toThrow();
+  });
+
+  it('keeps an Owed balance one while payments have parts on it', () => {
+    const owed = { ...a, name: 'Ravi', type: 'lent' } as const;
+    const usage = { transactionCount: 1, earliestTransactionDate: '2026-02-01' };
+    const change = (type: 'bank' | 'lent', partCount: number) => () =>
+      validateAccountUpdate(owed, { type }, { ...usage, partCount });
+    expect(errorOf(change('bank', 1))).toMatchObject({ code: 'CONFLICT', field: 'type' });
+    expect(change('lent', 1)).not.toThrow();
+    expect(change('bank', 0)).not.toThrow();
   });
 });
 

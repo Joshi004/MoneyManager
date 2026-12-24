@@ -420,6 +420,66 @@ describe('computeTally: FX effect', () => {
     });
   });
 
+  // SPEC §6.2 (v0.64): the part is valued at the payment's rate, so a rupee balance can hold ₹1,000
+  // that cost ₹1,035: FX, not spending nobody explained.
+  const ravi = account('ravi', 'lent');
+  const abroad = { currency: 'AED', amount: 45_00, baseAmount: 1_035_00 };
+  it.each([
+    [
+      'an expense that is all theirs',
+      [
+        t({ type: 'expense', accountId: 'mashreq', ...abroad }),
+        t({ type: 'refund', accountId: 'ravi', amount: 1_000_00, baseAmount: 1_035_00 }),
+      ],
+      { counted: 0, income: 0, fx: -35_00 },
+    ],
+    [
+      'an income of which ₹400 pays back',
+      [
+        t({
+          type: 'transfer',
+          accountId: 'ravi',
+          counterAccountId: 'mashreq',
+          amount: 1_000_00,
+          counterAmount: 45_00,
+          baseAmount: 1_035_00,
+          counterBaseAmount: 1_035_00,
+        }),
+        t({ type: 'income', accountId: 'ravi', amount: 600_00, baseAmount: 621_00 }),
+      ],
+      { counted: 0, income: 621_00, fx: 14_00 },
+    ],
+  ])('explains a rupee part on an AED account: %s', (_, transactions, expected) => {
+    const result = matching({
+      accounts: [mashreq, ravi],
+      transactions,
+      openingRates: { AED: rate('23') },
+      closingRates: { AED: rate('23') },
+    });
+    expect(result.totals).toMatchObject({
+      countedExpense: expected.counted,
+      income: expected.income,
+      fxRevaluation: expected.fx,
+      unaccountedSpend: 0,
+    });
+  });
+
+  it("moves value, not spending, when a part's payment is on an `other` account", () => {
+    const result = matching({
+      accounts: [account('pnb'), ravi, account('fund', 'other', 5_000_00)],
+      transactions: [
+        t({ id: 'p1', type: 'expense', accountId: 'fund', amount: 300_00 }),
+        t({ id: 'l1', partOfId: 'p1', type: 'refund', accountId: 'ravi', amount: 200_00 }),
+      ],
+    });
+    expect(result.totals).toMatchObject({
+      countedExpense: 0,
+      netInvested: -200_00,
+      netInvestedOther: -200_00,
+      unaccountedSpend: 0,
+    });
+  });
+
   it('shows a fall in the rate as an FX loss', () => {
     const result = matching({
       accounts: [mashreq],
@@ -665,5 +725,64 @@ describe('computeTally: Asset Value from month-end prices (Phase 8.7, SPEC v0.21
     expect(r.legacy.assetValue).toBe(2_30_000_00);
     expect(r.legacy.marketGain).toBe(0);
     expect(r.missingPrices).toEqual([]);
+  });
+});
+
+describe('an Owed balance without an entered balance (SPEC §6.4, v0.63)', () => {
+  const input: Partial<TallyInput> = {
+    accounts: [
+      account('hdfc', 'bank', 50_000_00),
+      account('ravi', 'lent', 1_000_00),
+      account('gone', 'lent', 0, { status: 'closed', closedOn: `${M}-20` }),
+    ],
+    transactions: [
+      t({ type: 'transfer', accountId: 'hdfc', counterAccountId: 'ravi', amount: 2_000_00 }),
+    ],
+  };
+  const row = (result: MonthTally, id: string) => result.accounts.find((r) => r.accountId === id)!;
+
+  it("is filled with the app's own figure, and nothing asks for it", () => {
+    const result = tally(input);
+    expect(row(result, 'ravi')).toMatchObject({
+      expected: 3_000_00,
+      actual: 3_000_00,
+      actualBase: 3_000_00,
+      unaccounted: 0,
+      unaccountedBase: 0,
+      filled: true,
+    });
+    expect(result.missingSnapshots).toEqual(['hdfc']);
+    // The bank still has to be entered; a balance closed by the month's end needs none.
+    expect(row(result, 'hdfc').filled).toBeUndefined();
+    expect(row(result, 'gone')).toMatchObject({ actual: null });
+    expect(row(result, 'gone').filled).toBeUndefined();
+  });
+
+  it('an entered figure wins, and its gap counts', () => {
+    const result = tally({
+      ...input,
+      snapshots: new Map([
+        ['hdfc', 48_000_00],
+        ['ravi', 2_900_00],
+      ]),
+    });
+    expect(row(result, 'ravi')).toMatchObject({ actual: 2_900_00, unaccounted: 100_00 });
+    expect(row(result, 'ravi').filled).toBeUndefined();
+    expect(result.totals.unaccountedSpend).toBe(100_00);
+    expect(result.missingSnapshots).toEqual([]);
+  });
+
+  it('converts at the month-end rate, which it needs like any foreign balance', () => {
+    const accounts = [account('test-co', 'lent', 100_00, { currency: 'AED' })];
+    const rates = { closingRates: { AED: rate('24') }, openingRates: { AED: rate('23') } };
+    const result = tally({ accounts, ...rates });
+    expect(row(result, 'test-co')).toMatchObject({
+      actual: 100_00,
+      actualBase: 2_400_00,
+      fxRevaluation: 100_00,
+      filled: true,
+    });
+    expect(result.totals.unaccountedSpend).toBe(0);
+    expect(tally({ accounts }).missingRates).toEqual(['AED']);
   });
 });

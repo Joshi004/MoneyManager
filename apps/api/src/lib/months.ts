@@ -291,6 +291,8 @@ async function loadTallyRows(db: Db, month: string) {
       .orderBy(accounts.name),
     db
       .select({
+        id: transactions.id,
+        partOfId: transactions.partOfId,
         type: transactions.type,
         status: transactions.status,
         date: transactions.date,

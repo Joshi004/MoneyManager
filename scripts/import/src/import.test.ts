@@ -28,6 +28,18 @@ async function fixtureBatch(): Promise<ImportBatch> {
   );
 }
 
+/** An empty database with every migration applied. */
+function migratedDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  const migrations = join(fixtures, '..', '..', '..', 'apps', 'api', 'migrations');
+  for (const file of readdirSync(migrations)
+    .filter((f) => f.endsWith('.sql'))
+    .sort())
+    db.exec(readFileSync(join(migrations, file), 'utf8'));
+  db.exec('PRAGMA foreign_keys = OFF');
+  return db;
+}
+
 describe('reader', () => {
   it('reads the cash sheet: dates, cached values, formulas and comments', async () => {
     const rows = await readCashRows(join(fixtures, 'cash-sheet.xlsx'), 'Net Asset', accountColumns);
@@ -108,7 +120,7 @@ describe('SQL', () => {
     expect(sql).toContain('INSERT INTO account_snapshots');
     expect(sql).toContain('ON CONFLICT(month, account_id) DO UPDATE SET');
     expect(sql).toContain('ON CONFLICT(transaction_id, label_id) DO UPDATE SET');
-    expect(lines.filter((l) => l.startsWith('UPDATE '))).toHaveLength(7);
+    expect(lines.filter((l) => l.startsWith('UPDATE '))).toHaveLength(8);
     expect(lines.at(-1)).toMatch(/^INSERT INTO import_batches .*'batch-1', 'history'/);
     expect(sql).not.toMatch(/BEGIN|COMMIT/); // D1 refuses explicit transactions in --file
     expect(Math.max(...lines.map((l) => l.length))).toBeLessThan(100_000); // D1's statement limit
@@ -129,13 +141,7 @@ describe('SQL', () => {
   });
 
   it('run twice on a real database, a corrected start survives and the sheet’s figures stay', async () => {
-    const db = new DatabaseSync(':memory:');
-    const migrations = join(fixtures, '..', '..', '..', 'apps', 'api', 'migrations');
-    for (const file of readdirSync(migrations)
-      .filter((f) => f.endsWith('.sql'))
-      .sort())
-      db.exec(readFileSync(join(migrations, file), 'utf8'));
-    db.exec('PRAGMA foreign_keys = OFF');
+    const db = migratedDb();
     const b = await fixtureBatch();
     const run = (batchId: string) =>
       db.exec(batchSql(b, { batchId, now: batchId, startedAt: 'n', sourceHashes: {} }));
@@ -164,6 +170,27 @@ describe('SQL', () => {
       start: { opening: 77700 },
       sheet: { balance: last.balance, corrected: 12300, gone: null },
     });
+  });
+
+  it('a payment that doesn’t come back takes its owed part with it (SPEC §6.2)', async () => {
+    const db = migratedDb();
+    const b = await fixtureBatch();
+    const run = (batchId: string, batch = b) =>
+      db.exec(batchSql(batch, { batchId, now: batchId, startedAt: 'n', sourceHashes: {} }));
+    run('first');
+    const [kept, dropped] = b.transactions;
+    for (const t of [kept!, dropped!]) {
+      db.exec(
+        `INSERT INTO transactions (id, date, type, account_id, amount, currency, part_of_id, created_at, updated_at)` +
+          ` VALUES ('part-${t.id}', '${t.date}', 'refund', '${t.accountId}', 1, 'INR', '${t.id}', 'n', 'n')`,
+      );
+    }
+    run('second', { ...b, transactions: b.transactions.filter((t) => t !== dropped) });
+    const gone = (id: string) =>
+      db.prepare('SELECT deleted_at AS gone FROM transactions WHERE id = ?').get(id);
+    expect(gone(`part-${kept!.id}`)).toEqual({ gone: null });
+    expect(gone(dropped!.id)).toEqual({ gone: 'second' });
+    expect(gone(`part-${dropped!.id}`)).toEqual({ gone: 'second' });
   });
 
   it('escapes quotes in text', async () => {

@@ -25,6 +25,8 @@ const GROUPS = {
   offline: ['37'],
   sync: ['38', '39', '40'],
   imports: ['35', '36', '41'],
+  // Phase 15: a balance per person or company.
+  owed: ['42', '43', '44'],
 };
 
 const specs = readdirSync('e2e').filter((name) => name.endsWith('.spec.ts'));

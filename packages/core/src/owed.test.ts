@@ -3,6 +3,7 @@ import { transactionEffect } from './balance';
 import {
   enteredRow,
   ownAmount,
+  owedNamed,
   owedStart,
   owedState,
   partBaseAmount,
@@ -233,6 +234,30 @@ describe('ledgerTotals', () => {
     });
     expect(ledgerTotals([income], 'INR').income).toBe(15_000_00);
     expect(ledgerTotals([{ ...shared, baseAmount: null }], 'INR').unconverted).toBe(1);
+  });
+});
+
+describe('owedNamed', () => {
+  const ravi = {
+    name: 'Ravi',
+    type: 'lent' as const,
+    status: 'active' as const,
+    currency: 'INR',
+    deletedAt: null,
+  };
+
+  it('finds an open balance by its name in any case, in that currency', () => {
+    const accounts = [{ ...ravi, currency: 'AED' }, ravi];
+    expect(owedNamed(accounts, { name: ' ravi ', currency: 'INR' })).toBe(ravi);
+    expect(owedNamed(accounts, { name: 'Ravi K', currency: 'INR' })).toBeUndefined();
+    expect(owedNamed(accounts, { name: 'Ravi', currency: 'USD' })).toBeUndefined();
+  });
+
+  it('skips closed and deleted balances and other accounts', () => {
+    const wanted = { name: 'Ravi', currency: 'INR' };
+    expect(owedNamed([{ ...ravi, status: 'closed' }], wanted)).toBeUndefined();
+    expect(owedNamed([{ ...ravi, deletedAt: 'x' }], wanted)).toBeUndefined();
+    expect(owedNamed([{ ...ravi, type: 'bank' as const }], wanted)).toBeUndefined();
   });
 });
 

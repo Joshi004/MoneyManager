@@ -4,7 +4,8 @@
  * browser from the exported `raw_messages`, `message_events` and `transactions` tables (R19).
  */
 import type { ExportedTable } from './backup';
-import type { InboxDraft, MessageEventKind } from './schemas';
+import { enteredRow } from './owed';
+import type { InboxDraft, MessageEventKind, Transaction } from './schemas';
 
 /** The draft fields a saved transaction also carries (`currency` is the account's own). */
 export const DRAFT_FIELDS = [
@@ -115,8 +116,8 @@ export interface DatasetLine {
   history: DatasetDecision[];
   /** What was saved: the transaction body (confirmed) or `{ transactionId }` (merged). */
   result: unknown;
-  /** The transaction as it is today (camelCase columns), or null. */
-  current: Row | null;
+  /** The transaction as it is today (camelCase columns, with its `part` if it has one), or null. */
+  current: Record<string, unknown> | null;
 }
 
 interface Event {
@@ -202,6 +203,8 @@ export interface DatasetTables {
   messages: Pick<ExportedTable, 'columns' | 'rows'>;
   events: Pick<ExportedTable, 'columns' | 'rows'>;
   transactions: Pick<ExportedTable, 'columns' | 'rows'>;
+  /** For the currency an income with a part was received in. */
+  accounts?: Pick<ExportedTable, 'columns' | 'rows'>;
 }
 
 /**
@@ -210,6 +213,7 @@ export interface DatasetTables {
  * - Messages decided before the log existed: confirmed or merged ones grouped by transaction,
  *   ignored ones one per line; no proposal, and the linked transaction as result and current.
  * - Pending messages without an event are left out (nothing was decided).
+ * - A payment with somebody else's part (owed.ts) is as it was entered, with its `part`.
  */
 export function buildMessageDataset(tables: DatasetTables): DatasetLine[] {
   const messages = tableObjects(tables.messages);
@@ -256,8 +260,27 @@ export function buildMessageDataset(tables: DatasetTables): DatasetLine[] {
         utcOffset: (m.utcOffset as number | null) ?? null,
       })),
   });
-  const transaction = (id: string | null | undefined) =>
-    id ? (transactions.get(id) ?? null) : null;
+  const currencyOf = new Map(
+    tableObjects(tables.accounts ?? { columns: [], rows: [] }).map((a) => [
+      a.id,
+      String(a.currency),
+    ]),
+  );
+  const linkedOf = new Map(
+    [...transactions.values()].filter((t) => t.deletedAt === null).map((t) => [t.partOfId, t]),
+  );
+  const transaction = (id: string | null | undefined): DatasetLine['current'] => {
+    const row = id ? transactions.get(id) : undefined;
+    const linked = row && linkedOf.get(row.id);
+    if (!row || !linked) return row ?? null;
+    return {
+      ...enteredRow(
+        row as unknown as Transaction,
+        linked as unknown as Transaction,
+        currencyOf.get(row.counterAccountId),
+      ),
+    };
+  };
 
   const lines: DatasetLine[] = [];
   for (const list of groups.values()) {

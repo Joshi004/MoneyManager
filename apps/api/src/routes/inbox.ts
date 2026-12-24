@@ -314,7 +314,8 @@ inboxRoute.post('/confirm-many', validate('json', InboxConfirmManySchema), async
 
 /**
  * Undo of Confirm (v0.38): soft-deletes exactly these transactions, returns the messages they
- * were confirmed from to the Inbox and logs an `unconfirmed` decision for each, in one batch.
+ * were confirmed from to the Inbox and logs an `unconfirmed` decision for each, in one batch. A
+ * linked entry goes with its payment, whose `updated_at` also moves when only the part changes.
  * Refused (nothing changes) for a transaction not confirmed from the Inbox, deleted, changed
  * since it was confirmed (its `updated_at` moved: edited, or a message merged into it), or in a
  * locked month.
@@ -395,7 +396,12 @@ inboxRoute.post('/unconfirm', validate('json', InboxUnconfirmSchema), async (c) 
     db
       .update(transactions)
       .set({ deletedAt: now, updatedAt: now })
-      .where(inArray(transactions.id, ids)),
+      .where(
+        and(
+          isNull(transactions.deletedAt),
+          or(inArray(transactions.id, ids), inArray(transactions.partOfId, ids)),
+        ),
+      ),
     db
       .update(rawMessages)
       .set({ status: 'pending', transactionId: null, decidedAt: null, updatedAt: now })
@@ -433,6 +439,9 @@ inboxRoute.post('/merge', validate('json', InboxMergeSchema), async (c) => {
     where: and(eq(transactions.id, transactionId), isNull(transactions.deletedAt)),
   });
   if (!target) throw notFound('Transaction not found');
+  if (target.partOfId) {
+    throw conflict('This is the owed part of a payment: merge into the payment', 'transactionId');
+  }
   const now = nowIso();
   // The time and place only fill gaps: they never change totals, so a locked month is fine.
   const fill = {

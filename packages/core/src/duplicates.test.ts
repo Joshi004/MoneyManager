@@ -60,6 +60,12 @@ describe('possibleDuplicates (SPEC §6.7, v0.47)', () => {
   });
 });
 
+it('never matches a linked entry: its payment is the one the bank knows (SPEC v0.63)', () => {
+  const linked = { ...txn, partOfId: 'pay', refNo: 'UTR123456' };
+  expect(possibleDuplicates({ ...draft, refNo: 'UTR123456' }, [linked])).toEqual([]);
+  expect(ids(possibleDuplicates(draft, [{ ...txn, partOfId: null }]))).toEqual(['t1']);
+});
+
 describe('duplicateWindow and closestFirst', () => {
   it('spans ±2 days across a month end', () => {
     expect(duplicateWindow('2026-12-31')).toEqual({ from: '2026-12-29', to: '2027-01-02' });

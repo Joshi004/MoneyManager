@@ -533,6 +533,13 @@ describe('GET /api/export/:table and the backup', () => {
       labelIds: [trip.id],
       note: 'Line one\nit’s "quoted"; done',
     });
+    // An owed part (Phase 15) whose linked entry has the lower id, so it is restored first.
+    const friend = await createAccount({ name: 'Ravi', type: 'lent', openingDate: '2019-01-01' });
+    const linkedId = '00000000-0000-7000-8000-000000000001';
+    const shared = await spend(bank.id, '2019-05-21', 300_00, 'Food', {
+      part: { id: linkedId, accountId: friend.id, amount: 200_00 },
+    });
+    expect(shared.status).toBe(201);
     // A statement's import and line travel with the backup (SPEC §6.8, v0.54).
     const stamps = { created_at: NOW, updated_at: NOW };
     await insert('statement_imports', {
@@ -587,6 +594,9 @@ describe('GET /api/export/:table and the backup', () => {
     await env.DB.batch(splitStatements(sql).map((s) => env.DB.prepare(s)));
     const after = await exportAll();
     expect(after).toEqual(before);
+    expect(after.find((t) => t.table === 'transactions')!.columns).toContain('part_of_id');
+    const restored = await api<{ part: { id: string } }>('GET', `/transactions/${shared.body.id}`);
+    expect(restored.body.part.id).toBe(linkedId);
     expect(after.find((t) => t.table === 'transaction_labels')!.rows.length).toBe(1);
     expect(after.find((t) => t.table === 'statement_imports')!.rows.length).toBe(1);
     expect(after.find((t) => t.table === 'statement_lines')!.rows.length).toBe(1);

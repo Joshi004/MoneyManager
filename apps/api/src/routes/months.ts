@@ -112,6 +112,24 @@ monthsRoute.get('/:month', validate('param', MonthParamSchema), async (c) => {
   return c.json(await monthDetail(db, c.env, month, baseCurrency));
 });
 
+/** Store an account's balance at the month's end, replacing the one there. */
+function snapshotUpsert(
+  db: Db,
+  month: string,
+  { accountId, balance }: { accountId: string; balance: number },
+  source: 'manual' | 'statement',
+  now: string,
+) {
+  return db
+    .insert(accountSnapshots)
+    .values({ id: newId(), month, accountId, balance, source, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [accountSnapshots.month, accountSnapshots.accountId],
+      // An imported month that was unlocked: the owner's own figure replaces a correction too.
+      set: { balance, source, correctedBalance: null, deletedAt: null, updatedAt: now },
+    });
+}
+
 /**
  * Actual closing balances (account currency, minor units), upserted per account: typed
  * (`manual`) or taken from an imported statement.
@@ -134,30 +152,7 @@ monthsRoute.put(
 
     await ensureClose(db, month);
     const now = nowIso();
-    const statements = balances.map((b) =>
-      db
-        .insert(accountSnapshots)
-        .values({
-          id: newId(),
-          month,
-          accountId: b.accountId,
-          balance: b.balance,
-          source: b.source,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [accountSnapshots.month, accountSnapshots.accountId],
-          // An imported month that was unlocked: the owner's own figure replaces a correction too.
-          set: {
-            balance: b.balance,
-            source: b.source,
-            correctedBalance: null,
-            deletedAt: null,
-            updatedAt: now,
-          },
-        }),
-    );
+    const statements = balances.map((b) => snapshotUpsert(db, month, b, b.source, now));
     await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
     const { baseCurrency } = await readSettings(db);
     return c.json(await monthDetail(db, c.env, month, baseCurrency));
@@ -507,7 +502,13 @@ monthsRoute.post(
     }
     const { totals, legacy } = detail.tally;
     await ensureClose(db, month);
-    await db
+    // The app's own figure becomes the month's balance of an Owed balance nobody entered (v0.64).
+    const filled = detail.tally.accounts
+      .filter((r) => r.filled)
+      .map((r) =>
+        snapshotUpsert(db, month, { accountId: r.accountId, balance: r.actual! }, 'manual', now),
+      );
+    const locked = db
       .update(monthCloses)
       .set({
         status: 'locked',
@@ -532,6 +533,7 @@ monthsRoute.post(
         updatedAt: now,
       })
       .where(eq(monthCloses.month, month));
+    await db.batch([locked, ...filled]);
     return c.json(await monthDetail(db, c.env, month, baseCurrency));
   },
 );
@@ -564,7 +566,17 @@ monthsRoute.post(
       const { baseCurrency } = await readSettings(db);
       return c.json(await monthDetail(db, c.env, month, baseCurrency));
     }
-    await db
+    // Balances the lock filled in are forgotten: they follow the ledger again until entered.
+    const filled = existing.figuresJson
+      ? (JSON.parse(existing.figuresJson) as MonthTally).accounts.filter((r) => r.filled)
+      : [];
+    const forget = filled.map((r) =>
+      db
+        .update(accountSnapshots)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(and(eq(accountSnapshots.month, month), eq(accountSnapshots.accountId, r.accountId))),
+    );
+    const opened = db
       .update(monthCloses)
       .set({
         status: 'open',
@@ -589,6 +601,7 @@ monthsRoute.post(
         updatedAt: now,
       })
       .where(eq(monthCloses.month, month));
+    await db.batch([opened, ...forget]);
     const { baseCurrency } = await readSettings(db);
     return c.json(await monthDetail(db, c.env, month, baseCurrency));
   },

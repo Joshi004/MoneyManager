@@ -40,6 +40,7 @@ export type ReviewTransaction = Pick<
   | 'merchant'
   | 'baseAmount'
   | 'isAdjustment'
+  | 'part'
 >;
 
 export interface MonthReviewInput {
@@ -129,7 +130,7 @@ export interface ReviewTracking {
   unaccounted: number;
   /** Its share of spending in basis points; null without spending. */
   shareBp: number | null;
-  /** Accounts with an actual balance. */
+  /** Accounts with an actual balance that was entered. */
   accounts: number;
   /** Of those: the actual equals the expected and the account has no adjustment in M. */
   matchedWithoutAdjustment: number;
@@ -310,25 +311,27 @@ export function monthReview(input: MonthReviewInput): MonthReview {
     categories.splice(REVIEW_TOP);
   }
 
-  // ── The month's largest expenses ──
+  // ── The month's largest expenses: of a payment with an owed part, the owner's share ──
   const unusualById = new Map(categories.map((c) => [c.categoryId, c]));
   const transactions: LargeExpense[] = input.transactions
     .filter(
-      (t): t is ReviewTransaction & { baseAmount: number } =>
+      (t) =>
         t.type === 'expense' &&
         t.status === 'confirmed' &&
         !t.isAdjustment &&
         t.baseAmount !== null &&
         monthOf(t.date) === month,
     )
-    .sort((a, b) => b.baseAmount - a.baseAmount || a.date.localeCompare(b.date))
+    .map((t) => ({ t, own: t.baseAmount! - (t.part?.baseAmount ?? 0) }))
+    .filter(({ own }) => own > 0)
+    .sort((a, b) => b.own - a.own || a.t.date.localeCompare(b.t.date))
     .slice(0, REVIEW_TOP)
-    .map((t) => {
+    .map(({ t, own }) => {
       const top = t.categoryId ? input.topLevelOf(t.categoryId) : null;
       const unusual = top ? unusualById.get(top) : undefined;
       return {
         id: t.id,
-        amount: t.baseAmount,
+        amount: own,
         categoryId: t.categoryId,
         merchant: t.merchant,
         date: t.date,
@@ -344,7 +347,8 @@ export function monthReview(input: MonthReviewInput): MonthReview {
       .filter((t) => t.isAdjustment && t.status === 'confirmed' && monthOf(t.date) === month)
       .map((t) => t.accountId),
   );
-  const entered = tally.accounts.filter((r) => r.actual !== null);
+  // A filled Owed balance is the app's own figure: it confirms nothing (SPEC v0.63).
+  const entered = tally.accounts.filter((r) => r.actual !== null && !r.filled);
   const tracking: ReviewTracking = {
     unaccounted,
     shareBp: spending !== null && spending > 0 ? bp(unaccounted, spending) : null,

@@ -38,10 +38,15 @@ import { fetchRateSeries, type FxSourceEnv } from './fx-sources';
  * The transactions a report reads: confirmed, not deleted, spending or income (not transfers,
  * investments or redemptions, and not an `other` account's value change, v0.21), in the date range,
  * with their base amount (a base-currency row saved before Phase 3 counts at its own amount).
+ * A linked entry (SPEC §6.2 *Owed*) counts for the account of its payment, the one that paid or was
+ * paid, not for the Owed balance it is on (v0.64).
  * ?1 base currency, ?2 first date, ?3 last date.
  */
 const TXNS = `t AS (
-  SELECT t.id, t.type, t.account_id, t.category_id, t.merchant, substr(t.date, 1, 7) AS month,
+  SELECT t.id, t.type, t.category_id, t.merchant, substr(t.date, 1, 7) AS month, t.part_of_id,
+    CASE WHEN t.part_of_id IS NULL THEN t.account_id ELSE (
+      SELECT CASE p.type WHEN 'transfer' THEN p.counter_account_id ELSE p.account_id END
+      FROM transactions p WHERE p.id = t.part_of_id) END AS account_id,
     COALESCE(t.base_amount, CASE WHEN t.currency = ?1 THEN t.amount END) AS b
   FROM transactions t
   WHERE t.status = 'confirmed' AND t.deleted_at IS NULL
@@ -77,9 +82,10 @@ SELECT f.month AS month,
 FROM f LEFT JOIN categories c ON c.id = f.category_id
 GROUP BY 1, 2`;
 
+/** `count` is of payments: a linked entry is part of one. */
 const MERCHANT_SQL = `WITH ${FILTERED}
 SELECT month, NULLIF(lower(trim(merchant)), '') AS key, MIN(trim(merchant)) AS name,
-  COALESCE(SUM(signed), 0) AS spending, COUNT(*) AS count
+  COALESCE(SUM(signed), 0) AS spending, COUNT(*) - COUNT(part_of_id) AS count
 FROM f GROUP BY 1, 2`;
 
 const LABEL_SQL = `WITH ${FILTERED}

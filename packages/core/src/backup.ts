@@ -3,7 +3,6 @@
  * `GET /api/export/:table` and builds a data-only SQL dump with these pure functions. To restore:
  * apply the migrations to an empty database, then `wrangler d1 execute --file <backup>.sql`.
  */
-import { z } from 'zod';
 
 /**
  * The tables in a backup, parents before children. `job_runs` (a log) and `d1_migrations` (the
@@ -36,12 +35,6 @@ export const EXPORT_TABLES = [
 export type ExportTable = (typeof EXPORT_TABLES)[number];
 
 export const EXPORT_PAGE_MAX = 1000;
-
-export const ExportQuerySchema = z.object({
-  /** Rows with an id after this one (ids are UUIDv7 or fixed seed ids, ordered as text). */
-  after: z.string().max(64).optional(),
-  limit: z.coerce.number().int().min(1).max(EXPORT_PAGE_MAX).optional(),
-});
 
 /** One page of a table: column names, rows as arrays, and the id to continue after (or null). */
 export interface ExportPage {

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { MESSAGE_EVENT_JSON_MAX } from './constants';
 import { buildMessageDataset, changedFields, datasetJsonl } from './message-events';
-import {
-  InboxDraftSchema,
-  MESSAGE_EVENT_JSON_MAX,
-  MessageEventInSchema,
-  type InboxDraft,
-} from './schemas';
+import { InboxDraftSchema, MessageEventInSchema, type InboxDraft } from './schemas';
 
 // Synthetic data only (R10).
 const draft: InboxDraft = {
@@ -315,6 +311,53 @@ describe('buildMessageDataset', () => {
     expect(lines[0]!.decision.editorOpened).toBeNull();
     expect(lines[0]!.result).toMatchObject({ id: 't1' });
     expect(lines[0]!.current).toMatchObject({ id: 't1' });
+  });
+
+  it('a payment with somebody else’s part is as it was entered', () => {
+    const tables = (transactions: Obj[]) => ({
+      messages: table([message('m1', 'confirmed', { transaction_id: 't1' })]),
+      events: table([]),
+      transactions: table(transactions),
+      accounts: table([
+        { id: 'acc-bank', currency: 'AED' },
+        { id: 'acc-owed', currency: 'AED' },
+      ]),
+    });
+    // AED 100 received, 42 of it paid back: stored as a transfer and the income in it.
+    const [l] = buildMessageDataset(
+      tables([
+        txnRow('t1', {
+          type: 'transfer',
+          account_id: 'acc-owed',
+          counter_account_id: 'acc-bank',
+          currency: 'AED',
+          amount: 100_00,
+          counter_amount: 100_00,
+          base_amount: 2_300_00,
+          counter_base_amount: 2_300_00,
+          category_id: null,
+          part_of_id: null,
+        }),
+        txnRow('t2', {
+          type: 'income',
+          account_id: 'acc-owed',
+          currency: 'AED',
+          amount: 58_00,
+          base_amount: 1_334_00,
+          category_id: 'cat-salary',
+          part_of_id: 't1',
+        }),
+      ]),
+    );
+    expect(l!.current).toMatchObject({
+      id: 't1',
+      type: 'income',
+      accountId: 'acc-bank',
+      currency: 'AED',
+      amount: 100_00,
+      categoryId: 'cat-salary',
+      part: { id: 't2', accountId: 'acc-owed', amount: 42_00, baseAmount: 966_00 },
+    });
   });
 
   it('a transaction edited after confirm: result is what was saved, current is today', () => {

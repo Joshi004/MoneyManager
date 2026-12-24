@@ -23,7 +23,8 @@ export interface DuplicateDraft {
 export type DuplicateCandidate = Pick<
   Transaction,
   'id' | 'date' | 'accountId' | 'counterAccountId' | 'amount' | 'refNo'
->;
+> &
+  Partial<Pick<Transaction, 'partOfId'>>;
 
 const letters = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
 const dayMs = (date: string) => Date.parse(`${date}T00:00:00Z`);
@@ -31,7 +32,7 @@ const dayMs = (date: string) => Date.parse(`${date}T00:00:00Z`);
 /**
  * Existing transactions the draft may already be (SPEC §6.7): the same reference number (6+
  * characters), else the same amount, the same account on either side and a date within ±2 days.
- * In the order given.
+ * In the order given. A linked entry (an owed part) is never one: its payment is (SPEC v0.63).
  */
 export function possibleDuplicates<T extends DuplicateCandidate>(
   draft: DuplicateDraft,
@@ -41,6 +42,7 @@ export function possibleDuplicates<T extends DuplicateCandidate>(
   const ref = letters(d.refNo);
   const day = dayMs(d.date);
   return transactions.filter((t) => {
+    if (t.partOfId) return false;
     if (ref.length >= 6 && letters(t.refNo) === ref) return true;
     if (d.amount === null || t.amount !== d.amount) return false;
     const accounts = [t.accountId, t.counterAccountId];

@@ -4,7 +4,7 @@
  */
 import { conflict, validationError } from './errors';
 import type { InstrumentType } from './investments';
-import { CARD_ACCOUNT_TYPES } from './schemas';
+import { CARD_ACCOUNT_TYPES } from './constants';
 import type { Account, Category, CategoryKind, TxnType } from './schemas';
 
 export type RuleAccount = Pick<
@@ -356,10 +356,25 @@ const subCategoryColor = () =>
 
 /** Rules for editing an account that may already have transactions. */
 export function validateAccountUpdate(
-  account: Pick<Account, 'name' | 'currency' | 'openingDate'>,
-  update: { currency?: string | undefined; openingDate?: string | undefined },
-  usage: { transactionCount: number; earliestTransactionDate: string | null },
+  account: Pick<Account, 'name' | 'type' | 'currency' | 'openingDate'>,
+  update: {
+    type?: Account['type'] | undefined;
+    currency?: string | undefined;
+    openingDate?: string | undefined;
+  },
+  usage: {
+    transactionCount: number;
+    earliestTransactionDate: string | null;
+    /** Linked entries on it: parts of payments (SPEC §6.2 *Owed*). */
+    partCount?: number;
+  },
 ): void {
+  if (update.type !== undefined && update.type !== account.type && usage.partCount) {
+    throw conflict(
+      `Payments have parts owed by ${account.name}, so it stays an Owed balance`,
+      'type',
+    );
+  }
   if (
     update.currency !== undefined &&
     update.currency !== account.currency &&
@@ -393,7 +408,7 @@ const TYPE_NAME: Record<Account['type'], string> = {
   credit_card: 'A credit card',
   wallet: 'A wallet',
   cash: 'A cash account',
-  lent: 'A lent account',
+  lent: 'An Owed balance',
   other: 'An other account',
 };
 

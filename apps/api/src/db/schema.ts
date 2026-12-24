@@ -136,9 +136,19 @@ export const transactions = sqliteTable(
      * that paid a dividend (`income`, optional). SPEC §6.2, §6.6 (Phase 7).
      */
     instrumentId: text('instrument_id').references(() => instruments.id),
+    /**
+     * A linked entry (SPEC §6.2 *Owed*, Phase 15): the payment it belongs to; the shapes are in
+     * core owed.ts. No foreign key, like `categories.parent_id`: a restore inserts by id, so a
+     * linked entry can come before its payment.
+     */
+    partOfId: text('part_of_id'),
     ...timestamps,
   },
   (t) => [
+    // One live linked entry per payment, and how its payment finds it.
+    uniqueIndex('transactions_part_of_idx')
+      .on(t.partOfId)
+      .where(sql`${t.partOfId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
     index('transactions_date_idx').on(t.date),
     index('transactions_instrument_idx').on(t.instrumentId),
     index('transactions_import_batch_idx').on(t.importBatchId),

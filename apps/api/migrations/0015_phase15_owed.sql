@@ -1,0 +1,2 @@
+ALTER TABLE `transactions` ADD `part_of_id` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `transactions_part_of_idx` ON `transactions` (`part_of_id`) WHERE "transactions"."part_of_id" IS NOT NULL AND "transactions"."deleted_at" IS NULL;

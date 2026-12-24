@@ -5,6 +5,7 @@ import { convert, crossRate } from './fx';
 import {
   ATTENTION_ATTEMPTS,
   IN_FLIGHT_MS,
+  addAgain,
   buildRow,
   changedInput,
   classifyAnswer,
@@ -13,6 +14,7 @@ import {
   dropSent,
   endsRun,
   foldOp,
+  followOwed,
   inputFromRow,
   isGone,
   isHandledElsewhere,
@@ -21,6 +23,7 @@ import {
   needsAttention,
   neverAttempted,
   newOp,
+  newOwedAccount,
   nextDueAt,
   nextOp,
   overlayAccounts,
@@ -34,24 +37,32 @@ import {
   selectTransactions,
   settleOp,
   startAttempt,
+  withNewOwed,
+  withOwed,
   type OutboxKind,
   type OutboxOp,
   type RowContext,
 } from './outbox';
 import { FILTER_CASES, FILTER_CATEGORIES, FILTER_ROWS } from './outbox-cases';
+import { storedRows, withMovedStart } from './owed';
 import {
   TransactionCreateSchema,
   TransactionUpdateSchema,
+  type Account,
   type SpendingResponse,
   type RawMessage,
   type Transaction,
   type TransactionCreate,
+  type TransactionPartInput,
   type TransactionUpdate,
 } from './schemas';
 import { baseMonthSummary } from './summary';
 
 const uuid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const [BANK, CARD, DIRHAM, DOLLAR] = [uuid(1), uuid(2), uuid(3), uuid(4)];
+/** Owed balances, in rupees and in dirhams. */
+const [TEST_CO, TEST_CO_AED] = [uuid(5), uuid(6)];
+const PART_ID = uuid(900);
 const [FOOD, RENT] = [uuid(11), uuid(12)];
 const [TRIP, EVENT] = [uuid(21), uuid(22)];
 const T0 = '2026-12-10T08:00:00.000Z';
@@ -59,12 +70,24 @@ const NOW = '2026-12-20T08:00:00.000Z';
 const MONTH = '2026-12';
 
 const PER_USD = { INR: 900_000_000_000, AED: 36_725_000_000 };
+type AccountRow = Pick<Account, 'id' | 'type' | 'currency' | 'openingBalance' | 'openingDate'>;
 const ACCOUNTS = [
   { id: BANK, currency: 'INR', openingBalance: 100_000_00, openingDate: '2026-12-01' },
   { id: CARD, currency: 'INR', openingBalance: 0, openingDate: '2026-12-05' },
   { id: DIRHAM, currency: 'AED', openingBalance: 1_000_00, openingDate: '2026-12-01' },
   { id: DOLLAR, currency: 'USD', openingBalance: 50_00, openingDate: '2026-12-01' },
-];
+]
+  .map((a): AccountRow => ({ ...a, type: 'bank' }))
+  .concat(
+    { id: TEST_CO, type: 'lent', currency: 'INR', openingBalance: 0, openingDate: '2026-12-01' },
+    {
+      id: TEST_CO_AED,
+      type: 'lent',
+      currency: 'AED',
+      openingBalance: 0,
+      openingDate: '2026-12-01',
+    },
+  );
 const ctx: RowContext = {
   now: NOW,
   baseCurrency: 'INR',
@@ -131,16 +154,24 @@ const GONE = {
 
 // ---------- The server, in core's own functions ----------
 
-const serverAccounts = (rows: readonly Transaction[]) => {
-  const balances = balancesFor(ACCOUNTS, rows);
-  return ACCOUNTS.map((a) => {
+/** The database holds a payment and its linked entry (`storedRows`), and what they imply. */
+const serverAccounts = (entered: readonly Transaction[], accounts = ACCOUNTS) => {
+  const rows = entered.flatMap(storedRows);
+  const started = accounts.map((a) =>
+    rows
+      .filter((t) => t.accountId === a.id || t.counterAccountId === a.id)
+      .reduce((moved, t) => withMovedStart(moved, t.date), a),
+  );
+  const balances = balancesFor(started, rows);
+  return started.map((a) => {
     const balance = balances.get(a.id)!;
     return { ...a, balance, baseBalance: convert(balance, a.currency, 'INR', PER_USD) };
   });
 };
 
 /** GET /api/spending over rows, checked against `baseMonthSummary`, which it must agree with. */
-function serverSpending(rows: readonly Transaction[], month = MONTH): SpendingResponse {
+function serverSpending(entered: readonly Transaction[], month = MONTH): SpendingResponse {
+  const rows = entered.flatMap(storedRows);
   const cats = new Map<string | null, number>();
   const days = new Map<string, number>();
   for (const t of rows) {
@@ -181,11 +212,20 @@ function expectSame(saved: Transaction[], ops: OutboxOp[], after: Transaction[])
   const got = overlayAccounts(serverAccounts(saved), ops, 5000, 'INR');
   const want = serverAccounts(after);
   expect(got.map((a) => a.balance)).toEqual(want.map((a) => a.balance));
+  // A start moved back stays there when the entry goes; the device can't tell why it is there.
+  got.forEach((a, i) => expect(a.openingDate <= want[i]!.openingDate).toBe(true));
   // The server revalues a foreign balance as a whole at the current rate: a rounding step apart
   // at most, unless an entry has a rate of its own.
   const ownRate = ops
-    .flatMap((o) => [o.row?.baseRate, o.before?.baseRate])
-    .some((r) => r && r !== crossRate('AED', 'INR', PER_USD) && r !== 90 * 10 ** 10);
+    .flatMap((o) => [o.row, o.before])
+    .some(
+      (t) =>
+        // A payment in dirhams charged in rupees has the card's rate, and so has its owed part.
+        t?.originalAmount ||
+        (t?.baseRate &&
+          t.baseRate !== crossRate('AED', 'INR', PER_USD) &&
+          t.baseRate !== 90 * 10 ** 10),
+    );
   got.forEach((a, i) => {
     if (ownRate && a.currency !== 'INR') return;
     const off = Math.abs(a.baseBalance! - want[i]!.baseBalance!);
@@ -198,7 +238,17 @@ function expectSame(saved: Transaction[], ops: OutboxOp[], after: Transaction[])
   }
   const list = overlayTransactions([...saved].sort(compareTransactions), ops, 5000, {}, []);
   expect(list.map((t) => t.id)).toEqual([...after].sort(compareTransactions).map((t) => t.id));
+  // An account's own list, where an Owed balance has the linked entries in place of the payments.
+  for (const { id: accountId } of ACCOUNTS) {
+    const own = (rows: Transaction[]) => selectTransactions(rows, { accountId }, []);
+    expect(overlayTransactions(own(saved), ops, 5000, { accountId }, [])).toEqual(own(after));
+  }
 }
+
+/** Somebody else's part of an entry. */
+const owes = (amount: number, over: Partial<TransactionPartInput> = {}) => ({
+  part: { id: PART_ID, accountId: TEST_CO, amount, ...over },
+});
 
 describe('balances and spending: the same before and after an entry is saved', () => {
   const creates: [string, Partial<TransactionCreate>][] = [
@@ -223,6 +273,53 @@ describe('balances and spending: the same before and after an entry is saved', (
     ['Value change', { categoryId: VALUE_CHANGE_ID }],
     ['no category', { categoryId: null }],
     ['next month', { date: '2027-01-01' }],
+    ['expense with a part', { ...owes(200_00, { note: 'Deposit' }), labelIds: [TRIP] }],
+    ['all of it owed', owes(420_00)],
+    ['pending, with a part', { ...owes(200_00), status: 'pending' }],
+    ['a part, before the balance began', { ...owes(200_00), date: '2026-11-20' }],
+    [
+      'dirhams on a rupee card, partly owed',
+      {
+        accountId: CARD,
+        amount: 7_351_00,
+        originalAmount: 300_00,
+        originalCurrency: 'AED',
+        ...owes(100_00, { accountId: TEST_CO_AED }),
+      },
+    ],
+    [
+      'an estimate, all of it owed',
+      {
+        accountId: CARD,
+        amount: 7_351_01,
+        originalAmount: 300_00,
+        originalCurrency: 'AED',
+        amountIsEstimate: true,
+        ...owes(300_00, { accountId: TEST_CO_AED }),
+      },
+    ],
+    [
+      'a part from a foreign account at its own rate',
+      {
+        accountId: DIRHAM,
+        baseRate: 250_000_000_000,
+        ...owes(33_33, { accountId: TEST_CO_AED }),
+      },
+    ],
+    ['income with a part', { type: 'income', ...owes(100_00), labelIds: [EVENT] }],
+    [
+      'income in dirhams into a rupee account, with a part',
+      {
+        type: 'income',
+        amount: 24_000_00,
+        originalAmount: 1_000_00,
+        originalCurrency: 'AED',
+        ...owes(42_00, { accountId: TEST_CO_AED }),
+      },
+    ],
+    ['income before the balance began', { type: 'income', ...owes(1_00), date: '2026-11-20' }],
+    ['paid back', { type: 'transfer', accountId: TEST_CO, counterAccountId: BANK }],
+    ['used for an expense, before it began', { accountId: TEST_CO, date: '2026-11-20' }],
   ];
   const saved = [rowOf(90), rowOf(91, { type: 'refund', amount: 20_00, date: '2026-12-11' })];
 
@@ -240,6 +337,31 @@ describe('balances and spending: the same before and after an entry is saved', (
     const row = rowOf(1, { date: '2026-12-09', amount: 77_00, categoryId: RENT });
     const o = updateOp(row, { ...entry(1), ...over });
     expectSame([...saved, row], [o], [...saved, o.row!]);
+  });
+
+  it.each(creates)('edit from: %s', (_, over) => {
+    const row = rowOf(1, over);
+    // The same kind of payment with another date and share, then one without a part.
+    const edit = updateOp(row, {
+      date: '2026-12-12',
+      ...(row.part ? { part: { accountId: row.part.accountId, amount: 50_00 } } : {}),
+    });
+    expect(edit.row!.part?.id).toBe(row.part?.id);
+    expectSame([...saved, row], [edit], [...saved, edit.row!]);
+    const plain = updateOp(row, { ...entry(1), counterAccountId: null, part: null });
+    expect(plain.row!.part).toBeNull();
+    expectSame([...saved, row], [plain], [...saved, plain.row!]);
+  });
+
+  it('a part that moves to another balance, and a payment onto the balance itself', () => {
+    const row = rowOf(1, { ...owes(200_00), accountId: DIRHAM });
+    for (const input of [
+      { accountId: DIRHAM, part: { accountId: TEST_CO_AED, amount: 10_00 } },
+      { accountId: TEST_CO, part: null },
+    ]) {
+      const edit = updateOp(row, input);
+      expectSame([...saved, row], [edit], [...saved, edit.row!]);
+    }
   });
 
   it('an entry edited and deleted while its outcome is unknown', () => {
@@ -757,6 +879,379 @@ describe('foldOp', () => {
     const apart = [{ ...first, ...UNKNOWN }, edit];
     expectSame([], apart, [edit.row!]);
     expectSame([], foldOp([first], edit), [edit.row!]);
+  });
+});
+
+describe("somebody else's part (SPEC §6.2 Owed)", () => {
+  const paid = rowOf(1, owes(200_00, { note: 'Deposit' }));
+  const PART = { id: PART_ID, accountId: TEST_CO, amount: 200_00, note: 'Deposit' };
+  const RAVI = { id: uuid(700), name: 'Ravi', currency: 'INR' };
+  /** As the previous version of the app stored it. */
+  const old = ({ part: _part, ...row }: Transaction) => row as Transaction;
+
+  describe('buildRow', () => {
+    const card = {
+      accountId: CARD,
+      amount: 7_351_01,
+      originalAmount: 300_00,
+      originalCurrency: 'AED',
+      amountIsEstimate: true,
+    };
+
+    it("values the part at the payment's own rate, in the currency paid", () => {
+      expect(paid.part).toEqual({ ...PART, currency: 'INR', baseAmount: 200_00 });
+      const third = rowOf(1, { ...card, ...owes(100_00, { accountId: TEST_CO_AED }) });
+      expect(third.part).toMatchObject({ currency: 'AED', baseAmount: 2_450_34 });
+      const all = rowOf(1, { ...card, ...owes(300_00, { accountId: TEST_CO_AED }) });
+      expect(all.part!.baseAmount).toBe(all.baseAmount);
+    });
+
+    it('an estimate corrected to the actual charge revalues the part, which is not sent', () => {
+      const all = rowOf(1, { ...card, ...owes(300_00, { accountId: TEST_CO_AED }) });
+      const edit = updateOp(all, { amount: 7_400_00, amountIsEstimate: false });
+      expect(edit.body).toEqual({ amount: 7_400_00, amountIsEstimate: false });
+      expect(edit.row!.part).toEqual({ ...all.part, baseAmount: 7_400_00 });
+    });
+
+    it('missing keeps it, null removes it, another one keeps the linked id', () => {
+      const part = (input: TransactionUpdate) => buildRow(input, paid, ctx).part;
+      expect(part({ note: 'x' })).toEqual(paid.part);
+      expect(part({ part: null })).toBeNull();
+      expect(part({ part: { id: uuid(901), accountId: TEST_CO, amount: 1 } })).toEqual({
+        ...paid.part,
+        amount: 1,
+        note: null,
+        baseAmount: 1,
+      });
+      expect(part({ type: 'refund' })).toBeNull();
+      expect(part({ type: 'transfer', counterAccountId: CARD })).toBeNull();
+      expect(rowOf(1, { type: 'income', ...owes(1_00, { note: 'x' }) }).part!.note).toBeNull();
+    });
+
+    it('needs an id for a new one, and has no value without a rate or a total', () => {
+      expect(() => rowOf(1, owes(1, { id: undefined }))).toThrow('id');
+      expect(rowOf(1, { ...owes(1), amount: 0 }).part!.baseAmount).toBeNull();
+      const input = entry(1, { accountId: DIRHAM, ...owes(1, { accountId: TEST_CO_AED }) });
+      const row = buildRow(input, null, { ...ctx, rate: () => null });
+      expect(row.part!.baseAmount).toBeNull();
+    });
+
+    it('an edit of nothing that is money keeps the amounts as they were valued', () => {
+      const own = { ...rowOf(1, { accountId: DIRHAM }), baseAmount: 9_999_99, baseRate: null };
+      expect(buildRow({ ...entry(1), accountId: DIRHAM, note: 'x' }, own, ctx)).toMatchObject({
+        baseAmount: 9_999_99,
+        baseRate: null,
+      });
+      const edited = buildRow({ amount: 1_00 }, own, ctx);
+      expect(edited.baseRate).toBe(crossRate('AED', 'INR', PER_USD));
+      expect(edited.baseAmount).not.toBe(9_999_99);
+    });
+  });
+
+  describe('changedInput', () => {
+    it('sends the part only when it changed', () => {
+      const same = { ...entry(1), part: { ...PART, id: undefined, note: ' Deposit ' } };
+      expect(changedInput(same, paid)).toEqual({});
+      expect(changedInput({ note: 'x' }, paid)).toEqual({ note: 'x' });
+      const less = { ...PART, amount: 1 };
+      expect(changedInput({ part: less }, paid)).toEqual({ part: less });
+      const bare = { ...PART, note: null };
+      expect(changedInput({ part: bare }, paid)).toEqual({ part: bare });
+      expect(changedInput({ part: null }, paid)).toEqual({ part: null });
+      expect(changedInput({ part: null }, rowOf(1))).toEqual({});
+      expect(changedInput({ part: null }, old(rowOf(1)))).toEqual({});
+    });
+
+    it('goes with a new type: null when that has none', () => {
+      expect(changedInput({ type: 'refund' }, paid)).toEqual({ type: 'refund', part: null });
+      const income = { type: 'income', part: { ...PART, note: null } } as const;
+      const before = { ...paid, part: { ...paid.part!, note: null } };
+      expect(changedInput(income, before)).toEqual(income);
+    });
+
+    it('sends a new balance only with a field that uses it', () => {
+      const newOwed = RAVI;
+      const part = { id: PART_ID, accountId: RAVI.id, amount: 1, note: null };
+      expect(changedInput({ part, newOwed }, rowOf(1))).toEqual({ part, newOwed });
+      const moved = { accountId: RAVI.id, newOwed };
+      expect(changedInput(moved, rowOf(1))).toEqual(moved);
+      const has = { ...paid, part: { ...paid.part!, accountId: RAVI.id } };
+      expect(changedInput({ note: 'x', part: has.part, newOwed }, has)).toEqual({ note: 'x' });
+      expect(changedInput({ part: null, newOwed }, has)).toEqual({ part: null });
+    });
+  });
+
+  describe('folding', () => {
+    const newOwed = RAVI;
+    const known: RowContext = { ...ctx, accounts: [...ACCOUNTS, { id: RAVI.id, currency: 'INR' }] };
+    const input = entry(1, { ...owes(200_00, { accountId: RAVI.id }), newOwed });
+    const create = op('create', {
+      entityId: input.id!,
+      body: input,
+      row: buildRow(input, null, known),
+    });
+    const edit = (before: Transaction, change: TransactionUpdate) =>
+      op('update', {
+        entityId: before.id,
+        body: changedInput(change, before),
+        row: buildRow(change, before, known),
+        before,
+      });
+    const body = (o: OutboxOp | undefined) => o!.body as TransactionCreate;
+
+    it('an edited entry keeps its part and the balance it creates; a delete leaves nothing', () => {
+      const [o, ...rest] = foldOp([create], edit(create.row!, { amount: 500_00, note: 'n' }));
+      expect(rest).toEqual([]);
+      expect(TransactionCreateSchema.parse(body(o))).toMatchObject({
+        amount: 500_00,
+        part: { id: PART_ID, accountId: RAVI.id, amount: 200_00 },
+        newOwed,
+      });
+      expect(foldOp([o!], deleteOp(o!.row!))).toEqual([]);
+    });
+
+    it('a balance no longer used is not created', () => {
+      const other = { part: { accountId: TEST_CO, amount: 1_00 } };
+      const [moved] = foldOp([create], edit(create.row!, other));
+      expect(body(moved).part).toEqual({ ...other.part, id: PART_ID, note: null });
+      expect(body(moved).newOwed).toBeUndefined();
+      const [removed] = foldOp([create], edit(create.row!, { part: null }));
+      expect(body(removed)).toMatchObject({ part: null });
+      expect(body(removed).newOwed).toBeUndefined();
+    });
+
+    it('a confirm too, and the balance of the edit wins', () => {
+      const confirm = op('confirm', {
+        entityId: input.id!,
+        messageIds: ['m1'],
+        body: { messageIds: ['m1'], transaction: input },
+        row: create.row,
+      });
+      const next = { id: uuid(702), name: 'Asha', currency: 'INR' };
+      const change = { part: { accountId: next.id, amount: 1_00 }, newOwed: next };
+      const [o] = foldOp([confirm], edit(create.row!, change));
+      const sent = (o!.body as { transaction: TransactionCreate }).transaction;
+      expect(sent).toMatchObject({ newOwed: next, part: { id: PART_ID, accountId: next.id } });
+    });
+
+    it('two edits: what is left of the part, with its new balance', () => {
+      const add = edit(rowOf(1), { part: input.part, newOwed });
+      const [o] = foldOp([add], edit(add.row!, { note: 'n' }));
+      expect(o!.body).toEqual({
+        note: 'n',
+        part: { id: PART_ID, accountId: RAVI.id, amount: 200_00, note: null },
+        newOwed,
+      });
+      expect(TransactionUpdateSchema.safeParse(o!.body).success).toBe(true);
+      expect(foldOp([add], edit(add.row!, { part: null }))).toEqual([]);
+      // After a try that may have arrived, removing it is sent.
+      const [tried] = foldOp([{ ...add, ...REJECTED }], edit(add.row!, { part: null }));
+      expect(JSON.parse(JSON.stringify(tried!.body))).toEqual({ part: null });
+    });
+
+    it('Retry sends the same, "Add as new" gives both entries new ids', () => {
+      expect(retryOp({ ...create, ...REJECTED }).body).toEqual(input);
+      const gone = { ...edit(rowOf(1), { part: input.part, newOwed }), ...GONE };
+      const ids = { opId: 'new', id: uuid(800), partId: uuid(801), createdAt: NOW };
+      const again = addAgain({ ...gone, row: gone.row! }, ids);
+      expect(again).toMatchObject({ kind: 'create', entityId: uuid(800), before: null });
+      expect(body(again)).toMatchObject({
+        id: uuid(800),
+        part: { id: uuid(801), accountId: RAVI.id, amount: 200_00 },
+        newOwed,
+      });
+      expect(TransactionCreateSchema.safeParse(again.body).success).toBe(true);
+      expect(again.row).toMatchObject({ id: uuid(800), part: { id: uuid(801) } });
+      const plain = updateOp(rowOf(1), { note: 'x' }, GONE);
+      expect(body(addAgain({ ...plain, row: plain.row! }, ids)).newOwed).toBeUndefined();
+    });
+  });
+
+  describe('lists', () => {
+    const list = (rows: Transaction[], ops: OutboxOp[], accountId = TEST_CO) =>
+      overlayTransactions(rows, ops, 0, { accountId }, []);
+    const linked = storedRows(paid)[1]!;
+
+    it("the balance's list has the linked entry of a waiting payment", () => {
+      const o = createOp(entry(1, owes(200_00)));
+      expect(list([], [o])).toMatchObject([
+        { id: PART_ID, partOfId: o.entityId, type: 'refund', amount: 200_00 },
+      ]);
+      expect(list([], [o], BANK)).toEqual([o.row]);
+      expect(overlayTransactions([], [o], 0, {}, [])).toEqual([o.row]);
+    });
+
+    it('an edit or delete of the payment changes or hides the linked entry', () => {
+      expect(list([linked], [deleteOp(paid)])).toEqual([]);
+      expect(list([linked], [updateOp(paid, { part: null })])).toEqual([]);
+      // Changed on another device meanwhile: that field stays.
+      const theirs = { ...linked, note: 'their note' };
+      const less = updateOp(paid, { merchant: 'Shop', part: { ...PART, amount: 1_00 } });
+      expect(list([theirs], [less])).toMatchObject([
+        { id: PART_ID, amount: 1_00, merchant: 'Shop', note: 'their note' },
+      ]);
+    });
+
+    it('pages it like any row', () => {
+      const back = rowOf(2, {
+        type: 'transfer',
+        accountId: TEST_CO,
+        counterAccountId: BANK,
+        date: '2026-12-10',
+      });
+      const rows = [{ ...linked, date: '2026-12-20' }, back];
+      const late = createOp(entry(3, { ...owes(1_00, { id: uuid(903) }), date: '2026-12-21' }));
+      const early = createOp(entry(4, { ...owes(1_00, { id: uuid(904) }), date: '2026-12-02' }));
+      const query = { accountId: TEST_CO, limit: 2 };
+      const page = (ops: OutboxOp[]) =>
+        overlayTransactions(rows, ops, 0, query, []).map((t) => t.id);
+      expect(page([late, early])).toEqual([uuid(903), PART_ID]);
+      expect(page([early])).toEqual([PART_ID, back.id]);
+    });
+  });
+
+  describe('rows of the previous version, without the field', () => {
+    it('read as having no part', () => {
+      const plain = old(rowOf(1));
+      expect('part' in plain).toBe(false);
+      const edit = updateOp(plain, { amount: 1_00 });
+      expect(edit.body).toEqual({ amount: 1_00 });
+      expect(edit.row!.part).toBeNull();
+      const queued = { ...createOp(entry(1)), row: plain };
+      expectSame([], readOps(JSON.parse(JSON.stringify([queued]))), [plain]);
+      expect(inputFromRow(plain).part).toBeNull();
+      const [folded] = foldOp([queued], updateOp(plain, owes(1_00)));
+      expect(folded!.body).toMatchObject({ part: { id: PART_ID, amount: 1_00 } });
+    });
+
+    it('an edit leaves a part added on another device alone', () => {
+      const edit = updateOp(old(rowOf(1)), { note: 'n' });
+      const server = { ...rowOf(1), part: paid.part };
+      expect(overlayTransactions([server], [edit], 0, {}, [])[0]).toMatchObject({
+        note: 'n',
+        part: paid.part,
+      });
+    });
+  });
+
+  describe('a balance made on the device', () => {
+    const withRavi = { ...ctx, accounts: [...ACCOUNTS, { id: RAVI.id, currency: 'INR' }] };
+    const make = (
+      n: number,
+      over: Partial<TransactionCreate> = {},
+      more: Partial<OutboxOp> = {},
+    ) => {
+      const input = entry(n, {
+        ...owes(200_00, { id: uuid(900 + n), accountId: RAVI.id }),
+        newOwed: RAVI,
+        ...over,
+      });
+      const row = buildRow(input, null, withRavi);
+      return op('create', { entityId: input.id!, body: input, row, ...more });
+    };
+    const shown = (ops: OutboxOp[], fetchedAt = 0) =>
+      overlayAccounts(withNewOwed(serverAccounts([]), ops, fetchedAt), ops, fetchedAt, 'INR').find(
+        (a) => a.id === RAVI.id,
+      );
+    const server = (over: Partial<Account>): Account => ({
+      ...newOwedAccount({ ...RAVI, id: uuid(710) }, '2026-12-10', T0),
+      ...over,
+    });
+
+    it('is an account with the balance of the entries that use it', () => {
+      expect(shown([make(1)])).toMatchObject({
+        name: 'Ravi',
+        type: 'lent',
+        status: 'active',
+        openingBalance: 0,
+        openingDate: '2026-12-01',
+        balance: 200_00,
+        baseBalance: 200_00,
+      });
+      const back = make(2, {
+        type: 'transfer',
+        accountId: RAVI.id,
+        counterAccountId: BANK,
+        amount: 50_00,
+        part: null,
+      });
+      expect(shown([make(1), back])).toMatchObject({ balance: 150_00, baseBalance: 150_00 });
+      // After the first one is discarded, and from the month of the earliest entry on.
+      expect(shown([back])).toMatchObject({ balance: -50_00 });
+      expect(shown([make(1), make(3, { date: '2026-10-20' })])).toMatchObject({
+        openingDate: '2026-10-01',
+        balance: 400_00,
+      });
+    });
+
+    it("equals the server's, and is the server's once that is fetched", () => {
+      const ops = [make(1), make(3, { date: '2026-10-20' })];
+      const start = {
+        id: RAVI.id,
+        type: 'lent' as const,
+        currency: 'INR',
+        openingBalance: 0,
+        openingDate: '2026-12-01',
+      };
+      const rows = ops.map((o) => o.row!);
+      expect(shown(ops)).toMatchObject(serverAccounts(rows, [...ACCOUNTS, start]).at(-1)!);
+      const sent = make(1, {}, { state: 'sent', attempts: 1, ackedAt: 2000 });
+      expect(shown([sent], 2000)?.balance).toBe(200_00);
+      expect(shown([sent], 2001)).toBeUndefined();
+      const accounts = serverAccounts([]);
+      expect(withNewOwed(accounts, [sent], 2001)).toBe(accounts);
+      expect(withNewOwed([{ id: RAVI.id }], [make(1)], 0)).toHaveLength(1);
+      expect(shown([make(1, {}, REJECTED)])?.balance).toBe(200_00);
+    });
+
+    it('goes with every later entry that uses it, until the server has it', () => {
+      const later = entry(2, owes(1_00, { accountId: RAVI.id }));
+      expect(withOwed(later, [], [make(1)])).toEqual({ ...later, newOwed: RAVI });
+      expect(withOwed(later, [server({ id: RAVI.id })], [make(1)]).newOwed).toBeUndefined();
+      const lend: TransactionUpdate = { type: 'transfer', counterAccountId: RAVI.id };
+      expect(withOwed(lend, [], [make(1)]).newOwed).toEqual(RAVI);
+      expect(withOwed(entry(2), [], [make(1)]).newOwed).toBeUndefined();
+      // One typed and then not used is not sent.
+      expect(withOwed({ ...entry(2), newOwed: RAVI }, [], []).newOwed).toBeUndefined();
+    });
+
+    it('a name that has an open balance in that currency uses it', () => {
+      const again = { ...RAVI, id: uuid(701), name: ' ravi ' };
+      const typed = entry(2, { ...owes(1_00, { accountId: again.id }), newOwed: again });
+      // Waiting here.
+      expect(withOwed(typed, [], [make(1)])).toMatchObject({
+        part: { accountId: RAVI.id },
+        newOwed: RAVI,
+      });
+      // On the server.
+      const used = withOwed(typed, [server({})], []);
+      expect(used.part!.accountId).toBe(uuid(710));
+      expect(used.newOwed).toBeUndefined();
+      for (const other of [
+        server({ currency: 'AED' }),
+        server({ status: 'closed' }),
+        server({ type: 'bank' }),
+        server({ name: 'Ravi K' }),
+      ]) {
+        expect(withOwed(typed, [other], [])).toEqual(typed);
+      }
+    });
+
+    it("what still waits follows the server's balance of that name", () => {
+      const ops = [make(1, {}, REJECTED), createOp(entry(5))];
+      const [first, second] = followOwed(ops, [server({})]);
+      expect(second).toBe(ops[1]);
+      expect(first).toMatchObject({
+        body: { part: { accountId: uuid(710) } },
+        row: { part: { accountId: uuid(710) } },
+        state: 'rejected',
+      });
+      expect(shown([first!])).toBeUndefined();
+      expect(followOwed(ops, [server({ id: RAVI.id })])).toBe(ops);
+      expect(followOwed(ops, [])).toBe(ops);
+      const sent = [make(1, {}, { state: 'sent', ackedAt: 1 })];
+      expect(followOwed(sent, [server({})])).toBe(sent);
+    });
   });
 });
 

@@ -121,6 +121,15 @@ const detail = (over: Partial<CloseProgressDetail> = {}): CloseProgressDetail =>
 });
 
 describe('closeProgress', () => {
+  it('a filled Owed balance is done, with no gap (SPEC v0.63)', () => {
+    const owed = matched('ravi', { type: 'lent', filled: true });
+    const t = tally({ accounts: [matched('a'), owed] });
+    const p = closeProgress(detail({ tally: t }));
+    expect(p.balances).toMatchObject({ done: 2, total: 2 });
+    expect(p.gaps.open).toBe(0);
+    expect(p).toMatchObject({ remaining: 0, canLock: true });
+  });
+
   it('a fresh month: every balance missing, nothing to lock', () => {
     const t = tally({ accounts: [row('a'), row('b')], missingSnapshots: ['a', 'b'] });
     const p = closeProgress(detail({ tally: t, canLock: false }));
@@ -592,6 +601,34 @@ describe('monthReview: budgets, changes, unusual, tracking', () => {
       ratioBp: 21_000,
     });
     expect(r.unusual.transactions[0]!.ratioBp).toBeNull();
+  });
+
+  it("of a payment with an owed part, only the owner's share is an expense (SPEC v0.63)", () => {
+    const owed = (baseAmount: number) => ({
+      id: 'link',
+      accountId: 'owed',
+      amount: 1,
+      currency: 'INR',
+      baseAmount,
+      note: null,
+    });
+    const r = review({
+      transactions: [
+        expense({ id: 'paid-ahead', baseAmount: 90_000_00, part: owed(60_000_00) }),
+        expense({ id: 'work-trip', baseAmount: 80_000_00, part: owed(80_000_00) }),
+        expense({ id: 'flight', baseAmount: 40_000_00 }),
+      ],
+    });
+    expect(r.unusual.transactions.map((t) => [t.id, t.amount])).toEqual([
+      ['flight', 40_000_00],
+      ['paid-ahead', 30_000_00],
+    ]);
+  });
+
+  it('tracking leaves out a filled Owed balance: nobody checked it (SPEC v0.63)', () => {
+    const filled = matched('ravi', { type: 'lent', filled: true });
+    const r = review({ tally: tally({ accounts: [matched('a'), filled] }) });
+    expect(r.tracking).toMatchObject({ accounts: 1, matchedWithoutAdjustment: 1 });
   });
 
   it('tracking: recorded + unexplained, its share and the accounts matched without an adjustment', () => {

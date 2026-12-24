@@ -239,6 +239,12 @@ export function batchSql(batch: ImportBatch, meta: BatchMeta): string {
     );
   }
 
+  // An owed part (SPEC §6.2) goes with the payment it belongs to.
+  out.push(
+    `UPDATE transactions SET deleted_at = ${lit(now)}, updated_at = ${lit(now)}` +
+      ` WHERE deleted_at IS NULL AND part_of_id IN (SELECT id FROM transactions WHERE deleted_at IS NOT NULL);`,
+  );
+
   out.push(
     `INSERT INTO import_batches (id, kind, source_hashes_json, started_at, finished_at, counts_json, status, created_at, updated_at, deleted_at) VALUES (${[
       batchId,

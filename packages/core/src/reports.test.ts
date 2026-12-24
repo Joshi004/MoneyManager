@@ -3,7 +3,6 @@ import { USD_RATE, fromBase } from './fx';
 import { bridgeFromHeadlines } from './net-worth-bridge';
 import type { MonthListItem } from './tally';
 import {
-  ReportQuerySchema,
   buildReport,
   combinedMap,
   monthsBetween,
@@ -15,6 +14,7 @@ import {
   type ReportInput,
   type ReportMonth,
 } from './reports';
+import { ReportQuerySchema } from './report-query';
 
 // Synthetic figures only (R10).
 const close = (month: string, over: Partial<ReportCloseRow> = {}): ReportCloseRow => ({

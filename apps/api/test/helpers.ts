@@ -83,3 +83,35 @@ export function stubRates(stub: RateStub) {
     return json(answer);
   });
 }
+
+/** The test database, counting its queries as D1 does: a batch is one. */
+export function countingDb() {
+  const seen = { queries: 0, statements: 0 };
+  const inner = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
+    const run =
+      (method: 'all' | 'raw' | 'run' | 'first') =>
+      (...args: unknown[]) => {
+        seen.queries += 1;
+        return (s[method] as (...a: unknown[]) => unknown)(...args);
+      };
+    const wrapped = {
+      bind: (...values: unknown[]) => wrap(s.bind(...values)),
+      all: run('all'),
+      raw: run('raw'),
+      run: run('run'),
+      first: run('first'),
+    } as unknown as D1PreparedStatement;
+    inner.set(wrapped, s);
+    return wrapped;
+  };
+  const DB = {
+    prepare: (query: string) => wrap(env.DB.prepare(query)),
+    batch: (statements: D1PreparedStatement[]) => {
+      seen.queries += 1;
+      seen.statements += statements.length;
+      return env.DB.batch(statements.map((s) => inner.get(s) ?? s));
+    },
+  } as unknown as D1Database;
+  return { DB, seen };
+}
